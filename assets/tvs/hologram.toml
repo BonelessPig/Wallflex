@@ -12,3 +12,4 @@ power = [750, 1077, 24]
 bars = [1167, 582, 204, 81]
 bars_color = "#5FF4FF"
 folds_into = 996
+buttons = "glow"

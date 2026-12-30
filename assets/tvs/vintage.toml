@@ -10,3 +10,4 @@ volume_dial = [1277, 558, 63]
 power = [1277, 849, 24]
 bars = [1176, 687, 201, 102]
 bars_lamps = 9
+buttons = "ivory"

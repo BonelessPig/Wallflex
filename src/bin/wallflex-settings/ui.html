@@ -1434,7 +1434,7 @@ function widgetRow(li, wi) {
   const look = lookField(w);
   const link = w.kind === "youtube" ? textField("Link to start with (optional)",
     () => model.youtube.link, (v) => { model.youtube.link = v; },
-    "The first channel if left empty. Paste link on the widget changes it any time.",
+    "The first channel if left empty. The clipboard on the widget changes it any time.",
     "https://www.youtube.com/watch?v=...") : null;
   const anchors = el("div",
     { class: "anchors", title: "Anchor: the corner or edge it sits against" },

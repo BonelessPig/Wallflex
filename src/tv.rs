@@ -44,6 +44,20 @@ const CORNER_MAX: u8 = 50;
 const BULGE_MAX: u8 = 20;
 /// Largest `backing`, in percent: solid black.
 const BACKING_MAX: u8 = 100;
+
+/// How the buttons under the screen look.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Buttons {
+    /// Just white icons.
+    #[default]
+    Plain,
+    /// Ivory push buttons with the icon engraved.
+    Ivory,
+    /// Glowing outlines in the pointers' colour.
+    Glow,
+}
+
 /// A TV's description and its picture file, not yet decoded.
 #[derive(Debug)]
 pub struct Source {
@@ -83,6 +97,8 @@ pub struct Spec {
     pub backing: f64,
     /// The colour of the dials' pointers, if not the usual one.
     pub pointer: Option<Rgb>,
+    /// How the buttons under the screen look.
+    pub buttons: Buttons,
 }
 
 /// A TV ready to draw.
@@ -218,6 +234,9 @@ struct RawTv {
     backing: Option<u8>,
     /// The colour of the dials' pointers, `"#RRGGBB"`.
     pointer: Option<String>,
+    /// How the buttons look: `"plain"`, `"ivory"` or `"glow"`.
+    #[serde(default)]
+    buttons: Buttons,
 }
 
 /// Checks a description against its picture.
@@ -273,6 +292,7 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
         },
         backing: f64::from(backing) / f64::from(BACKING_MAX),
         pointer,
+        buttons: raw.buttons,
     })
 }
 
@@ -330,6 +350,7 @@ mod tests {
             "name = \"T\"\nscreen = [0, 0, 160, 90]\nbars_color = \"red\"",
             "name = \"T\"\nscreen = [0, 0, 160, 90]\nfolds_into = 150",
             "name = \"T\"\nscreen = [0, 0, 160, 90]\nbars_lamps = 1",
+            "name = \"T\"\nscreen = [0, 0, 160, 90]\nbuttons = \"x\"",
             "name = \"T\"\nscreen = [0, 0, 160, 90]\nchannel_dial = [9, 9, 0]",
         ] {
             assert!(parse(text, &picture).is_err(), "{text}");

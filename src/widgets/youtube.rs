@@ -1,16 +1,19 @@
 //! The `YouTube` widget: the video's still picture (or the channel's
-//! name) with a play button, a row of text buttons and the channel and
+//! name) with a play button, a row of icon buttons and the channel and
 //! volume dials, usually on a TV (`crate::tv`). While a
 //! video plays, the player's window (`wallflex-player.exe`), cut to the
 //! screen's shape, covers the picture; the rest stays, so nothing is
 //! ever drawn over the video. The app acts on the clicks; this only
 //! draws.
 
+/// The buttons' icons.
+mod icons;
 /// Turning the TV on and off.
 mod power;
 
 use std::time::Duration;
 
+use self::icons::Icon;
 use self::power::Power;
 use super::meter::draw_bars;
 use super::{Action, Align, HEAD_SIZE, INK, Pen, QUIET};
@@ -19,8 +22,8 @@ use crate::color::Rgb;
 use crate::image::Image;
 use crate::player::{Shape, VOLUME_MAX};
 use crate::skin::Spot;
-use crate::source::{Channel, Source, Tuned};
-use crate::tv::Tv;
+use crate::source::{Channel, Place, Source, Tuned};
+use crate::tv::{Buttons, Tv};
 
 /// The video's width, in units, unless the config says otherwise.
 pub const DEFAULT_WIDTH: u16 = 400;
@@ -41,7 +44,7 @@ const TEXT_RANGE: (f64, f64) = (0.85, 2.0);
 const STRIP: f64 = 0.6;
 /// Approximate width of a capital as a share of the text size.
 const CHAR_WIDTH: f64 = 0.68;
-/// Clickable room either side of a button's text.
+/// Room at the ends of the row, and beside its text.
 const BUTTON_PAD: f64 = 8.0;
 /// Opacity of the empty video area.
 const EMPTY: f64 = 0.08;
@@ -51,22 +54,16 @@ const DISC: f64 = 24.0;
 const MARK: f64 = 5.5;
 /// Opacity of the play button's disc at rest and under the pointer.
 const DISC_ALPHA: (f64, f64) = (0.6, 0.85);
-/// The button that plays the link on the clipboard.
-const PASTE: &str = "PASTE LINK";
-/// The button that closes the player.
-const CLOSE: &str = "CLOSE";
-/// The button that opens the channel's website, to sign in there.
-const SIGN_IN: &str = "SIGN IN";
 /// Shown before there's anything to play.
-const HINT: &str = "COPY A VIDEO LINK, THEN CLICK PASTE LINK";
+const HINT: &str = "SEARCH FOR SOMETHING TO WATCH";
 /// Shown when the channel dial has nowhere to go.
 const NO_CHANNELS: &str = "ADD CHANNELS IN THE SETTINGS";
 /// The buttons for a TV without that dial.
-const TURN_BUTTONS: [(&str, Knob, Turn); 4] = [
-    ("CH-", Knob::Channel, Turn::Down),
-    ("CH+", Knob::Channel, Turn::Up),
-    ("VOL-", Knob::Volume, Turn::Down),
-    ("VOL+", Knob::Volume, Turn::Up),
+const TURN_BUTTONS: [(Icon, Knob, Turn); 4] = [
+    (Icon::Down, Knob::Channel, Turn::Down),
+    (Icon::Up, Knob::Channel, Turn::Up),
+    (Icon::Quieter, Knob::Volume, Turn::Down),
+    (Icon::Louder, Knob::Volume, Turn::Up),
 ];
 /// How much one step of the volume dial changes it.
 const VOLUME_STEP: u8 = 5;
@@ -91,6 +88,12 @@ const POINTER_COLOR: (Rgb, Rgb) = (
         b: 0x18,
     },
 );
+/// What glows on a TV whose bars have no colour of their own.
+const LAMP: Rgb = Rgb {
+    r: 0xe8,
+    g: 0xb0,
+    b: 0x5a,
+};
 /// How bright a hologram's projector is while it's off.
 const PROJECTOR_OFF: f64 = 0.45;
 /// How far below the play button the channel's name is.
@@ -116,6 +119,31 @@ pub enum Turn {
     Up,
 }
 
+/// Whether the player is on `YouTube`'s own website, to choose a video.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Shelf {
+    /// It isn't, or it went straight to one video.
+    #[default]
+    None,
+    /// Results or suggestions are showing.
+    Open,
+    /// A video chosen there is playing.
+    Picked,
+}
+
+/// What the button for `action` does, in words.
+fn name(action: &Action) -> Option<&'static str> {
+    Some(match action {
+        Action::YoutubePaste => "PLAY COPIED LINK",
+        Action::YoutubeSearch => "SEARCH",
+        Action::YoutubeBrowse => "BROWSE YOUTUBE",
+        Action::YoutubeBack => "BACK",
+        Action::YoutubeClose => "STOP",
+        Action::YoutubeSignIn => "SIGN IN",
+        _ => return None,
+    })
+}
+
 /// The widget's state.
 #[derive(Default)]
 pub struct YoutubeUi {
@@ -131,6 +159,8 @@ pub struct YoutubeUi {
     asked: Option<String>,
     /// A video is open in the player.
     playing: bool,
+    /// Whether videos to choose from are showing.
+    shelf: Shelf,
     /// What went wrong with the last click.
     note: Option<&'static str>,
     /// The button under the pointer.
@@ -146,6 +176,40 @@ impl YoutubeUi {
     pub fn set_source(&mut self, source: Option<Source>) {
         self.source = source;
         self.note = None;
+        self.shelf = Shelf::None;
+    }
+
+    /// The player went to `YouTube`'s website, to choose a video.
+    pub fn open_shelf(&mut self) {
+        self.shelf = Shelf::Open;
+    }
+
+    /// The player's website went to `place`. Returns whether something
+    /// else is on now.
+    pub fn arrive(&mut self, place: Place) -> bool {
+        let next = match place {
+            Place::Shelf => {
+                self.shelf = Shelf::Open;
+                return false;
+            }
+            Place::Video(next) => next,
+        };
+        if self.shelf == Shelf::Open {
+            self.shelf = Shelf::Picked;
+        }
+        if self.source.as_ref().is_some_and(|on| on.is_same(&next)) {
+            return false;
+        }
+        self.source = Some(next);
+        self.note = None;
+        true
+    }
+
+    /// The colour of what glows on the TV: its buttons, and the search
+    /// box's highlights.
+    pub fn accent(&self) -> Rgb {
+        let own = self.tv.as_ref().map(|tv| tv.spec.meter.color);
+        own.map_or(INK, |own| own.unwrap_or(LAMP))
     }
 
     /// What the play button plays.
@@ -248,7 +312,8 @@ impl YoutubeUi {
                     return false;
                 };
                 let source = Some(channel.source.clone());
-                let changed = source != self.source;
+                let away = self.shelf != Shelf::None;
+                let changed = away || source != self.source;
                 self.set_source(source);
                 changed
             }
@@ -263,6 +328,9 @@ impl YoutubeUi {
 
     /// What's on, in words: `CH 2 NEWS`.
     fn station(&self) -> Option<String> {
+        if self.shelf == Shelf::Open {
+            return Some("YOUTUBE".to_owned());
+        }
         let source = self.source.as_ref()?;
         let at = self.tuned_channel();
         let Some((at, channel)) = at.and_then(|at| {
@@ -278,6 +346,7 @@ impl YoutubeUi {
     /// Notes whether a video is open.
     pub fn set_playing(&mut self, playing: bool) {
         self.playing = playing;
+        self.shelf = Shelf::None;
     }
 
     /// Shows a problem next to the buttons (`None` clears it).
@@ -292,12 +361,9 @@ impl YoutubeUi {
                 matches!(
                     action,
                     Action::YoutubePlay
-                        | Action::YoutubePaste
-                        | Action::YoutubeClose
-                        | Action::YoutubeSignIn
                         | Action::YoutubePower
                         | Action::YoutubeTurn(..)
-                )
+                ) || name(action).is_some()
             })
             .cloned();
         let changed = hover != self.hover;
@@ -583,45 +649,63 @@ impl YoutubeUi {
         (*of == url).then_some(image)
     }
 
-    /// The buttons, and between them any note, what the dial under the
-    /// pointer does, or what's on; all sized to the row.
+    /// The buttons, and between them any note, what's under the pointer,
+    /// or what's on.
     fn draw_row(&self, pen: &mut Pen<'_, '_>, frame: &Frame) {
         let row = frame.row;
-        let size = ((row.y1 - row.y0) / ROW_H)
-            .clamp(TEXT_RANGE.0, TEXT_RANGE.1)
-            * HEAD_SIZE;
-        let left = row.x0 + BUTTON_PAD;
-        self.button(pen, row, (left, size), PASTE, Action::YoutubePaste);
-        let mut x = left + text_width(PASTE, size) + BUTTON_PAD * 2.0;
-        let mut end = row.x1;
-        let signs_in = self.source.as_ref().is_some_and(Source::has_sign_in);
-        let last = if self.playing {
-            Some((CLOSE, Action::YoutubeClose))
-        } else {
-            signs_in.then_some((SIGN_IN, Action::YoutubeSignIn))
-        };
-        if let Some((text, action)) = last {
-            let at = row.x1 - text_width(text, size) - BUTTON_PAD;
-            self.button(pen, row, (at, size), text, action);
-            end = at - BUTTON_PAD;
-        }
-        if self.note.is_none() {
-            for (text, knob, turn) in TURN_BUTTONS {
-                let missing = match knob {
-                    Knob::Channel => {
-                        frame.dials.0.is_none() && !self.channels.is_empty()
-                    }
-                    Knob::Volume => frame.dials.1.is_none(),
-                };
-                if missing {
-                    let action = Action::YoutubeTurn(knob, turn);
-                    self.button(pen, row, (x, size), text, action);
-                    x += text_width(text, size) + BUTTON_PAD * 2.0;
+        let height = row.y1 - row.y0;
+        let wide = icons::width(height);
+        let mut x = row.x0 + BUTTON_PAD / 2.0;
+        let mut left = vec![
+            (Icon::Search, Action::YoutubeSearch),
+            (Icon::Browse, Action::YoutubeBrowse),
+            (Icon::Paste, Action::YoutubePaste),
+        ];
+        for (icon, knob, turn) in TURN_BUTTONS {
+            let missing = match knob {
+                Knob::Channel => {
+                    frame.dials.0.is_none() && !self.channels.is_empty()
                 }
+                Knob::Volume => frame.dials.1.is_none(),
+            };
+            if missing {
+                left.push((icon, Action::YoutubeTurn(knob, turn)));
             }
         }
+        // Last, so the others stay put when it comes and goes.
+        if self.shelf == Shelf::Picked {
+            left.push((Icon::Back, Action::YoutubeBack));
+        }
+        for (icon, action) in left {
+            self.button(
+                pen,
+                Area {
+                    x0: x,
+                    x1: x + wide,
+                    ..row
+                },
+                icon,
+                action,
+            );
+            x += wide;
+        }
+        let mut end = row.x1 - BUTTON_PAD / 2.0;
+        let signs_in = self.source.as_ref().is_some_and(Source::has_sign_in);
+        let last = if self.playing {
+            Some((Icon::Stop, Action::YoutubeClose))
+        } else {
+            signs_in.then_some((Icon::SignIn, Action::YoutubeSignIn))
+        };
+        if let Some((icon, action)) = last {
+            let x0 = end - wide;
+            self.button(pen, Area { x0, x1: end, ..row }, icon, action);
+            end = x0;
+        }
         if let Some(text) = self.row_text() {
-            let text = fit(&text, size, end - x);
+            let size =
+                (height / ROW_H).clamp(TEXT_RANGE.0, TEXT_RANGE.1) * HEAD_SIZE;
+            let x = x + BUTTON_PAD;
+            let text = fit(&text, size, end - BUTTON_PAD - x);
             let alpha = if self.note.is_some() { 1.0 } else { QUIET };
             let baseline = baseline(row, size);
             pen.text((x, baseline), size, alpha, Align::Left, &text);
@@ -632,6 +716,9 @@ impl YoutubeUi {
     fn row_text(&self) -> Option<String> {
         if let Some(note) = self.note {
             return Some(note.to_owned());
+        }
+        if let Some(name) = self.hover.as_ref().and_then(name) {
+            return Some(name.to_owned());
         }
         let Some(Action::YoutubeTurn(knob, turn)) = self.hover else {
             return self.station();
@@ -646,27 +733,20 @@ impl YoutubeUi {
         })
     }
 
-    /// One text button in `row`, starting at `x`, brighter under the
-    /// pointer.
+    /// One button in `area`, in the TV's style.
     fn button(
         &self,
         pen: &mut Pen<'_, '_>,
-        row: Area,
-        (x, size): (f64, f64),
-        text: &str,
+        area: Area,
+        icon: Icon,
         action: Action,
     ) {
         let hovered = self.hover.as_ref() == Some(&action);
-        let alpha = if hovered { 1.0 } else { QUIET };
-        pen.text((x, baseline(row, size)), size, alpha, Align::Left, text);
-        pen.hit(
-            Area {
-                x0: x - BUTTON_PAD,
-                x1: x + text_width(text, size) + BUTTON_PAD,
-                ..row
-            },
-            action,
-        );
+        let spec = self.tv.as_ref().map(|tv| &tv.spec);
+        let buttons = spec.map_or(Buttons::Plain, |spec| spec.buttons);
+        let style = (buttons, self.accent(), hovered);
+        icons::draw(pen, area, icon, style);
+        pen.hit(area, action);
     }
 }
 
@@ -767,7 +847,7 @@ mod tests {
     use crate::image::Image;
     use crate::player::Shape;
     use crate::skin::Choice;
-    use crate::source::{Channel, Source};
+    use crate::source::{Channel, Place, Source};
     use crate::tv::{self, Tv};
     use crate::widgets::{Action, Dashboard, Drawing, Knob, Turn, Widget};
 
@@ -803,7 +883,13 @@ mod tests {
         assert_eq!(dashboard.size(WIDGET), (400.0, 249.0));
         let volume = |turn| Action::YoutubeTurn(Knob::Volume, turn);
         let (down, up) = (volume(Turn::Down), volume(Turn::Up));
-        let buttons = [Action::YoutubePaste, down, up];
+        let buttons = [
+            Action::YoutubeSearch,
+            Action::YoutubeBrowse,
+            Action::YoutubePaste,
+            down,
+            up,
+        ];
         assert_eq!(actions(&dashboard), buttons);
         dashboard.youtube.set_source(Source::parse("youtu.be/abc"));
         let shown = actions(&dashboard);
@@ -815,6 +901,47 @@ mod tests {
         let shown = actions(&dashboard);
         assert!(shown.contains(&Action::YoutubeClose));
         assert!(!shown.contains(&Action::YoutubeSignIn));
+    }
+
+    #[test]
+    fn choosing_a_video_can_be_undone() {
+        let place = |path: &str| {
+            Place::of(&format!("https://www.youtube.com/{path}")).unwrap()
+        };
+        let mut dashboard = Dashboard::default();
+        let has_back = |dashboard: &Dashboard| {
+            actions(dashboard).contains(&Action::YoutubeBack)
+        };
+        let on = Source::parse("youtu.be/abc");
+        dashboard.youtube.set_source(on.clone());
+        dashboard.youtube.set_playing(true);
+        // The page of what's on: there's nothing to go back to.
+        assert!(!dashboard.youtube.arrive(place("watch?v=abc&t=5")));
+        assert_eq!(dashboard.youtube.source(), on.as_ref());
+        assert!(!has_back(&dashboard));
+        assert!(!dashboard.youtube.arrive(place("results?search_query=x")));
+        assert_eq!(dashboard.youtube.source(), on.as_ref(), "until picked");
+        assert_eq!(dashboard.youtube.station().unwrap(), "YOUTUBE");
+        assert!(!has_back(&dashboard));
+        assert!(dashboard.youtube.arrive(place("watch?v=other")));
+        assert!(has_back(&dashboard));
+        assert_eq!(
+            dashboard.youtube.source(),
+            Source::parse("youtu.be/other").as_ref()
+        );
+        dashboard.youtube.set_playing(false);
+        assert!(!has_back(&dashboard));
+    }
+
+    #[test]
+    fn a_dial_leaves_the_results() {
+        let mut dashboard = in_a_tv(0);
+        let tv = &mut dashboard.youtube;
+        tv.set_channels(channels(&["a"]));
+        assert!(tv.turn(Knob::Channel, Turn::Up, 1));
+        assert!(!tv.turn(Knob::Channel, Turn::Up, 1), "the only one");
+        tv.open_shelf();
+        assert!(tv.turn(Knob::Channel, Turn::Up, 1), "back to it");
     }
 
     /// Channels on Kick with these names.
@@ -953,6 +1080,8 @@ mod tests {
         assert!(!widget.set_hover(Some(&Action::YoutubePaste)));
         assert!(widget.set_hover(None));
         assert!(!widget.set_hover(Some(&Action::OpenGuides)));
+        assert!(widget.set_hover(Some(&Action::YoutubeSearch)));
+        assert_eq!(widget.row_text().unwrap(), "SEARCH", "says what it is");
     }
 
     /// A widget in the built-in TV, whose picture is all `pixel`.
@@ -990,8 +1119,10 @@ mod tests {
         let mut pixels = vec![0_u32; 625 * 475];
         let mut canvas = Canvas::new(625, 475, &mut pixels).unwrap();
         green.draw(WIDGET, &mut canvas, 1.0, Rgb::BLACK);
-        // All but the dials' pointers and the level meter.
-        let other = pixels.iter().filter(|p| **p & 0xFF_FFFF != 0xFF00);
+        // All above the buttons but the dials' pointers and the level
+        // meter.
+        let above = pixels[..625 * 365].iter();
+        let other = above.filter(|p| **p & 0xFF_FFFF != 0xFF00);
         assert!(other.count() < 3_000);
     }
 }

@@ -36,6 +36,7 @@ use super::layer;
 use super::media::MediaWatcher;
 use super::mouse::{self, Messages, MouseHook};
 use super::player::{Player, open_window};
+use super::search;
 use super::sensors::Sensors;
 use super::startup;
 use super::surface::{self, Surface};
@@ -50,8 +51,8 @@ use crate::discord::session::Credentials;
 use crate::geometry::Rect;
 use crate::log;
 use crate::pace::{Governor, Level};
-use crate::player::{self, Command};
-use crate::source::{Follow, Lineup, Source};
+use crate::player::{self, Command, Report};
+use crate::source::{self, Follow, Lineup, Place, Source};
 use crate::tv::Spec;
 use crate::widgets::{Action, Dashboard, Knob, Turn, Widget};
 
@@ -119,8 +120,10 @@ const WM_MEDIA: u32 = WM_APP + 7;
 const WM_PLAYER: u32 = WM_APP + 8;
 /// Posted by the mouse hook when the wheel turns over a widget.
 const WM_DESKTOP_WHEEL: u32 = WM_APP + 9;
-/// Posted when a link was clicked on the video player.
-const WM_PLAYER_LINK: u32 = WM_APP + 10;
+/// Posted when the video player has something to tell.
+const WM_PLAYER_REPORT: u32 = WM_APP + 10;
+/// Posted when something was typed in the search box.
+const WM_SEARCH: u32 = WM_APP + 11;
 /// The log's file name, next to the config.
 const LOG_FILE: &str = "wallflex.log";
 /// The optional settings app, installed next to this exe.
@@ -218,6 +221,8 @@ struct State {
     player: Option<Player>,
     /// The TV being turned on or off.
     power: PowerSwitch,
+    /// Which `YouTube` widget the search box is for.
+    search_spot: usize,
     /// The config's link and channels last applied; `None`: not yet.
     lineup_applied: Option<Lineup>,
 }
@@ -473,6 +478,8 @@ fn message_loop() -> Result<(), AppError> {
         match status.0 {
             0 => return Ok(()),
             -1 => return Err(windows::core::Error::from_thread().into()),
+            // Enter or Esc in the search box.
+            _ if search::is_key(&msg) => {}
             _ => {
                 // SAFETY: `msg` was just filled by GetMessageW. Both
                 // results are informational, not errors.
@@ -594,8 +601,12 @@ unsafe extern "system" fn controller_proc(
             on_player_end(wparam.0);
             return LRESULT(0);
         }
-        WM_PLAYER_LINK => {
-            on_player_link(wparam.0);
+        WM_PLAYER_REPORT => {
+            on_player_report(wparam.0);
+            return LRESULT(0);
+        }
+        WM_SEARCH => {
+            on_search();
             return LRESULT(0);
         }
         WM_DESKTOP_HOVER => {
@@ -1634,6 +1645,7 @@ fn on_desktop_click(point: POINT) {
     if !desktop_under(point) {
         return;
     }
+    search::close();
     STATE.with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else {
             return;
@@ -1695,6 +1707,21 @@ fn on_youtube_click(state: &mut State, action: &Action, point: POINT) -> bool {
                 state.dashboard.youtube.set_note(Some(NOT_A_LINK));
             }
         }
+        Action::YoutubeSearch => {
+            if let Some(spot) = youtube_spot_at(state, point) {
+                open_search(state, spot);
+            }
+        }
+        Action::YoutubeBrowse => {
+            if let Some(spot) = youtube_spot_at(state, point) {
+                open_shelf(state, spot, source::YOUTUBE.to_owned());
+            }
+        }
+        Action::YoutubeBack => {
+            if let Some(player) = &mut state.player {
+                player.send(&Command::Back);
+            }
+        }
         Action::YoutubeClose => {
             state.player = None;
             state.dashboard.youtube.set_playing(false);
@@ -1747,27 +1774,88 @@ fn youtube_spots(state: &State) -> Vec<(Rect, Rect)> {
         .collect()
 }
 
+/// The number of the `YouTube` widget at `point`.
+fn youtube_spot_at(state: &State, point: POINT) -> Option<usize> {
+    youtube_spots(state)
+        .iter()
+        .position(|(whole, _)| whole.contains(point.x, point.y))
+}
+
 /// Plays the current link on the `YouTube` widget at `point`.
 fn play_video(state: &mut State, point: POINT) {
-    let spot = youtube_spots(state)
-        .iter()
-        .position(|(whole, _)| whole.contains(point.x, point.y));
-    if let Some(spot) = spot {
+    if let Some(spot) = youtube_spot_at(state, point) {
         play_on(state, spot);
     }
 }
 
-/// Plays the current link on `YouTube` widget number `spot`, starting
-/// the player if it isn't running.
+/// Opens the box to type a search in over `YouTube` widget number
+/// `spot`.
+fn open_search(state: &mut State, spot: usize) {
+    let Some(&(_, video)) = youtube_spots(state).get(spot) else {
+        return;
+    };
+    state.search_spot = spot;
+    let owner = CONTROLLER.load(Ordering::Acquire);
+    let owner = HWND(std::ptr::with_exposed_provenance_mut(owner));
+    let accent = state.dashboard.youtube.accent();
+    if let Err(error) = search::open(video, accent, (owner, WM_SEARCH)) {
+        log!("can't open the search box: {error}");
+    }
+}
+
+/// Something was typed in the search box: plays it if it's a link, else
+/// shows `YouTube`'s results for it on the TV.
+fn on_search() {
+    let Some(text) = search::take() else {
+        return;
+    };
+    STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        // The TV may have been turned off meanwhile.
+        if state.dashboard.youtube.is_off() {
+            return;
+        }
+        let spot = state.search_spot;
+        if let Some(source) = Source::parse(&text) {
+            state.dashboard.youtube.set_source(Some(source));
+            remember_tuned(&state);
+            fetch_thumbnail(&mut state);
+            play_on(&mut state, spot);
+        } else {
+            open_shelf(&mut state, spot, source::search_url(&text));
+        }
+        repaint_youtube(&state);
+    });
+}
+
+/// Shows the page of `YouTube`'s at `address`, to choose a video, on
+/// `YouTube` widget number `spot`.
+fn open_shelf(state: &mut State, spot: usize, address: String) {
+    if show_on(state, spot, address) {
+        state.dashboard.youtube.open_shelf();
+    }
+}
+
+/// Plays the current link on `YouTube` widget number `spot`.
 fn play_on(state: &mut State, spot: usize) {
+    let source = state.dashboard.youtube.source();
+    if let Some(address) = source.map(Source::play_url) {
+        show_on(state, spot, address);
+    }
+}
+
+/// Shows `address` on `YouTube` widget number `spot`, starting the player
+/// if it isn't running. Returns whether it could.
+fn show_on(state: &mut State, spot: usize, address: String) -> bool {
     let shape = state.dashboard.youtube.shape();
     let spot = youtube_spots(state)
         .get(spot)
         .map(|&(_, video)| (spot, video, shape));
-    let tuned = state.dashboard.youtube.tuned();
-    let url = tuned.source.map(|source| source.play_url());
-    let (Some(spot), Some(url), Some(host)) = (spot, url, state.host) else {
-        return;
+    let volume = state.dashboard.youtube.tuned().volume;
+    let (Some(spot), Some(host)) = (spot, state.host) else {
+        return false;
     };
     if state.player.as_mut().is_some_and(Player::has_ended) {
         state.player = None;
@@ -1777,27 +1865,29 @@ fn play_on(state: &mut State, spot: usize) {
     } else {
         let address = CONTROLLER.load(Ordering::Acquire);
         let notify = HWND(std::ptr::with_exposed_provenance_mut(address));
-        let messages = (notify, WM_PLAYER, WM_PLAYER_LINK);
+        let messages = (notify, WM_PLAYER, WM_PLAYER_REPORT);
         match Player::start(&host, spot, messages) {
             Ok(player) => state.player = Some(player),
             Err(error) => {
                 log!("can't start the video player: {error}");
                 state.dashboard.youtube.set_note(Some(NO_PLAYER));
-                return;
+                return false;
             }
         }
     }
     if let Some(player) = &mut state.player {
-        player.send(&Command::Volume(tuned.volume));
-        player.send(&Command::Play(url));
+        player.send(&Command::Volume(volume));
+        player.send(&Command::Play(address));
     }
     state.dashboard.youtube.set_note(None);
     state.dashboard.youtube.set_playing(true);
+    true
 }
 
 /// Turns the TV on or off. Turning it off closes the player; turning it
 /// on again carries on with what was playing.
 fn switch_power(state: &mut State) {
+    search::close();
     state.dashboard.youtube.switch_power();
     state.power.waits = false;
     if state.dashboard.youtube.is_off()
@@ -1915,37 +2005,58 @@ fn on_player_end(id: usize) {
     });
 }
 
-/// A link was clicked on the player with process id `id`: another video
-/// takes over the TV; a link to another website opens in the browser.
-fn on_player_link(id: usize) {
+/// The player with process id `id` has something to tell.
+fn on_player_report(id: usize) {
     STATE.with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else {
             return;
         };
         let player = state.player.as_ref().filter(|p| p.id() == id);
-        let Some(url) = player.and_then(Player::link) else {
+        let Some((spot, reports)) = player.map(|p| (p.spot(), p.reports()))
+        else {
             return;
         };
-        let on = state.dashboard.youtube.source();
-        let address = match on.map_or(Follow::Browser, |on| on.follow(&url)) {
-            Follow::Watch(source) => {
-                let address = source.play_url();
-                state.dashboard.youtube.set_source(Some(source));
-                remember_tuned(&state);
-                fetch_thumbnail(&mut state);
-                repaint_youtube(&state);
-                address
+        for report in reports {
+            match report {
+                Report::Link(url) => follow_link(&mut state, &url),
+                Report::At(url) => {
+                    let place = Place::of(&url);
+                    let tv = &mut state.dashboard.youtube;
+                    if place.is_some_and(|place| tv.arrive(place)) {
+                        remember_tuned(&state);
+                        fetch_thumbnail(&mut state);
+                    }
+                }
+                Report::Search => open_search(&mut state, spot),
             }
-            Follow::Page(address) => address,
-            Follow::Browser => {
-                open_in_browser(&url);
-                return;
-            }
-        };
-        if let Some(player) = &mut state.player {
-            player.send(&Command::Play(address));
         }
+        repaint_youtube(&state);
     });
+}
+
+/// A link was clicked on the player: another video takes over the TV; a
+/// link to another website opens in the browser.
+fn follow_link(state: &mut State, url: &str) {
+    let on = state.dashboard.youtube.source().cloned();
+    // Without one, only `YouTube`'s own pages can be showing.
+    let on = on.unwrap_or_else(|| Source::Site(source::YOUTUBE.to_owned()));
+    let address = match on.follow(url) {
+        Follow::Watch(source) => {
+            let address = source.play_url();
+            state.dashboard.youtube.set_source(Some(source));
+            remember_tuned(state);
+            fetch_thumbnail(state);
+            address
+        }
+        Follow::Page(address) => address,
+        Follow::Browser => {
+            open_in_browser(url);
+            return;
+        }
+    };
+    if let Some(player) = &mut state.player {
+        player.send(&Command::Play(address));
+    }
 }
 
 /// Opens a link in the default browser. Only web links: anything else

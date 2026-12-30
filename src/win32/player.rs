@@ -14,7 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use super::desktop::{DesktopHost, Layout};
 use crate::geometry::Rect;
 use crate::log;
-use crate::player::{Command, LINK, Shape};
+use crate::player::{Command, Report, Shape};
 use crate::source::Source;
 
 /// The player, next to this exe.
@@ -28,8 +28,8 @@ pub struct Player {
     child: Child,
     /// Its commands.
     commands: ChildStdin,
-    /// Links clicked on it.
-    links: Receiver<String>,
+    /// What it has told us.
+    reports: Receiver<Report>,
     /// Which `YouTube` widget it covers, counting across the monitors.
     spot: usize,
     /// Where it is, in desktop pixels.
@@ -41,8 +41,8 @@ pub struct Player {
 impl Player {
     /// Starts a player inside `host`, over widget number `spot` at
     /// `area`, cut to `shape`. Posts to `notify`, with its
-    /// [id](Self::id) as the `WPARAM`: `ended` when it ends, and `linked`
-    /// when a link on it was clicked, for [`Self::link`].
+    /// [id](Self::id) as the `WPARAM`: `ended` when it ends, and
+    /// `told` when there's something for [`Self::reports`].
     ///
     /// # Errors
     ///
@@ -50,7 +50,7 @@ impl Player {
     pub fn start(
         host: &DesktopHost,
         (spot, area, shape): (usize, Rect, Shape),
-        (notify, ended, linked): (HWND, u32, u32),
+        (notify, ended, told): (HWND, u32, u32),
     ) -> Result<Self, String> {
         let mut command = std::process::Command::new(app()?);
         command
@@ -73,7 +73,7 @@ impl Player {
         };
         let notify = notify.0.expose_provenance();
         let id = process_id(&child);
-        let (sender, links) = mpsc::channel();
+        let (sender, reports) = mpsc::channel();
         thread::Builder::new()
             .name("player".into())
             .stack_size(THREAD_STACK)
@@ -92,10 +92,10 @@ impl Player {
                     let Ok(line) = line else {
                         break;
                     };
-                    if let Some(link) = line.strip_prefix(LINK) {
+                    if let Ok(report) = line.parse::<Report>() {
                         // Nobody to tell: the TV was just turned off.
-                        let _ = sender.send(link.to_owned());
-                        post(linked);
+                        let _ = sender.send(report);
+                        post(told);
                     } else {
                         log!("video player: {line}");
                     }
@@ -106,7 +106,7 @@ impl Player {
         let mut player = Self {
             child,
             commands,
-            links,
+            reports,
             spot,
             area,
             hovered: false,
@@ -122,9 +122,9 @@ impl Player {
         let _ = writeln!(self.commands, "{command}");
     }
 
-    /// The last link clicked on it, if there's a new one.
-    pub fn link(&self) -> Option<String> {
-        self.links.try_iter().last()
+    /// What it has told us since the last call.
+    pub fn reports(&self) -> Vec<Report> {
+        self.reports.try_iter().collect()
     }
 
     /// Covers widget number `spot`, at `area`, cut to `shape`.

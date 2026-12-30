@@ -218,6 +218,7 @@ impl Player {
                 self.set_position(place, SWP_SHOWWINDOW);
                 self.view.show();
             }
+            Command::Back => self.view.back(),
             Command::Raise => {
                 self.set_position((0, 0, 0, 0), SWP_NOMOVE | SWP_NOSIZE);
             }

@@ -2,7 +2,7 @@
 //! any other website. Also the list of channels its dial goes through,
 //! and what it was last tuned to.
 
-use std::fmt;
+use std::fmt::{self, Write};
 use std::io;
 use std::path::Path;
 
@@ -44,6 +44,47 @@ const KICK_PAGES: [&str; 8] = [
 
 /// Where `YouTube` sends links to other websites through.
 const REDIRECT: &str = "https://www.youtube.com/redirect?";
+
+/// `YouTube`'s own website, whose front page the browse button opens.
+pub const YOUTUBE: &str = "https://www.youtube.com/";
+
+/// The page of `YouTube`'s results for `text`.
+pub fn search_url(text: &str) -> String {
+    let mut url = format!("{YOUTUBE}results?search_query=");
+    for byte in text.trim().bytes() {
+        if byte.is_ascii_alphanumeric() {
+            url.push(char::from(byte));
+        } else {
+            // Writing to a string can't fail.
+            let _ = write!(url, "%{byte:02X}");
+        }
+    }
+    url
+}
+
+/// Where a page of `YouTube`'s own website is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// On the page of this video.
+    Video(Source),
+    /// Among videos to choose from.
+    Shelf,
+}
+
+impl Place {
+    /// What's at `url`; `None` if it isn't on `YouTube`'s website.
+    pub fn of(url: &str) -> Option<Self> {
+        let path = url.strip_prefix(YOUTUBE)?;
+        let video = ["watch", "shorts/", "live/"]
+            .iter()
+            .any(|start| path.starts_with(start));
+        let video = video.then(|| Link::parse(url)).flatten();
+        Some(
+            video
+                .map_or(Self::Shelf, |link| Self::Video(Source::Youtube(link))),
+        )
+    }
+}
 
 /// What to do with a link that was clicked on the TV.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,22 +141,34 @@ impl Source {
         is_address(&address).then_some(Self::Site(address))
     }
 
+    /// Whether it's the same as `other`, wherever a video starts.
+    pub fn is_same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Youtube(a), Self::Youtube(b)) if a.is_same_video(b) => true,
+            _ => self == other,
+        }
+    }
+
     /// What to do with the link to `url`, clicked while this is on.
     pub fn follow(&self, url: &str) -> Follow {
         let Some(next) = Self::parse(url) else {
             return Follow::Browser;
         };
-        let same = match (self, &next) {
-            (Self::Youtube(on), Self::Youtube(next)) => on.is_same_video(next),
-            // Sites open adverts this way.
-            (Self::Site(_), Self::Site(_)) if self.label() != next.label() => {
-                return Follow::Browser;
-            }
-            _ => *self == next,
-        };
-        if url.starts_with(REDIRECT) {
-            Follow::Browser
-        } else if same && is_address(url) {
+        // `YouTube`'s pages for choosing a video are shown, not kept.
+        if Place::of(url) == Some(Place::Shelf) {
+            let leaves = url.starts_with(REDIRECT) || !is_address(url);
+            return if leaves {
+                Follow::Browser
+            } else {
+                Follow::Page(url.to_owned())
+            };
+        }
+        // Sites open adverts this way.
+        if matches!(next, Self::Site(_)) && self.label() != next.label() {
+            return Follow::Browser;
+        }
+        let same = self.is_same(&next);
+        if same && is_address(url) {
             Follow::Page(url.to_owned())
         } else {
             Follow::Watch(next)
@@ -338,12 +391,38 @@ fn written(source: Option<&Source>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Channel, DEFAULT_VOLUME, Follow, Lineup, Source, Tuned};
+    use super::{
+        Channel, DEFAULT_VOLUME, Follow, Lineup, Place, Source, Tuned,
+    };
     use crate::player::is_address;
 
     /// The source `text` is read as.
     fn read(text: &str) -> Source {
         Source::parse(text).unwrap()
+    }
+
+    #[test]
+    fn searches_are_encoded() {
+        assert_eq!(
+            super::search_url(" a&b=\u{e9}? "),
+            "https://www.youtube.com/results?search_query=a%26b%3D%C3%A9%3F"
+        );
+        let url = super::search_url("fish & chips");
+        assert!(crate::player::is_address(&url));
+        assert_eq!(Place::of(&url), Some(Place::Shelf));
+    }
+
+    #[test]
+    fn knows_videos_from_shelves() {
+        let at = |path| Place::of(&format!("{}{path}", super::YOUTUBE));
+        let video = Source::parse("youtu.be/abc").unwrap();
+        for path in ["watch?v=abc&pp=x", "shorts/abc", "live/abc"] {
+            assert_eq!(at(path), Some(Place::Video(video.clone())));
+        }
+        for path in ["", "@someone/videos", "playlist?list=abc", "watch"] {
+            assert_eq!(at(path), Some(Place::Shelf), "{path}");
+        }
+        assert_eq!(Place::of("https://vimeo.com/22439234"), None);
     }
 
     #[test]
@@ -354,7 +433,8 @@ mod tests {
         let same = "https://www.youtube.com/watch?v=abc&t=9";
         assert_eq!(on.follow(same), Follow::Page(same.to_owned()));
         let channel = "https://www.youtube.com/@someone";
-        assert_eq!(on.follow(channel), Follow::Watch(read(channel)));
+        assert_eq!(on.follow(channel), Follow::Page(channel.to_owned()));
+        assert_eq!(on.follow("https://ads.example/"), Follow::Browser);
         let away = "https://www.youtube.com/redirect?q=https%3A%2F%2Fa.com";
         assert_eq!(on.follow(away), Follow::Browser);
         assert_eq!(on.follow("mailto:a@b.com"), Follow::Browser);

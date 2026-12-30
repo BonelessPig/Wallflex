@@ -267,9 +267,19 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   command per line on its stdin (`src/player.rs`, which both programs
   include, the player by `#[path]`). Closing that pipe ends it, so it
   can't outlive Wallflex; its stdout goes to the log, and its end posts
-  `WM_PLAYER` with its process id. A link that wants a new window is
-  written there as `link <address>` (`WM_PLAYER_LINK`), and
-  `Source::follow` decides: on the TV, or in the browser. It puts a layered child window with
+  `WM_PLAYER` with its process id. It also writes `Report`s there
+  (`src/player.rs`; `WM_PLAYER_REPORT`): `link <address>` for a link that
+  wants a new window (`Source::follow` decides: on the TV, or in the
+  browser), `at <address>` whenever a website moves, and `search` when
+  YouTube's search box is clicked. Searching: nothing can be typed behind
+  the icons, so `win32/search.rs` is a small topmost window over the TV;
+  the results are YouTube's own page (`source::search_url`, laid out
+  760 page pixels wide). `Place::of` tells its videos from its shelves
+  (results, front page): on a shelf `media.js` leaves previews alone; a
+  video picked there becomes the TV's source (`YoutubeUi::arrive`) while
+  the page keeps playing it, and `back` returns to the shelf. The box
+  closes when it loses the focus, so tests of it fail while someone is
+  clicking elsewhere. It puts a layered child window with
   a WebView2 control in the desktop host, just below the icons, over
   only the video (the button row is Wallflex's, so nothing covers
   YouTube's player); `check` in `app.rs` expects it in front of the
@@ -305,7 +315,8 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   see-through where the screen is, plus a TOML (`screen`, `controls`,
   `corner`, `bulge`, `channel_dial`, `volume_dial`, `power`, `bars`,
   `folds_into`, in PNG pixels; `backing`, `pointer`, `bars_color`, `bars_lamps`
-  (bars as stacks of lamps, the vintage meter); the
+  (bars as stacks of lamps, the vintage meter), `buttons` (`icons.rs`
+  draws the icons: ivory, glow or plain); the
   widget draws the dials' pointers, the power sign and the bars). Built-in ones are in `assets/tvs/`
   and listed in `BUILT_IN`; the user's are in `TVs\` next to the config
   (`--base` tells `--check`, `--info` and `--preview` where that is when

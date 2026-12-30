@@ -11,13 +11,13 @@ patch number (0.x.**y**) for fixes only.
 ### Added
 
 - A `youtube` widget plays YouTube videos and playlists behind the
-  desktop icons. Copy a link and click **PASTE LINK** on the widget; it
+  desktop icons. Copy a link and click the clipboard on the widget; it
   remembers the last one, and `[youtube] link` in the config sets the
   first. YouTube's own controls work: point at the video to show them
   and click. `width` sets its size (also in the settings app). Until you
   click play it's only a still picture; a video opens in a separate
   program, `wallflex-player.exe`, which uses about 300 MB while it's
-  open and nothing after **CLOSE**. It keeps playing behind full-screen
+  open and nothing once stopped. It keeps playing behind full-screen
   windows.
 - The video plays on a vintage TV. Turn it off with `[youtube] tv =
   "none"` or in the settings app, or add TVs of your own, vintage or
@@ -38,11 +38,18 @@ patch number (0.x.**y**) for fixes only.
   **Channels** tab (or as `[[channel]]` in the config). The TV's top dial
   goes through them, and the bottom one is the volume: click a dial's
   right or left side, or turn the mouse wheel over it. TVs without dials
-  get buttons instead. **PASTE LINK** takes all these links too.
+  get buttons instead. The clipboard takes all these links too.
+- Search YouTube on the TV: the magnifying glass opens a small box to
+  type in (or to paste a link), and the results show on the TV, to
+  scroll and click. The house shows YouTube's front page, and an arrow
+  goes back to the results after you pick a video.
+- The TV's buttons are icons that suit it: engraved ivory push buttons on
+  the vintage one, glowing ones on the hologram (`buttons` in your own
+  TVs). Pointing at one says what it does.
 - Suggested videos you click play on the TV, and it remembers them.
   Clicking a video's title shows its page on the TV. Only links to other
   websites open in your browser.
-- **SIGN IN** on the TV (and **Open / sign in** on the Channels tab) opens
+- The person on the TV (and **Open / sign in** on the Channels tab) opens
   a site in an ordinary window, for the ones that need an account.
 - Retro looks for the music visualizer: a record player (the album art
   turns as the record's label and the arm swings over when music

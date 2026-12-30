@@ -8,9 +8,12 @@ use std::str::FromStr;
 /// The player's window class, so Wallflex knows its window when checking
 /// what's just below the icons.
 pub const CLASS: &str = "WallflexPlayer";
-/// What the player writes before the address of a link that was clicked,
-/// on a line of its standard output; other lines are for the log.
-pub const LINK: &str = "link ";
+/// How a [`Report::Link`] starts.
+const LINK: &str = "link ";
+/// How a [`Report::At`] starts.
+const AT: &str = "at ";
+/// A [`Report::Search`].
+const SEARCH: &str = "search";
 /// Longest address the player will open.
 const ADDRESS_MAX: usize = 2_000;
 /// Loudest volume.
@@ -37,6 +40,8 @@ pub enum Command {
     /// Cover this area (left, top, width and height in desktop pixels),
     /// cut to this shape.
     Place([i32; 4], Shape),
+    /// Go back to the page before.
+    Back,
     /// Go back to just below the icons.
     Raise,
     /// The pointer is here (pixels from the window's top-left).
@@ -57,6 +62,7 @@ impl fmt::Display for Command {
             Self::Place([x, y, width, height], Shape { corner, bulge }) => {
                 write!(f, "place {x} {y} {width} {height} {corner} {bulge}")
             }
+            Self::Back => write!(f, "back"),
             Self::Raise => write!(f, "raise"),
             Self::Move(x, y) => write!(f, "move {x} {y}"),
             Self::Leave => write!(f, "leave"),
@@ -98,12 +104,52 @@ impl FromStr for Command {
                 .filter(|percent| *percent <= VOLUME_MAX)
                 .map(Self::Volume)
                 .ok_or_else(bad),
+            ("back", []) => Ok(Self::Back),
             ("raise", []) => Ok(Self::Raise),
             ("move", &[x, y]) => Ok(Self::Move(x, y)),
             ("leave", []) => Ok(Self::Leave),
             ("click", &[x, y]) => Ok(Self::Click(x, y)),
             ("scroll", &[x, y, notches]) => Ok(Self::Scroll(x, y, notches)),
             _ => Err(bad()),
+        }
+    }
+}
+
+/// What the player tells Wallflex, one line each on its standard output;
+/// other lines are for the log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Report {
+    /// A link that wants a new window was clicked.
+    Link(String),
+    /// The website it shows went to this address.
+    At(String),
+    /// The website's search box was clicked; nothing can be typed there.
+    Search,
+}
+
+impl fmt::Display for Report {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Link(url) => write!(f, "{LINK}{url}"),
+            Self::At(url) => write!(f, "{AT}{url}"),
+            Self::Search => f.write_str(SEARCH),
+        }
+    }
+}
+
+impl FromStr for Report {
+    /// It's a line for the log.
+    type Err = ();
+
+    fn from_str(line: &str) -> Result<Self, ()> {
+        if let Some(url) = line.strip_prefix(LINK) {
+            Ok(Self::Link(url.to_owned()))
+        } else if let Some(url) = line.strip_prefix(AT) {
+            Ok(Self::At(url.to_owned()))
+        } else if line == SEARCH {
+            Ok(Self::Search)
+        } else {
+            Err(())
         }
     }
 }
@@ -137,7 +183,7 @@ pub fn is_address(url: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, Shape};
+    use super::{Command, Report, Shape};
 
     #[test]
     fn commands_read_back_as_written() {
@@ -154,6 +200,7 @@ mod tests {
             ),
             Command::Play("https://tv.youtube.com/watch/a?b=c#d".into()),
             Command::Volume(100),
+            Command::Back,
             Command::Raise,
             Command::Move(1, 2),
             Command::Leave,
@@ -162,6 +209,18 @@ mod tests {
         ] {
             assert_eq!(command.to_string().parse(), Ok(command));
         }
+    }
+
+    #[test]
+    fn reports_read_back_as_written() {
+        for report in [
+            Report::Link("https://a.example/".into()),
+            Report::At("https://b.example/".into()),
+            Report::Search,
+        ] {
+            assert_eq!(report.to_string().parse(), Ok(report));
+        }
+        assert!("WebView2 didn't start".parse::<Report>().is_err());
     }
 
     #[test]

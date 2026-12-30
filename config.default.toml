@@ -55,10 +55,11 @@ size = 1.0
 #   "guides"   a book icon: click it to read your guides (Markdown,
 #              HTML, PDF or text files in the Guides folder next to this
 #              file) in a borderless window
-#   "youtube"  a TV for YouTube, Twitch, Kick and other sites: copy a
-#              link, then click PASTE LINK on it. Add width = 400 (330
-#              to 1700) for the video's width; [[channel]] below sets
-#              its channels, and [youtube] the TV round it
+#   "youtube"  a TV for YouTube, Twitch, Kick and other sites: search
+#              with its magnifying glass, or copy a link and click its
+#              clipboard. Add width = 400 (330 to 1700) for the video's
+#              width; [[channel]] below sets its channels, and [youtube]
+#              the TV round it
 # "anchor" is the corner or edge it sits against: top-left, top,
 # top-right, left, center, right, bottom-left, bottom or bottom-right.
 # Positions are measured from the edges of the area the taskbar leaves
@@ -159,7 +160,7 @@ y = 64
 # link = "https://kick.com/someone"
 
 # The "youtube" widget: link is what it shows first, instead of the
-# first channel, until you paste another (which it remembers). tv is
+# first channel, until you pick another (which it remembers). tv is
 # the TV round the video: "vintage" (if left out), "hologram", "none" for
 # just the video, or the name of one of your own in the TVs folder next
 # to this file (SETUP.md says how to make one).

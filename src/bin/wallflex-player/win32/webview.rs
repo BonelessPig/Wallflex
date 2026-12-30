@@ -24,15 +24,16 @@ use webview2_com::{
     CreateCoreWebView2ControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler,
     NavigationStartingEventHandler, NewWindowRequestedEventHandler,
-    PermissionRequestedEventHandler, WebMessageReceivedEventHandler,
-    WebResourceRequestedEventHandler, take_pwstr,
+    PermissionRequestedEventHandler, SourceChangedEventHandler,
+    WebMessageReceivedEventHandler, WebResourceRequestedEventHandler,
+    take_pwstr,
 };
 use windows::Win32::Foundation::{E_OUTOFMEMORY, E_POINTER, HWND, RECT};
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 use crate::outline;
-use crate::player::{LINK, Shape, VOLUME_MAX};
+use crate::player::{Report, Shape, VOLUME_MAX};
 
 /// The page's address. Only this program ever sees it, apart from
 /// the embedded player, which gets the host as the page the video is on.
@@ -62,6 +63,11 @@ const PAGE_HEAD: &str = "<!doctype html><meta charset=\"utf-8\">\
 /// How wide a website is laid out, in page pixels: enough for its
 /// desktop version.
 const SITE_WIDTH: f64 = 1280.0;
+/// `YouTube`'s website works narrower, which makes it bigger: titles in
+/// its results should be readable from a chair.
+const YOUTUBE_WIDTH: f64 = 760.0;
+/// The start of its pages' addresses.
+const YOUTUBE: &str = "https://www.youtube.com/";
 /// How far one notch of the wheel scrolls a page, in pixels at normal
 /// zoom.
 const NOTCH_SCROLL: f64 = 100.0;
@@ -91,6 +97,8 @@ pub struct WebView {
     volume: Rc<Cell<u8>>,
     /// A website is open rather than our own page.
     on_site: Rc<Cell<bool>>,
+    /// How wide the website is laid out, in page pixels.
+    site_width: Cell<f64>,
 }
 
 impl WebView {
@@ -125,6 +133,7 @@ impl WebView {
             shape: Cell::default(),
             volume: Rc::new(Cell::new(VOLUME_MAX)),
             on_site: Rc::default(),
+            site_width: Cell::new(SITE_WIDTH),
         };
         view.listen(&environment).map_err(|e| describe(&e))?;
         view.listen_to_pages().map_err(|e| describe(&e))?;
@@ -192,7 +201,7 @@ impl WebView {
                     let mut uri = PWSTR::null();
                     args.Uri(&raw mut uri)?;
                     // Wallflex decides, as it keeps what's on.
-                    println!("{LINK}{}", take_pwstr(uri));
+                    println!("{}", Report::Link(take_pwstr(uri)));
                     Ok(())
                 })),
                 &raw mut token,
@@ -211,8 +220,10 @@ impl WebView {
         }
     }
 
-    /// Runs `media.js` in every page, and answers what it asks for.
+    /// Runs `media.js` in every page, answers what it asks for and
+    /// tells Wallflex where a website goes.
     fn listen_to_pages(&self) -> windows::core::Result<()> {
+        let on_site = Rc::clone(&self.on_site);
         let volume = Rc::clone(&self.volume);
         let mut token = 0_i64;
         // SAFETY: COM calls on live interfaces; the strings outlive them
@@ -220,6 +231,21 @@ impl WebView {
         // long as the control. `take_pwstr` frees the message, which is
         // ours to free.
         unsafe {
+            self.webview.add_SourceChanged(
+                &SourceChangedEventHandler::create(Box::new(
+                    move |webview, _| {
+                        let Some(webview) = webview.filter(|_| on_site.get())
+                        else {
+                            return Ok(());
+                        };
+                        let mut uri = PWSTR::null();
+                        webview.Source(&raw mut uri)?;
+                        println!("{}", Report::At(take_pwstr(uri)));
+                        Ok(())
+                    },
+                )),
+                &raw mut token,
+            )?;
             self.webview.AddScriptToExecuteOnDocumentCreated(
                 &HSTRING::from(MEDIA_SCRIPT),
                 &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(
@@ -243,6 +269,7 @@ impl WebView {
                                 "{\"expression\":\"window.wallflexFill?.()\",\
                                  \"userGesture\":true}",
                             ),
+                            "search" => println!("{}", Report::Search),
                             _ => {}
                         }
                         Ok(())
@@ -258,6 +285,11 @@ impl WebView {
     pub fn play(&self, url: &str) {
         let embed = EMBEDS.iter().any(|start| url.starts_with(start));
         self.on_site.set(!embed);
+        self.site_width.set(if url.starts_with(YOUTUBE) {
+            YOUTUBE_WIDTH
+        } else {
+            SITE_WIDTH
+        });
         self.set_zoom();
         if embed {
             let url = url.replace('&', "&amp;");
@@ -277,6 +309,15 @@ impl WebView {
         }
     }
 
+    /// Goes back to the page before, out of full screen first.
+    pub fn back(&self) {
+        let script = w!("(async()=>{if(document.fullscreenElement)\
+             await document.exitFullscreen();history.back()})()");
+        // SAFETY: COM call on a live interface with constant text. If it
+        // fails, nothing happens and it can be clicked again.
+        let _ = unsafe { self.webview.ExecuteScript(script, None) };
+    }
+
     /// Sets how loud everything plays, in percent.
     pub fn set_volume(&self, percent: u8) {
         self.volume.set(percent);
@@ -292,7 +333,7 @@ impl WebView {
         let _ = unsafe { self.controller.Bounds(&raw mut area) };
         let width = f64::from(area.right.saturating_sub(area.left));
         let zoom = if self.on_site.get() && width > 0.0 {
-            (width / self.scale() / SITE_WIDTH).clamp(ZOOM_MIN, 1.0)
+            (width / self.scale() / self.site_width.get()).clamp(ZOOM_MIN, 1.0)
         } else {
             1.0
         };

@@ -167,17 +167,30 @@ If something's wrong with it, the bars show without a player and
 ### TV: YouTube, Twitch, Kick and other sites
 
 Add a widget with `kind = "youtube"` (**TV** in the settings app) to
-watch videos on the desktop. It plays on a vintage TV. Copy a link, then
-click **PASTE LINK** under the screen. Point at the video for the site's
-own controls (pause, captions, quality); click the progress bar to skip
-(dragging it doesn't work). Click a suggested video and it plays on the
-TV too; clicking the title of the one that's on shows its own page on
-the TV, which also helps when a video says it can only be watched on
-YouTube. Links to other websites open in your browser. **CLOSE** ends the video and frees its
-memory. The **power button** does too, and turns the TV itself off: the
-vintage one's screen goes black, and the hologram folds away until only
-its projector is left. Click it again to turn the TV on and carry on with
-what was playing. If it's off when Wallflex closes, it stays off.
+watch videos on the desktop. It plays on a vintage TV. The buttons under
+the screen say what they do when you point at them:
+
+- The **magnifying glass** opens a small box over the TV: type what to
+  look for and press Enter. YouTube's results show on the TV; scroll
+  with the mouse wheel and click one to play it. A link works in the
+  box too. (It's a window of its own because nothing can be typed
+  behind the desktop icons; Esc or a click elsewhere closes it.)
+- The **house** shows YouTube's front page.
+- The **clipboard** plays the link you copied.
+- The **arrow** goes back to the results after you picked a video.
+- The **square** stops the video.
+
+Adverts among YouTube's results are YouTube's own. Point at the video
+for the site's own controls (pause, captions, quality); click the
+progress bar to skip (dragging it doesn't work). Click a suggested video
+and it plays on the TV too; clicking the title of the one that's on
+shows its own page on the TV, which also helps when a video says it can
+only be watched on YouTube. Links to other websites open in your
+browser. The **square** ends the video and frees its memory. The **power
+button** does too, and turns the TV itself off: the vintage one's screen
+goes black, and the hologram folds away until only its projector is
+left. Click it again to turn the TV on and carry on with what was
+playing. If it's off when Wallflex closes, it stays off.
 
 #### Channels
 
@@ -204,10 +217,11 @@ doesn't change Windows' or anything else's.
 
 Websites without a player for other pages (YouTube TV, Vimeo and so on)
 are shown as they are, and their video fills the screen once it plays.
-You can click and scroll them, but not type.
+You can click and scroll them, but not type (the magnifying glass
+searches YouTube only).
 
-**Sites that need an account** (YouTube TV, for one): click **SIGN IN**
-under the screen, or **Open / sign in** on the Channels tab. The site
+**Sites that need an account** (YouTube TV, for one): click the
+**person** under the screen, or **Open / sign in** on the Channels tab. The site
 opens in an ordinary window; sign in there and the TV is signed in too.
 That window can also find the page you want, and its button copies the
 link for a channel. A few things to know:
@@ -224,8 +238,8 @@ link for a channel. A few things to know:
 
 `width` sets the video's size (330 to 1700, in the same units as the
 rest); the TV adds to that. A `[youtube]` section with `link = "..."`
-sets what it shows first, instead of the first channel. The last link
-you pasted is remembered.
+sets what it shows first, instead of the first channel. The last video
+you picked or pasted is remembered.
 
 `tv = "hologram"` in `[youtube]` swaps the vintage TV for a futuristic
 one, a glowing pane above a projector; the settings app has both under
@@ -268,22 +282,25 @@ bars = [1120, 480, 160, 80]     # optional: bars that move with the sound
 bars_color = "#5FF4FF"          # optional: green to red if left out
 bars_lamps = 9                  # optional: bars made of this many lamps
 folds_into = 996                # optional: for a hologram, see below
+buttons = "ivory"               # optional: "ivory", "glow" or "plain"
 ```
 
 `corner` (0 to 50) and `bulge` (0 to 20, for a picture tube's curved
-edges) are percentages of the screen's height, and should match the
-hole in the picture. A dark rim round the hole hides small differences.
-Best is a screen 16 wide by 9 tall; a taller one, up to square, shows
-black above and below. Without `controls`, PASTE LINK and CLOSE go in a
-strip under the TV. Draw the dials without a pointer: Wallflex draws it,
-and turns it. Without a dial, its buttons (CH- CH+ or VOL- VOL+) go with
+edges) are percentages of the screen's height, and should match the hole
+in the picture. A dark rim round the hole hides small differences. Best
+is a screen 16 wide by 9 tall; a taller one, up to square, shows black
+above and below. Without `controls`, the buttons go in a strip under the
+TV. `buttons` is their style: engraved ivory push buttons, icons glowing
+in `bars_color`, or just white icons (if left out). Draw the dials
+without a pointer: Wallflex draws it, and turns it. Without a dial, its
+buttons (arrows for the channel, loudspeakers for the volume) go with
 the others. Wallflex also draws the sign on the power button; without
 `power`, the TV is always on. Turning it off collapses the picture to a
 dot, like an old picture tube. With `folds_into`, everything above that
 height (pixels from the top) folds down to it instead, and only what's
 below stays: for a hologram, where its projector starts. If something's
-wrong with a TV, the video shows without one and `wallflex.log` says why. After changing the files, save
-the config again to load them.
+wrong with a TV, the video shows without one and `wallflex.log` says
+why. After changing the files, save the config again to load them.
 
 ### Guides
 

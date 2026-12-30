@@ -73,6 +73,11 @@
   });
   host?.postMessage("volume");
 
+  /** Whether this page is for choosing a video: YouTube's plays previews
+   *  there, which shouldn't fill the screen. */
+  const isShelf = () => location.host === "www.youtube.com"
+    && !/^\/(watch|shorts|live|embed)\b/.test(location.pathname);
+
   /** The biggest video here (that's playing), if it's big enough to matter. */
   function mainVideo(playing = true) {
     let best = null, most = 0;
@@ -145,7 +150,19 @@
     return box.width < 0.9 * innerWidth && box.height < 0.9 * innerHeight;
   }
 
+  // Nothing can be typed here, behind the icons: Wallflex has a box for it.
+  document.addEventListener("click", (e) => {
+    if (location.host !== "www.youtube.com" || !e.isTrusted) return;
+    const search = "input[name=search_query], #search-button-narrow, yt-searchbox";
+    if (!e.composedPath().some((n) => n instanceof Element && n.matches(search))) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    host.postMessage("search");
+  }, true);
+
   setInterval(() => {
+    if (page !== location.href) left = null;
+    if (isShelf()) return;
     begin();
     if (retries < RETRIES && isSmall()) {
       retries++;

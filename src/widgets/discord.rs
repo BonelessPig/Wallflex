@@ -205,6 +205,12 @@ pub enum Action {
     YoutubePlay,
     /// The `YouTube` widget: play the link on the clipboard.
     YoutubePaste,
+    /// The `YouTube` widget: open the box to type a search in.
+    YoutubeSearch,
+    /// The `YouTube` widget: show `YouTube`'s front page.
+    YoutubeBrowse,
+    /// The `YouTube` widget: go back to the results.
+    YoutubeBack,
     /// The `YouTube` widget: close the player.
     YoutubeClose,
     /// The `YouTube` widget: open the channel's website in a window.
@@ -583,6 +589,9 @@ impl DiscordUi {
             Action::OpenGuides
             | Action::YoutubePlay
             | Action::YoutubePaste
+            | Action::YoutubeSearch
+            | Action::YoutubeBrowse
+            | Action::YoutubeBack
             | Action::YoutubeClose
             | Action::YoutubeSignIn
             | Action::YoutubePower
