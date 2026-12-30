@@ -2,7 +2,9 @@
 //! low-level hook on a thread of its own. Windows waits for a low-level
 //! hook before it moves the cursor, so the hook must never sit behind
 //! painting: this thread does nothing else, and only hands positions to
-//! the controller window. It never blocks or changes the mouse's events.
+//! the controller window. The one thing it keeps from Windows is a press
+//! on a dial (and its release): the desktop would start selecting icons
+//! as the dial is dragged.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, mpsc};
@@ -17,6 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_QUIT,
 };
 
+use super::app::desktop_under;
 use crate::geometry::Rect;
 use crate::log;
 
@@ -24,6 +27,8 @@ use crate::log;
 const CLICK_SLOP: i32 = 4;
 /// How far the wheel turns for one notch.
 const WHEEL_NOTCH: i32 = 120;
+/// What a hook returns to keep an event from Windows.
+const KEPT: LRESULT = LRESULT(1);
 /// Stack size for the hook thread (it only runs the tiny hook).
 const THREAD_STACK: usize = 64 * 1024;
 
@@ -36,6 +41,8 @@ pub struct Messages {
     pub hover: u32,
     /// Posted for a wheel turn over a widget.
     pub wheel: u32,
+    /// Posted when a dial that was dragged is let go.
+    pub release: u32,
 }
 
 /// What the hook thread and the controller share.
@@ -52,6 +59,12 @@ struct Shared {
     hover_at: Option<POINT>,
     /// Where widgets with hover highlights are (desktop pixels).
     zones: Vec<Rect>,
+    /// Where dials that can be dragged are (desktop pixels).
+    dials: Vec<Rect>,
+    /// The press was on a dial, and kept from Windows.
+    held: bool,
+    /// The held dial has been dragged, so letting go isn't a click.
+    dragged: bool,
     /// How far the wheel has turned since the controller last looked,
     /// and where.
     wheel: (i32, POINT),
@@ -71,11 +84,15 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
         click: 0,
         hover: 0,
         wheel: 0,
+        release: 0,
     },
     pressed: None,
     clicked: None,
     hover_at: None,
     zones: Vec::new(),
+    dials: Vec::new(),
+    held: false,
+    dragged: false,
     wheel: (0, POINT { x: 0, y: 0 }),
 });
 /// A hover message is already on its way, so moves are batched.
@@ -158,10 +175,18 @@ pub fn take_wheel() -> Option<(i32, POINT)> {
     (notches != 0).then_some((notches, point))
 }
 
-/// Sets where widgets with hover highlights are (desktop pixels).
-pub fn set_zones(zones: Vec<Rect>) {
+/// Where the dial being dragged was pressed, while it is.
+pub fn dragged_from() -> Option<POINT> {
+    let shared = SHARED.lock().ok()?;
+    shared.pressed.filter(|_| shared.dragged)
+}
+
+/// Sets where widgets with hover highlights are, and the dials on them
+/// that can be dragged (desktop pixels).
+pub fn set_zones(zones: Vec<Rect>, dials: Vec<Rect>) {
     if let Ok(mut shared) = SHARED.lock() {
         shared.zones = zones;
+        shared.dials = dials;
     }
 }
 
@@ -224,8 +249,8 @@ unsafe extern "system" fn mouse_hook(
                 // The turn is the signed upper half.
                 let [_, _, low, high] = info.mouseData.to_le_bytes();
                 note_wheel(info.pt, i16::from_le_bytes([low, high]));
-            } else {
-                note_button(message, info.pt);
+            } else if note_button(message, info.pt) {
+                return KEPT;
             }
         }
     }
@@ -233,21 +258,42 @@ unsafe extern "system" fn mouse_hook(
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
-/// Remembers a press; on a release at the same spot, posts a click.
-fn note_button(message: u32, point: POINT) {
-    let Ok(mut shared) = SHARED.lock() else {
-        return;
-    };
+/// Whether two points are close enough for a click.
+fn is_near(a: POINT, b: POINT) -> bool {
+    a.x.saturating_sub(b.x).abs() <= CLICK_SLOP
+        && a.y.saturating_sub(b.y).abs() <= CLICK_SLOP
+}
+
+/// Remembers a press; on a release at the same spot, posts a click, or
+/// after dragging a dial, that it's let go. Returns whether to keep it
+/// from Windows.
+fn note_button(message: u32, point: POINT) -> bool {
     if message == WM_LBUTTONDOWN {
+        let on_dial = SHARED.lock().is_ok_and(|shared| {
+            shared.dials.iter().any(|d| d.contains(point.x, point.y))
+        });
+        // Not one under another window.
+        let held = on_dial && desktop_under(point);
+        let Ok(mut shared) = SHARED.lock() else {
+            return false;
+        };
         shared.pressed = Some(point);
-    } else if let Some(down) = shared.pressed.take() {
-        let near = down.x.saturating_sub(point.x).abs() <= CLICK_SLOP
-            && down.y.saturating_sub(point.y).abs() <= CLICK_SLOP;
-        if near {
-            shared.clicked = Some(point);
-            post(shared.notify, shared.messages.click);
-        }
+        shared.held = held;
+        shared.dragged = false;
+        return held;
     }
+    let Ok(mut shared) = SHARED.lock() else {
+        return false;
+    };
+    let dragged = std::mem::take(&mut shared.dragged);
+    let down = shared.pressed.take();
+    if dragged {
+        post(shared.notify, shared.messages.release);
+    } else if down.is_some_and(|down| is_near(down, point)) {
+        shared.clicked = Some(point);
+        post(shared.notify, shared.messages.click);
+    }
+    std::mem::take(&mut shared.held)
 }
 
 /// A wheel turn over a widget: adds it up, and posts it once there's a
@@ -269,13 +315,19 @@ fn note_wheel(point: POINT, turned: i16) {
 }
 
 /// A pointer move: over a widget with hover highlights (or just off
-/// one), hands the position to the controller, one message at a time.
+/// one), or dragging a dial, hands the position to the controller, one message at a time.
 /// Anywhere else it does nothing.
 fn note_move(point: POINT) {
     let Ok(mut shared) = SHARED.lock() else {
         return;
     };
-    if shared.over_widget(point) || HOVERING.load(Ordering::Acquire) {
+    if shared.held && shared.pressed.is_some_and(|at| !is_near(at, point)) {
+        shared.dragged = true;
+    }
+    if shared.dragged
+        || shared.over_widget(point)
+        || HOVERING.load(Ordering::Acquire)
+    {
         shared.hover_at = Some(point);
         if !HOVER_PENDING.swap(true, Ordering::AcqRel) {
             post(shared.notify, shared.messages.hover);

@@ -158,6 +158,8 @@ record = [400, 415, 110]       # album art as a turning record's label
 arm = [930, 190, 560]          # a record player's arm: pivot and length
 arm_angles = [4, 33]           # resting and playing, in degrees from
                                # straight down toward the left
+arm_end = 50                   # optional: where the arm is at the end of
+                               # a track on the TV, moving in as it plays
 lights = [[600, 602, 11], [660, 602, 11]]  # one is lit, by song
 ```
 
@@ -199,6 +201,9 @@ config:
 
 ```toml
 [[channel]]
+link = "https://www.youtube.com/"
+
+[[channel]]
 name = "Music"        # optional
 link = "https://www.twitch.tv/monstercat"
 
@@ -207,13 +212,26 @@ link = "https://kick.com/someone"
 ```
 
 A channel can be a Twitch or Kick channel, a YouTube video or playlist,
-or the page of any other site that plays video. The TV's top dial goes
-through them and the bottom one is the volume. Click a dial's right side
-for the next channel or louder, its left side for the previous one or
-quieter, or turn the mouse wheel over it. The TV stays off until you
-click play; while it's on, turning the dial switches straight over. The
-channel and volume are remembered. The volume is the TV's own: it
-doesn't change Windows' or anything else's.
+or the page of any other site that plays video. YouTube's front page
+(**+ YouTube** in the settings app) makes a channel to pick videos on;
+whatever you pick, search for or paste from YouTube is on that channel
+too.
+
+The TV's top dial goes through the channels and the bottom one is the
+volume. Three ways to turn them:
+
+- **Drag** a dial round with the mouse. The volume follows in steps of
+  5; the channel's name shows as you turn, and it changes when you let
+  go.
+- **Click** a dial's right side for the next channel or louder, its left
+  side for the previous one or quieter.
+- Turn the **mouse wheel** over it.
+
+A new channel shows its logo for a moment: YouTube's, Twitch's or
+Kick's, or the first letter of the channel's name for other sites. The
+TV stays off until you click play; while it's on, turning the dial
+switches straight over. The channel and volume are remembered. The
+volume is the TV's own: it doesn't change Windows' or anything else's.
 
 Websites without a player for other pages (YouTube TV, Vimeo and so on)
 are shown as they are, and their video fills the screen once it plays.

@@ -31,7 +31,7 @@ use crate::color::Rgb;
 use crate::config::Layout as ConfigLayout;
 use crate::geometry::{Point, Rect};
 use crate::log;
-use crate::widgets::{Action, Dashboard, Widget};
+use crate::widgets::{Action, Dashboard, Knob, Widget};
 
 /// Window class for surfaces.
 const SURFACE_CLASS: PCWSTR = w!("WallflexSurface");
@@ -202,6 +202,12 @@ impl Surface {
         self.invalidate_rects(&self.painter.youtube_highlight_rects(dashboard));
     }
 
+    /// Asks Windows to repaint the dials of the `YouTube` widgets, and
+    /// the screen while a new channel's logo shows.
+    pub fn invalidate_youtube_tuning(&self, dashboard: &Dashboard) {
+        self.invalidate_rects(&self.painter.youtube_tuning_rects(dashboard));
+    }
+
     /// Asks Windows to repaint what changes while the TV turns on or off.
     pub fn invalidate_youtube_power(&self, dashboard: &Dashboard) {
         self.invalidate_rects(&self.painter.youtube_power_rects(dashboard));
@@ -242,6 +248,19 @@ impl Surface {
 
     /// Where the widgets with hover highlights are, in desktop pixels.
     pub fn hover_zones(&self) -> Vec<Rect> {
+        self.on_desktop(self.painter.hover_rects())
+    }
+
+    /// The TV's dials that can be turned, and where they are in desktop
+    /// pixels.
+    pub fn dials(&self) -> Vec<(Knob, Rect)> {
+        let (knobs, rects): (Vec<_>, Vec<_>) =
+            self.painter.dial_rects().into_iter().unzip();
+        knobs.into_iter().zip(self.on_desktop(rects)).collect()
+    }
+
+    /// `rects` in this window as desktop pixels; none if it's gone.
+    fn on_desktop(&self, rects: Vec<Rect>) -> Vec<Rect> {
         let mut origin = POINT::default();
         // SAFETY: `origin` is a valid place for the call to update.
         if !unsafe { ClientToScreen(self.hwnd, &raw mut origin) }.as_bool() {
@@ -251,11 +270,7 @@ impl Surface {
             x: origin.x.saturating_neg(),
             y: origin.y.saturating_neg(),
         };
-        self.painter
-            .hover_rects()
-            .into_iter()
-            .map(|r| r.relative_to(shift))
-            .collect()
+        rects.into_iter().map(|r| r.relative_to(shift)).collect()
     }
 
     /// Each `YouTube` widget: all of it, and the part the video covers,

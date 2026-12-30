@@ -288,8 +288,9 @@ impl Visualizer {
     }
 
     /// Moves what isn't the bars on by `elapsed`: a long title and the
-    /// players' parts.
-    pub fn advance(&mut self, elapsed: Duration) {
+    /// players' parts. `played` is how much of the track has, from 0 to
+    /// 1, if that's known.
+    pub fn advance(&mut self, elapsed: Duration, played: Option<f64>) {
         let sound = self.levels.iter().any(|l| *l >= RESTING);
         let plain = self.title_box();
         let title = self.now.as_ref().map(|now| now.title.as_str());
@@ -298,7 +299,7 @@ impl Visualizer {
             let trip = title.and_then(|title| line?.trip(title));
             look.scroll(trip, elapsed);
             if let Some(deck) = &look.deck {
-                look.turning.advance(&deck.spec, sound, elapsed);
+                look.turning.advance(&deck.spec, (sound, played), elapsed);
             }
         }
     }

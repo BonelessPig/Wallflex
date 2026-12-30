@@ -743,6 +743,36 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Fills the shape with these corners, with smooth edges.
+    pub fn polygon(&mut self, corners: &[(f64, f64)], paint: Paint) {
+        /// Lines each pixel row is measured along.
+        const LINES: u32 = 4;
+        let Some(bounds) = bounds(corners, 0.0) else {
+            return;
+        };
+        let cols = self.span_x(bounds.x0, bounds.x1);
+        let mut coverage = vec![0.0_f64; cols.len()];
+        for y in self.span_y(bounds.y0, bounds.y1) {
+            coverage.fill(0.0);
+            for line in 0..LINES {
+                let down = (f64::from(line) + HALF) / f64::from(LINES);
+                let edges = crossings(corners, index_to_f64(y) + down);
+                for &[from, to] in edges.as_chunks().0 {
+                    for (x, cover) in cols.clone().zip(&mut coverage) {
+                        let left = index_to_f64(x);
+                        let inside = to.min(left + 1.0) - from.max(left);
+                        *cover += inside.max(0.0) / f64::from(LINES);
+                    }
+                }
+            }
+            for (x, cover) in cols.clone().zip(&coverage) {
+                if *cover > 0.0 {
+                    self.blend(x, y, paint, *cover);
+                }
+            }
+        }
+    }
+
     /// Fills a square `half` from `centre` to each side, corners rounded
     /// to `corner`.
     pub fn fill_rounded(
@@ -1017,6 +1047,20 @@ fn bounds(points: &[(f64, f64)], margin: f64) -> Option<Area> {
         x1: area.x1 + margin,
         y1: area.y1 + margin,
     })
+}
+
+/// Where the outline through `corners` crosses the height `y`, from left
+/// to right. There's always an even number: in, out, in, out.
+fn crossings(corners: &[(f64, f64)], y: f64) -> Vec<f64> {
+    let next = corners.iter().cycle().skip(1);
+    let mut found: Vec<f64> = corners
+        .iter()
+        .zip(next)
+        .filter(|(a, b)| (a.1 <= y) != (b.1 <= y))
+        .map(|(a, b)| a.0 + (y - a.1) * (b.0 - a.0) / (b.1 - a.1))
+        .collect();
+    found.sort_by(f64::total_cmp);
+    found
 }
 
 /// Whole pixels touched by `start..end`, clipped to `0..limit`.
@@ -1329,6 +1373,30 @@ mod tests {
         canvas.fill_under_rows(&line, 8.0, |_| SOLID);
         assert_eq!(pixel(&canvas, 5, 5), 255);
         assert_eq!(pixel(&canvas, 5, 9), 0);
+    }
+
+    #[test]
+    fn fills_polygons() {
+        let mut buffer = vec![0; 100];
+        let mut canvas = Canvas::new(10, 10, &mut buffer).unwrap();
+        // A U: the gap in the middle stays empty.
+        let corners = [
+            (1.0, 1.0),
+            (3.0, 1.0),
+            (3.0, 6.0),
+            (6.0, 6.0),
+            (6.0, 1.0),
+            (8.5, 1.0),
+            (8.5, 9.0),
+            (1.0, 9.0),
+        ];
+        canvas.polygon(&corners, SOLID);
+        assert_eq!(pixel(&canvas, 1, 1), 255);
+        assert_eq!(pixel(&canvas, 4, 3), 0, "the gap");
+        assert_eq!(pixel(&canvas, 4, 7), 255);
+        assert_eq!(pixel(&canvas, 0, 5), 0);
+        assert!((120..=135).contains(&pixel(&canvas, 8, 5)), "half");
+        canvas.polygon(&[], SOLID);
     }
 
     #[test]

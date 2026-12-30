@@ -5,6 +5,8 @@
 use std::fmt;
 use std::str::FromStr;
 
+use crate::logo::Card;
+
 /// The player's window class, so Wallflex knows its window when checking
 /// what's just below the icons.
 pub const CLASS: &str = "WallflexPlayer";
@@ -14,6 +16,11 @@ const LINK: &str = "link ";
 const AT: &str = "at ";
 /// A [`Report::Search`].
 const SEARCH: &str = "search";
+/// How a [`Report::Progress`] starts, and what it says when there's no
+/// telling.
+const PROGRESS: (&str, &str) = ("progress ", "none");
+/// The [`Report::Progress`] of something that's over.
+pub const PROGRESS_END: u16 = 1_000;
 /// Longest address the player will open.
 const ADDRESS_MAX: usize = 2_000;
 /// Loudest volume.
@@ -40,6 +47,8 @@ pub enum Command {
     /// Cover this area (left, top, width and height in desktop pixels),
     /// cut to this shape.
     Place([i32; 4], Shape),
+    /// Show this over the screen for a moment: the channel changed.
+    Card(Card),
     /// Go back to the page before.
     Back,
     /// Go back to just below the icons.
@@ -62,6 +71,7 @@ impl fmt::Display for Command {
             Self::Place([x, y, width, height], Shape { corner, bulge }) => {
                 write!(f, "place {x} {y} {width} {height} {corner} {bulge}")
             }
+            Self::Card(card) => write!(f, "card {card}"),
             Self::Back => write!(f, "back"),
             Self::Raise => write!(f, "raise"),
             Self::Move(x, y) => write!(f, "move {x} {y}"),
@@ -84,6 +94,9 @@ impl FromStr for Command {
             return is_address(rest)
                 .then(|| Self::Play(rest.to_owned()))
                 .ok_or_else(bad);
+        }
+        if name == "card" {
+            return rest.parse().map(Self::Card).map_err(|()| bad());
         }
         let numbers = rest
             .split_whitespace()
@@ -125,6 +138,9 @@ pub enum Report {
     At(String),
     /// The website's search box was clicked; nothing can be typed there.
     Search,
+    /// How much of what plays has played, up to [`PROGRESS_END`]; `None`
+    /// for a live stream or nothing.
+    Progress(Option<u16>),
 }
 
 impl fmt::Display for Report {
@@ -133,6 +149,8 @@ impl fmt::Display for Report {
             Self::Link(url) => write!(f, "{LINK}{url}"),
             Self::At(url) => write!(f, "{AT}{url}"),
             Self::Search => f.write_str(SEARCH),
+            Self::Progress(Some(part)) => write!(f, "{}{part}", PROGRESS.0),
+            Self::Progress(None) => write!(f, "{}{}", PROGRESS.0, PROGRESS.1),
         }
     }
 }
@@ -148,6 +166,14 @@ impl FromStr for Report {
             Ok(Self::At(url.to_owned()))
         } else if line == SEARCH {
             Ok(Self::Search)
+        } else if let Some(part) = line.strip_prefix(PROGRESS.0) {
+            if part == PROGRESS.1 {
+                return Ok(Self::Progress(None));
+            }
+            let part = part.parse().map_err(|_| ())?;
+            (part <= PROGRESS_END)
+                .then_some(Self::Progress(Some(part)))
+                .ok_or(())
         } else {
             Err(())
         }
@@ -184,6 +210,7 @@ pub fn is_address(url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{Command, Report, Shape};
+    use crate::logo::{Card, Logo};
 
     #[test]
     fn commands_read_back_as_written() {
@@ -200,6 +227,10 @@ mod tests {
             ),
             Command::Play("https://tv.youtube.com/watch/a?b=c#d".into()),
             Command::Volume(100),
+            Command::Card(Card {
+                logo: Logo::Twitch,
+                title: "CH 2 NEWS".into(),
+            }),
             Command::Back,
             Command::Raise,
             Command::Move(1, 2),
@@ -217,10 +248,13 @@ mod tests {
             Report::Link("https://a.example/".into()),
             Report::At("https://b.example/".into()),
             Report::Search,
+            Report::Progress(Some(412)),
+            Report::Progress(None),
         ] {
             assert_eq!(report.to_string().parse(), Ok(report));
         }
         assert!("WebView2 didn't start".parse::<Report>().is_err());
+        assert!("progress 1001".parse::<Report>().is_err());
     }
 
     #[test]

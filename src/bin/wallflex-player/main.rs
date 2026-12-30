@@ -14,6 +14,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod args;
+#[path = "../../logo.rs"]
+mod logo;
 mod outline;
 #[path = "../../player.rs"]
 mod player;

@@ -10,6 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_PERMISSION_STATE_DENY, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
@@ -32,6 +33,7 @@ use windows::Win32::Foundation::{E_OUTOFMEMORY, E_POINTER, HWND, RECT};
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
+use crate::logo::{Card, Logo, Part};
 use crate::outline;
 use crate::player::{Report, Shape, VOLUME_MAX};
 
@@ -79,9 +81,30 @@ const HTTP_OK: i32 = 200;
 /// know that, so it's told not to wait for a click of its own.
 const BROWSER_ARGUMENTS: &str = "--autoplay-policy=no-user-gesture-required";
 
+/// How long a new channel's logo shows before it fades.
+const CARD_HOLD: Duration = Duration::from_millis(1_200);
+/// The least it shows on the channel's own page, however long that took
+/// to load.
+const CARD_HOLD_MIN: Duration = Duration::from_millis(600);
+/// How long it stays on the page before, if the channel's never comes.
+const CARD_HOLD_MAX: Duration = Duration::from_secs(6);
+/// A page that loads this long after the change, or [`CARD_HOLD`] after
+/// the channel's own, was opened from there and doesn't show it.
+const CARD_LIMIT: Duration = Duration::from_secs(10);
+
 /// The size a shape's outline is worked out at; it's used as shares of
 /// the page, which is about this shape.
 const OUTLINE_SIZE: (f64, f64) = (1600.0, 900.0);
+
+/// A new channel's logo, for the channel's page to show once it loads.
+struct WaitingCard {
+    /// What to show.
+    card: Card,
+    /// When the channel was changed.
+    changed: Instant,
+    /// When its page first asked; some go on to another page at once.
+    asked: Option<Instant>,
+}
 
 /// The control and its browser.
 pub struct WebView {
@@ -99,6 +122,8 @@ pub struct WebView {
     on_site: Rc<Cell<bool>>,
     /// How wide the website is laid out, in page pixels.
     site_width: Cell<f64>,
+    /// The channel last changed to.
+    card: Rc<RefCell<Option<WaitingCard>>>,
 }
 
 impl WebView {
@@ -134,6 +159,7 @@ impl WebView {
             volume: Rc::new(Cell::new(VOLUME_MAX)),
             on_site: Rc::default(),
             site_width: Cell::new(SITE_WIDTH),
+            card: Rc::default(),
         };
         view.listen(&environment).map_err(|e| describe(&e))?;
         view.listen_to_pages().map_err(|e| describe(&e))?;
@@ -225,6 +251,7 @@ impl WebView {
     fn listen_to_pages(&self) -> windows::core::Result<()> {
         let on_site = Rc::clone(&self.on_site);
         let volume = Rc::clone(&self.volume);
+        let card = Rc::clone(&self.card);
         let mut token = 0_i64;
         // SAFETY: COM calls on live interfaces; the strings outlive them
         // and `token` is a valid place to write. The handlers live as
@@ -269,8 +296,24 @@ impl WebView {
                                 "{\"expression\":\"window.wallflexFill?.()\",\
                                  \"userGesture\":true}",
                             ),
+                            "card" => {
+                                let mut card = card.borrow_mut();
+                                let script =
+                                    card.as_mut().and_then(WaitingCard::script);
+                                if let Some(script) = script {
+                                    run_script(&webview, &script);
+                                }
+                            }
                             "search" => println!("{}", Report::Search),
-                            _ => {}
+                            other => {
+                                // Any page can send these: only pass on
+                                // what is one.
+                                let report = other.parse();
+                                if let Ok(report @ Report::Progress(_)) = report
+                                {
+                                    println!("{report}");
+                                }
+                            }
                         }
                         Ok(())
                     },
@@ -307,6 +350,17 @@ impl WebView {
         if let Err(error) = result {
             println!("can't show the video: {}", describe(&error));
         }
+    }
+
+    /// Covers the screen with a new channel's logo: what's on now, until
+    /// it's gone, then the channel's own page for a moment.
+    pub fn show_card(&self, card: &Card) {
+        *self.card.borrow_mut() = Some(WaitingCard {
+            card: card.clone(),
+            changed: Instant::now(),
+            asked: None,
+        });
+        run_script(&self.webview, &card_script(card, CARD_HOLD_MAX));
     }
 
     /// Goes back to the page before, out of full screen first.
@@ -462,6 +516,48 @@ fn dev_tools(webview: &ICoreWebView2, method: &str, arguments: &str) {
             &done,
         )
     };
+}
+
+/// Runs a script in the page. If it's lost, so is what it would show.
+fn run_script(webview: &ICoreWebView2, script: &str) {
+    // SAFETY: COM call on a live interface; the string outlives it.
+    let _ = unsafe { webview.ExecuteScript(&HSTRING::from(script), None) };
+}
+
+impl WaitingCard {
+    /// The script that shows it on a page that has just started to load,
+    /// if that's the channel's.
+    fn script(&mut self) -> Option<String> {
+        let elapsed = self.changed.elapsed();
+        let asked = self.asked.get_or_insert_with(Instant::now).elapsed();
+        (elapsed < CARD_LIMIT && asked < CARD_HOLD).then(|| {
+            let hold = CARD_HOLD.saturating_sub(elapsed).max(CARD_HOLD_MIN);
+            card_script(&self.card, hold)
+        })
+    }
+}
+
+/// The script that shows `card` for `hold`, then fades it out.
+fn card_script(card: &Card, hold: Duration) -> String {
+    let shape = |Part { color, points }: Part| {
+        let (r, g, b) = color;
+        let points: Vec<String> = points
+            .iter()
+            .map(|(x, y)| format!("{x:.4},{y:.4}"))
+            .collect();
+        serde_json::json!({
+            "fill": format!("rgb({r},{g},{b})"),
+            "points": points.join(" "),
+        })
+    };
+    let Card { logo, title } = card;
+    let shapes: Vec<_> = Logo::parts(*logo).into_iter().map(shape).collect();
+    let shown = serde_json::json!({
+        "shapes": shapes,
+        "letter": logo.letter(),
+        "title": title,
+    });
+    format!("window.wallflexCard?.({shown},{})", hold.as_millis())
 }
 
 /// Tells the page how loud to play. A page that isn't ready yet asks for

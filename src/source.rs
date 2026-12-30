@@ -8,6 +8,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::logo::{Card, Logo};
 use crate::player::{VOLUME_MAX, is_address};
 use crate::youtube::Link;
 
@@ -132,6 +133,9 @@ impl Source {
         if scheme.is_some_and(|scheme| !web(scheme)) {
             return None;
         }
+        if is_youtube_home(rest) {
+            return Some(Self::Site(YOUTUBE.to_owned()));
+        }
         if let Some(known) = known_site(rest) {
             return Some(known);
         }
@@ -139,6 +143,36 @@ impl Source {
         scheme?;
         let address = format!("https://{rest}");
         is_address(&address).then_some(Self::Site(address))
+    }
+
+    /// Whether it's `YouTube` itself: its front page, to choose a video.
+    pub fn is_youtube(&self) -> bool {
+        matches!(self, Self::Site(url) if url == YOUTUBE)
+    }
+
+    /// Whose logo stands for it, on a channel called `name`.
+    fn logo(&self, name: &str) -> Logo {
+        match self {
+            Self::Youtube(_) => Logo::Youtube,
+            Self::Twitch(_) | Self::TwitchVideo(_) => Logo::Twitch,
+            Self::Kick(_) => Logo::Kick,
+            Self::Site(url) => {
+                let host = host(url);
+                let is = |site: &str| {
+                    host.strip_suffix(site)
+                        .is_some_and(|sub| sub.is_empty() || sub.ends_with('.'))
+                };
+                if is("youtube.com") {
+                    Logo::Youtube
+                } else if is("twitch.tv") {
+                    Logo::Twitch
+                } else if is("kick.com") {
+                    Logo::Kick
+                } else {
+                    Logo::Letter(initial(name))
+                }
+            }
+        }
     }
 
     /// Whether it's the same as `other`, wherever a video starts.
@@ -208,10 +242,9 @@ impl Source {
             Self::Youtube(_) => "YouTube".to_owned(),
             Self::Twitch(name) | Self::Kick(name) => name.clone(),
             Self::TwitchVideo(_) => "Twitch video".to_owned(),
+            Self::Site(_) if self.is_youtube() => "YouTube".to_owned(),
             Self::Site(url) => {
-                let rest = url.strip_prefix("https://").unwrap_or(url);
-                let host = rest.split(['/', '?', '#']).next();
-                let host = host.unwrap_or_default();
+                let host = host(url);
                 host.strip_prefix("www.").unwrap_or(host).to_owned()
             }
         }
@@ -231,6 +264,28 @@ impl fmt::Display for Source {
             Self::Site(url) => f.write_str(url),
         }
     }
+}
+
+/// The first letter of `name`, as a capital.
+fn initial(name: &str) -> char {
+    let letter = name.chars().find(|c| c.is_alphanumeric());
+    let upper = letter.and_then(|c| c.to_uppercase().next());
+    upper.unwrap_or('?')
+}
+
+/// The host in a website's address.
+fn host(url: &str) -> &str {
+    let rest = url.strip_prefix("https://").unwrap_or(url);
+    rest.split(['/', '?', '#']).next().unwrap_or_default()
+}
+
+/// Whether an address without its scheme is `YouTube`'s front page.
+fn is_youtube_home(address: &str) -> bool {
+    let (address, _) = address.split_once(['?', '#']).unwrap_or((address, ""));
+    let host = address.strip_suffix('/').unwrap_or(address);
+    ["www.youtube.com", "youtube.com", "m.youtube.com"]
+        .iter()
+        .any(|home| host.eq_ignore_ascii_case(home))
 }
 
 /// A Twitch or Kick channel or video that has a player of its own, from
@@ -291,6 +346,16 @@ pub struct Channel {
     pub name: String,
     /// What's on it.
     pub source: Source,
+}
+
+impl Channel {
+    /// What to show when changing to it, as channel `title`.
+    pub fn card(&self, title: String) -> Card {
+        Card {
+            logo: self.source.logo(&self.name),
+            title,
+        }
+    }
 }
 
 /// What the TV is set to.
@@ -394,6 +459,7 @@ mod tests {
     use super::{
         Channel, DEFAULT_VOLUME, Follow, Lineup, Place, Source, Tuned,
     };
+    use crate::logo::Logo;
     use crate::player::is_address;
 
     /// The source `text` is read as.
@@ -475,6 +541,30 @@ mod tests {
             read("http://vimeo.com/1").to_string(),
             "https://vimeo.com/1"
         );
+    }
+
+    #[test]
+    fn youtube_itself_can_be_a_channel() {
+        for text in [
+            "https://www.youtube.com/",
+            "https://youtube.com",
+            "youtube.com/?gl=GB",
+        ] {
+            assert!(read(text).is_youtube(), "{text}");
+        }
+        assert_eq!(read("youtube.com").label(), "YouTube");
+        assert!(!read("https://www.youtube.com/@someone").is_youtube());
+    }
+
+    #[test]
+    fn knows_whose_logo_to_show() {
+        let logo = |text| read(text).logo("some name");
+        assert_eq!(logo("youtu.be/abc"), Logo::Youtube);
+        assert_eq!(logo("https://tv.youtube.com/live"), Logo::Youtube);
+        assert_eq!(logo("https://www.twitch.tv/directory"), Logo::Twitch);
+        assert_eq!(logo("kick.com/a"), Logo::Kick);
+        assert_eq!(logo("https://notkick.com/a"), Logo::Letter('S'));
+        assert_eq!(super::initial("--"), '?');
     }
 
     #[test]

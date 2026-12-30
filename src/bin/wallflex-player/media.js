@@ -64,6 +64,11 @@
       const frame = [...document.querySelectorAll("iframe")]
         .find((f) => f.contentWindow === e.source);
       if (frame) framed = frame;
+    } else if ("wallflexProgress" in data) {
+      // Not an advert's, beside a video of the page's own.
+      const ours = [...document.querySelectorAll("iframe")]
+        .some((f) => f.contentWindow === e.source);
+      if (ours && !media().length) report(data.wallflexProgress);
     }
   });
   let framed = null;
@@ -72,6 +77,30 @@
     if (typeof e.data?.wallflexVolume === "number") setVolume(e.data.wallflexVolume);
   });
   host?.postMessage("volume");
+
+  /** How much of the main video here has played, in thousandths; null if
+   *  it's live or there's none, undefined during YouTube's adverts. */
+  function progress() {
+    if (isShelf()) return null;
+    if (document.querySelector(".html5-video-player.ad-showing")) return undefined;
+    const v = mainVideo(false) || media()[0];
+    if (!v || !Number.isFinite(v.duration) || v.duration <= 0) return null;
+    return Math.round(1000 * Math.min(1, v.currentTime / v.duration));
+  }
+
+  /** Passes it up to the player, when it has changed. */
+  let reported;
+  function report(value) {
+    if (value === undefined || value === reported) return;
+    if (value !== null && !(Number.isInteger(value) && value >= 0 && value <= 1000)) return;
+    reported = value;
+    if (top) host?.postMessage(`progress ${value ?? "none"}`);
+    else parent.postMessage({ wallflexProgress: value }, "*");
+  }
+  setInterval(() => {
+    // A page whose video is in a frame hears from the frame.
+    if (media().length) report(progress());
+  }, LOOK_MS);
 
   /** Whether this page is for choosing a video: YouTube's plays previews
    *  there, which shouldn't fill the screen. */
@@ -107,7 +136,69 @@
     }, LOOK_MS);
     return;
   }
-  if (!host || location.origin === OWN) return;
+  if (!host) return;
+
+  /** How long a new channel's logo takes to fade. */
+  const CARD_FADE_MS = 500;
+  let card = null;
+
+  /** Covers the page with a channel's logo and name for `hold` ms. It's
+   *  made of plain elements, since sites may refuse pictures and styles
+   *  from elsewhere. */
+  function showCard({ shapes, letter, title }, hold) {
+    if (!document.documentElement) {
+      requestAnimationFrame(() => showCard({ shapes, letter, title }, hold));
+      return;
+    }
+    card?.remove();
+    const NS = "http://www.w3.org/2000/svg";
+    const make = (name, attributes, text = "") => {
+      const e = document.createElementNS(NS, name);
+      for (const [key, value] of Object.entries(attributes)) e.setAttribute(key, value);
+      e.textContent = text;
+      return e;
+    };
+    const font = { "text-anchor": "middle", fill: "#fff",
+      "font-family": "Bahnschrift, sans-serif" };
+    const svg = make("svg", { viewBox: "-3.2 -1.6 6.4 3.6", width: "100%", height: "100%" });
+    svg.append(...shapes.map((shape) => make("polygon", shape)));
+    if (letter) svg.append(make("text", { ...font, y: 0.4, "font-size": 1.1 }, letter));
+    const name = make("text", { ...font, y: 1.6, "font-size": 0.4 }, title);
+    svg.append(name);
+    const box = document.createElement("div");
+    // On top of everything, a video in full screen too.
+    box.popover = "manual";
+    for (const [key, value] of Object.entries({ position: "fixed", inset: "0",
+      width: "100vw", height: "100vh", "max-width": "none", "max-height": "none",
+      margin: "0", padding: "0", border: "0", overflow: "hidden", background: "#000",
+      display: "block", "z-index": "2147483647", "pointer-events": "none" })) {
+      box.style.setProperty(key, value, "important");
+    }
+    box.append(svg);
+    document.documentElement.append(box);
+    raise(box);
+    const width = name.getComputedTextLength();
+    if (width > 6) name.setAttribute("font-size", 0.4 * 6 / width);
+    card = box;
+    box.animate([{ opacity: 1 }, { opacity: 0 }],
+      { duration: CARD_FADE_MS, delay: hold, fill: "forwards" })
+      .finished.then(() => box.remove(), () => {});
+  }
+
+  /** Puts `box` above whatever went full screen last. */
+  function raise(box) {
+    try {
+      if (box.matches(":popover-open")) box.hidePopover();
+      box.showPopover();
+    } catch { /* It's only covered by a full-screen video. */ }
+  }
+  document.addEventListener("fullscreenchange", () => {
+    if (card?.isConnected) raise(card);
+  });
+  Object.defineProperty(window, "wallflexCard", { value: showCard });
+  host.postMessage("card");
+
+  if (location.origin === OWN) return;
 
   // Going full screen needs a click, which only the player can vouch
   // for: it calls this back. Leaving it by hand is respected until the

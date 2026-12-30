@@ -94,6 +94,9 @@ pub struct Arm {
     /// Where it rests and where it plays, in degrees from straight down
     /// toward the left.
     pub angles: (f64, f64),
+    /// Where it is at the end of a record; the same as where it plays if
+    /// it stays there.
+    pub end: f64,
 }
 
 /// A player ready to draw.
@@ -172,6 +175,8 @@ struct RawDeck {
     /// toward the left.
     #[serde(default)]
     arm_angles: [i16; 2],
+    /// Where the arm is at the end of a record.
+    arm_end: Option<i16>,
     /// Lamps of which one is lit.
     #[serde(default)]
     lights: Vec<[u32; 3]>,
@@ -206,6 +211,7 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
         pivot: (f64::from(x) * scale, f64::from(y) * scale),
         length: f64::from(length) * scale,
         angles: (rest, play),
+        end: raw.arm_end.map_or(play, f64::from),
     });
     Ok(Spec {
         label: raw.name,
@@ -254,6 +260,7 @@ mod tests {
         assert_eq!(spec.record.unwrap().centre, (50.0, 50.0));
         let arm = spec.arm.unwrap();
         assert_eq!((arm.length, arm.angles), (45.0, (0.0, 30.0)));
+        assert_eq!(arm.end.to_bits(), 30.0_f64.to_bits(), "stays there");
         assert_eq!(spec.decode_size(50), (50, 75));
     }
 

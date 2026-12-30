@@ -3,7 +3,7 @@
 //! Explorer restarts, the displays change, the PC wakes up or the config
 //! file is saved.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -48,7 +48,7 @@ use crate::backdrop::{self, Backdrop, Background, Screen};
 use crate::color::Rgb;
 use crate::config::{self, DiscordSettings, MonitorInfo, Settings};
 use crate::discord::session::Credentials;
-use crate::geometry::Rect;
+use crate::geometry::{Point, Rect};
 use crate::log;
 use crate::pace::{Governor, Level};
 use crate::player::{self, Command, Report};
@@ -96,6 +96,9 @@ const WAKE_TIMER: usize = 6;
 const WAKE_CHECK_MS: u32 = 1_000;
 /// Timer for the frames of the TV turning on or off.
 const POWER_TIMER: usize = 7;
+/// Timer for the frames of the TV's dials gliding and a new channel's
+/// logo; runs only while one is.
+const TUNING_TIMER: usize = 8;
 
 /// Health checks to skip after a failed attempt, so a desktop that won't
 /// split is asked again every 30 seconds rather than every 5.
@@ -124,6 +127,8 @@ const WM_DESKTOP_WHEEL: u32 = WM_APP + 9;
 const WM_PLAYER_REPORT: u32 = WM_APP + 10;
 /// Posted when something was typed in the search box.
 const WM_SEARCH: u32 = WM_APP + 11;
+/// Posted by the mouse hook when a dial that was dragged is let go.
+const WM_DIAL_RELEASE: u32 = WM_APP + 12;
 /// The log's file name, next to the config.
 const LOG_FILE: &str = "wallflex.log";
 /// The optional settings app, installed next to this exe.
@@ -221,6 +226,11 @@ struct State {
     player: Option<Player>,
     /// The TV being turned on or off.
     power: PowerSwitch,
+    /// The last frame of the TV's dials gliding or a logo showing, while
+    /// one is.
+    tuning_frame: Cell<Option<Instant>>,
+    /// The middle of the dial being dragged, in desktop pixels.
+    dial_middle: Option<Point>,
     /// Which `YouTube` widget the search box is for.
     search_spot: usize,
     /// The config's link and channels last applied; `None`: not yet.
@@ -463,7 +473,8 @@ pub(super) fn paint_surface(hwnd: HWND) -> bool {
         if painted {
             let zones =
                 surfaces.iter().flat_map(Surface::hover_zones).collect();
-            mouse::set_zones(zones);
+            let dials = surfaces.iter().flat_map(Surface::dials);
+            mouse::set_zones(zones, dials.map(|(_, rect)| rect).collect());
         }
         painted
     })
@@ -610,9 +621,11 @@ unsafe extern "system" fn controller_proc(
             return LRESULT(0);
         }
         WM_DESKTOP_HOVER => {
-            if let Some(point) = mouse::take_hover() {
-                on_desktop_hover(point);
-            }
+            on_desktop_hover();
+            return LRESULT(0);
+        }
+        WM_DIAL_RELEASE => {
+            on_dial_release();
             return LRESULT(0);
         }
         WM_DESKTOP_WHEEL => {
@@ -679,6 +692,7 @@ fn on_timer(hwnd: HWND, timer: usize) {
         VISUALIZER_TIMER => on_visualizer_frame(hwnd),
         WAKE_TIMER => check_cover(hwnd),
         POWER_TIMER => on_power_frame(hwnd),
+        TUNING_TIMER => on_tuning_frame(hwnd),
         _ => {}
     }
 }
@@ -1517,6 +1531,7 @@ fn apply_discord_settings() {
                     click: WM_DESKTOP_CLICK,
                     hover: WM_DESKTOP_HOVER,
                     wheel: WM_DESKTOP_WHEEL,
+                    release: WM_DIAL_RELEASE,
                 },
             ));
         } else if !clickable {
@@ -1559,7 +1574,14 @@ fn apply_discord_settings() {
 
 /// The pointer moved over (or off) a widget: highlights the control
 /// under it, repainting only when that changes.
-fn on_desktop_hover(point: POINT) {
+fn on_desktop_hover() {
+    let Some(point) = mouse::take_hover() else {
+        return;
+    };
+    if let Some(from) = mouse::dragged_from() {
+        on_dial_drag(from, point);
+        return;
+    }
     STATE.with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else {
             return;
@@ -1590,6 +1612,68 @@ fn on_desktop_hover(point: POINT) {
                 surface.invalidate_youtube_highlights(dashboard);
             }
         }
+    });
+}
+
+/// The mouse is at `point`, dragging the TV's dial that was pressed at
+/// `from`.
+fn on_dial_drag(from: POINT, point: POINT) {
+    let taken = STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return false;
+        };
+        let taken = state.dial_middle.is_none();
+        if taken {
+            let mut dials = state.surfaces.iter().flat_map(Surface::dials);
+            let on = dials.find(|(_, rect)| rect.contains(from.x, from.y));
+            let Some((knob, rect)) = on else {
+                return false;
+            };
+            // Kept even if it can't be turned, so it's only tried once.
+            state.dial_middle = Some(rect.center());
+            if state.dashboard.youtube.grab(knob) {
+                turn_held(&mut state, from);
+            }
+        }
+        turn_held(&mut state, point);
+        taken
+    });
+    if taken {
+        // The press never reached the box, so it's still open.
+        search::close();
+    }
+}
+
+/// Turns the dial being dragged to where the mouse is.
+fn turn_held(state: &mut State, point: POINT) {
+    let Some(middle) = state.dial_middle else {
+        return;
+    };
+    let offset = (
+        f64::from(point.x.saturating_sub(middle.x)),
+        f64::from(point.y.saturating_sub(middle.y)),
+    );
+    if state.dashboard.youtube.drag(offset) {
+        send_volume(state);
+        for surface in &state.surfaces {
+            surface.invalidate_youtube_highlights(&state.dashboard);
+        }
+        start_tuning_frames(state);
+    }
+}
+
+/// The dial being dragged was let go: keeps the volume, or changes the
+/// channel.
+fn on_dial_release() {
+    STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        state.dial_middle = None;
+        if let Some(knob) = state.dashboard.youtube.release() {
+            after_turn(&mut state, knob);
+        }
+        repaint_youtube(&state);
     });
 }
 
@@ -1633,7 +1717,7 @@ fn post_to_controller(message: u32) {
 }
 
 /// Whether the desktop (not an app window) is under `point`.
-fn desktop_under(point: POINT) -> bool {
+pub(super) fn desktop_under(point: POINT) -> bool {
     // SAFETY: both only read window state.
     let root = unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) };
     !root.is_invalid() && DESKTOP_CLASSES.contains(&class_name(root).as_str())
@@ -1746,22 +1830,86 @@ fn on_youtube_click(state: &mut State, action: &Action, point: POINT) -> bool {
 /// Turns one of the TV's dials `steps` steps. A video that's playing
 /// follows; the TV isn't turned on.
 fn turn_knob(state: &mut State, (knob, turn): (Knob, Turn), steps: u8) {
-    if !state.dashboard.youtube.turn(knob, turn, steps) {
-        return;
+    if state.dashboard.youtube.turn(knob, turn, steps) {
+        after_turn(state, knob);
     }
-    let tuned = state.dashboard.youtube.tuned();
-    let playing = state.dashboard.youtube.is_playing();
-    let command = match knob {
-        Knob::Volume => Some(Command::Volume(tuned.volume)),
-        Knob::Channel => tuned.source.map(|s| Command::Play(s.play_url())),
-    };
-    if playing
-        && let (Some(player), Some(command)) = (&mut state.player, command)
-    {
-        player.send(&command);
+}
+
+/// One of the TV's dials was turned: tells the player, and keeps it for
+/// next time.
+fn after_turn(state: &mut State, knob: Knob) {
+    match knob {
+        Knob::Volume => send_volume(state),
+        Knob::Channel => {
+            let youtube = &state.dashboard.youtube;
+            let address = youtube.source().map(Source::play_url);
+            let card = youtube.card();
+            if youtube.is_playing()
+                && let (Some(player), Some(address)) =
+                    (&mut state.player, address)
+            {
+                if let Some(card) = card {
+                    player.send(&Command::Card(card));
+                }
+                player.send(&Command::Play(address));
+            }
+        }
     }
     remember_tuned(state);
     fetch_thumbnail(state);
+}
+
+/// Tells the player, if there's one, how loud to play.
+fn send_volume(state: &mut State) {
+    let volume = state.dashboard.youtube.tuned().volume;
+    if let Some(player) = &mut state.player {
+        player.send(&Command::Volume(volume));
+    }
+}
+
+/// Starts the frames of the TV's dials gliding and a new channel's logo,
+/// if anything is to move and they aren't running.
+fn start_tuning_frames(state: &State) {
+    if state.tuning_frame.get().is_some()
+        || !state.dashboard.youtube.is_tuning()
+    {
+        return;
+    }
+    let level = current_level_of(state.governor.as_ref());
+    let address = CONTROLLER.load(Ordering::Acquire);
+    let hwnd = HWND(std::ptr::with_exposed_provenance_mut(address));
+    // SAFETY: our own window; no callback, so WM_TIMER is posted.
+    let timer =
+        unsafe { SetTimer(Some(hwnd), TUNING_TIMER, level.frame_ms(), None) };
+    // Without a timer, the next repaint tries again.
+    state.tuning_frame.set((timer != 0).then(Instant::now));
+}
+
+/// One frame of the TV's dials gliding or a new channel's logo.
+fn on_tuning_frame(hwnd: HWND) {
+    let moving = STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return true;
+        };
+        // Before moving on, so what just stopped is drawn once more.
+        for surface in &state.surfaces {
+            surface.invalidate_youtube_tuning(&state.dashboard);
+        }
+        let now = Instant::now();
+        let last = state.tuning_frame.replace(Some(now)).unwrap_or(now);
+        let glides = current_level_of(state.governor.as_ref()) != Level::Light;
+        let youtube = &mut state.dashboard.youtube;
+        youtube.advance_tuning(now.duration_since(last), glides);
+        let moving = youtube.is_tuning();
+        if !moving {
+            state.tuning_frame.set(None);
+        }
+        moving
+    });
+    if !moving {
+        // SAFETY: our own timer; failure only means it was already gone.
+        let _ = unsafe { KillTimer(Some(hwnd), TUNING_TIMER) };
+    }
 }
 
 /// Every `YouTube` widget, monitor by monitor: all of it, and the part
@@ -2016,6 +2164,9 @@ fn on_player_report(id: usize) {
         else {
             return;
         };
+        // The needle's frames show it; the TV itself doesn't.
+        let only_progress =
+            reports.iter().all(|r| matches!(r, Report::Progress(_)));
         for report in reports {
             match report {
                 Report::Link(url) => follow_link(&mut state, &url),
@@ -2028,9 +2179,14 @@ fn on_player_report(id: usize) {
                     }
                 }
                 Report::Search => open_search(&mut state, spot),
+                Report::Progress(part) => {
+                    state.dashboard.youtube.set_progress(part);
+                }
             }
         }
-        repaint_youtube(&state);
+        if !only_progress {
+            repaint_youtube(&state);
+        }
     });
 }
 
@@ -2079,9 +2235,10 @@ fn open_in_browser(url: &str) {
     };
 }
 
-/// Repaints the `YouTube` widgets.
+/// Repaints the `YouTube` widgets, and lets their dials catch up.
 fn repaint_youtube(state: &State) {
     repaint_all(state, |widget| matches!(widget, Widget::Youtube(_)));
+    start_tuning_frames(state);
 }
 
 /// Repaints the widgets that are `wanted`.

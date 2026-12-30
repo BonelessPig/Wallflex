@@ -11,3 +11,4 @@ text = "#F3DCAE"
 record = [400, 415, 110]
 arm = [930, 190, 560]
 arm_angles = [4, 33]
+arm_end = 50

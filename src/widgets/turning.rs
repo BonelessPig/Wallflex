@@ -25,6 +25,14 @@ const STEP_MAX: Duration = Duration::from_millis(100);
 const TURN_EVERY: f64 = 0.03;
 /// How long the arm takes to swing over.
 const SWING: f64 = 0.9;
+/// How long it would take to cross the whole record, after skipping
+/// ahead or to another track.
+const CROSS: f64 = 1.5;
+/// The least of the record it moves by at once: less wouldn't show, but
+/// would still have to be drawn.
+const CROSS_MIN: f64 = 0.004;
+/// How far across the record the needle is in `--preview`.
+const DEMO_ACROSS: f64 = 0.4;
 /// How far up a mark on a label without album art is, and its length,
 /// as shares of the radius.
 const MARK: (f64, f64) = (0.62, 0.86);
@@ -87,6 +95,9 @@ pub struct Turning {
     turns: bool,
     /// How far over the arm is, from resting (0) to playing (1).
     arm: f64,
+    /// How far across the record the needle is, from its edge (0) to its
+    /// label (1).
+    across: f64,
     /// This frame moves the arm.
     swings: bool,
     /// Songs so far, for the lamps.
@@ -94,8 +105,14 @@ pub struct Turning {
 }
 
 impl Turning {
-    /// Moves everything on `spec` by `elapsed`; `sound`: there is some.
-    pub fn advance(&mut self, spec: &Spec, sound: bool, elapsed: Duration) {
+    /// Moves everything on `spec` by `elapsed`; `sound`: there is some,
+    /// `played`: how much of the track has, from 0 to 1, if that's known.
+    pub fn advance(
+        &mut self,
+        spec: &Spec,
+        (sound, played): (bool, Option<f64>),
+        elapsed: Duration,
+    ) {
         let step = elapsed.min(STEP_MAX).as_secs_f64();
         self.turns = false;
         if sound {
@@ -109,8 +126,29 @@ impl Turning {
         }
         let by = if sound { step } else { -step };
         let arm = (self.arm + by / SWING).clamp(0.0, 1.0);
-        self.swings = spec.arm.is_some() && arm.to_bits() != self.arm.to_bits();
+        let across = if self.arm <= 0.0 {
+            // It swings straight over to its place.
+            played.unwrap_or(0.0)
+        } else if sound {
+            self.cross_to(played.unwrap_or(0.0), step)
+        } else {
+            self.across
+        };
+        let moves = arm.to_bits() != self.arm.to_bits()
+            || across.to_bits() != self.across.to_bits();
+        self.across = across;
+        self.swings = spec.arm.is_some() && moves;
         self.arm = if spec.arm.is_some() { arm } else { 0.0 };
+    }
+
+    /// Where the needle is after `step` seconds on its way to `target`.
+    fn cross_to(&self, target: f64, step: f64) -> f64 {
+        let left = target - self.across;
+        if left.abs() < CROSS_MIN {
+            return self.across;
+        }
+        let most = step / CROSS;
+        self.across + left.clamp(-most, most)
     }
 
     /// Another song started.
@@ -131,6 +169,7 @@ impl Turning {
     /// As if something were playing, for `--preview`.
     pub fn show_demo(&mut self) {
         self.arm = 1.0;
+        self.across = DEMO_ACROSS;
     }
 
     /// The parts of `spec` this frame changed.
@@ -181,7 +220,7 @@ impl Turning {
         if let Some(arm) = spec.arm {
             // Slow at both ends.
             let over = self.arm * self.arm * (3.0 - 2.0 * self.arm);
-            draw_arm(pen, arm, over);
+            draw_arm(pen, arm, over, self.across);
         }
     }
 }
@@ -254,9 +293,11 @@ fn draw_reel(pen: &mut Pen<'_, '_>, reel: Spot, angle: f64) {
     }
 }
 
-/// A record player's arm, `over` of the way (0 to 1) to the record.
-fn draw_arm(pen: &mut Pen<'_, '_>, arm: Arm, over: f64) {
-    let (rest, play) = arm.angles;
+/// A record player's arm, `over` of the way (0 to 1) to the record, to
+/// a place `across` it (0 to 1).
+fn draw_arm(pen: &mut Pen<'_, '_>, arm: Arm, over: f64, across: f64) {
+    let (rest, start) = arm.angles;
+    let play = start + (arm.end - start) * across;
     // Straight down, then clockwise: toward the left.
     let angle = (180.0 + rest + (play - rest) * over).to_radians();
     let length = arm.length;
@@ -299,17 +340,39 @@ mod tests {
         let mut turning = Turning::default();
         assert!(turning.is_resting());
         let frame = Duration::from_millis(50);
-        turning.advance(&spec, true, Duration::from_secs(60));
+        turning.advance(&spec, (true, None), Duration::from_secs(60));
         assert!(!turning.is_resting() && turning.arm < 0.5, "no jump");
         assert_eq!(turning.moving_areas(&spec).len(), 2, "label and arm");
         for _ in 0..30 {
-            turning.advance(&spec, true, frame);
+            turning.advance(&spec, (true, None), frame);
         }
         assert_eq!(turning.moving_areas(&spec).len(), 1, "just the label");
         for _ in 0..30 {
-            turning.advance(&spec, false, frame);
+            turning.advance(&spec, (false, None), frame);
         }
         assert!(turning.is_resting());
         assert_eq!(turning.moving_areas(&spec).len(), 0);
+    }
+
+    #[test]
+    fn the_needle_follows_the_track() {
+        let spec = deck::load(&Choice::named("turntable")).unwrap().spec;
+        let mut turning = Turning::default();
+        let frame = Duration::from_millis(50);
+        turning.advance(&spec, (true, Some(0.5)), frame);
+        assert!((turning.across - 0.5).abs() < 1e-9, "straight there");
+        for _ in 0..30 {
+            turning.advance(&spec, (true, Some(0.5)), frame);
+        }
+        turning.advance(&spec, (true, Some(0.501)), frame);
+        assert_eq!(turning.moving_areas(&spec).len(), 1, "too little");
+        turning.advance(&spec, (true, Some(0.6)), frame);
+        assert_eq!(turning.moving_areas(&spec).len(), 2);
+        assert!(turning.across < 0.6, "on its way");
+        // Another track: back to the edge.
+        for _ in 0..60 {
+            turning.advance(&spec, (true, None), frame);
+        }
+        assert!(turning.across < 0.01);
     }
 }

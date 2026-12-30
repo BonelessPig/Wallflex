@@ -321,6 +321,7 @@ const TV_DEFAULT = "vintage", LOOK_NONE = "none";
 const CHANNEL_NAME_MAX = 40;
 /** What "Add" offers on the Channels tab: button, name and link to start with. */
 const CHANNEL_KINDS = [
+  ["+ YouTube", "YouTube", "https://www.youtube.com/"],
   ["+ Twitch", "", "https://www.twitch.tv/"],
   ["+ Kick", "", "https://kick.com/"],
   ["+ YouTube TV", "YouTube TV", "https://tv.youtube.com/live"],
@@ -1671,8 +1672,8 @@ function paneChannels() {
     value: list[i][key], placeholder, spellcheck: false, "data-channel": `${i}-${key}`,
     ...more, oninput: (e) => { list[i][key] = e.target.value; changed(false); } });
   return [
-    el("p", {}, "What the TV's channel dial goes through, in this order. Click a dial's "
-      + "right or left side, or turn the mouse wheel over it."),
+    el("p", {}, "What the TV's channel dial goes through, in this order. Drag a dial round, "
+      + "click its right or left side, or turn the mouse wheel over it."),
     ...missingWidget("youtube", "a TV", "bottom-left"),
     ...list.map((ch, i) => el("div", { class: "wrow" },
       el("div", { class: "top" },
@@ -1697,8 +1698,8 @@ function paneChannels() {
         input.setSelectionRange(link.length, link.length);
       } }, text))),
     el("h2", {}, "Which links work"),
-    el("p", {}, "Twitch and Kick channels, YouTube videos and playlists, and the page of any "
-      + "other site that plays video, copied from the browser's address bar."),
+    el("p", {}, "YouTube itself (its front page, to pick a video), YouTube videos and playlists, "
+      + "Twitch and Kick channels, and the page of any other site that plays video, copied from the browser's address bar."),
     el("p", {}, "Sites that need an account (YouTube TV, for one): press Open / sign in, sign "
       + "in there once, and the TV is signed in too. That window can also find the page you "
       + "want and copy its link."),

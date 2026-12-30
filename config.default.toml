@@ -148,9 +148,12 @@ y = 64
 # max_mbps = 500
 
 # Channels for the "youtube" widget: its channel dial goes through them
-# in this order. A link can be a Twitch or Kick channel, a YouTube video
-# or playlist, or any other site's page (https://...). name can be left
-# out.
+# in this order. A link can be YouTube's front page, a YouTube video or
+# playlist, a Twitch or Kick channel, or any other site's page
+# (https://...). name can be left out.
+#
+# [[channel]]
+# link = "https://www.youtube.com/"
 #
 # [[channel]]
 # name = "Music"

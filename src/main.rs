@@ -23,6 +23,7 @@ mod geometry;
 mod icon;
 mod image;
 mod log;
+mod logo;
 mod media;
 mod pace;
 mod player;

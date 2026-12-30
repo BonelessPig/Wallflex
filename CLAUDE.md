@@ -303,7 +303,20 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   `[youtube] link` and `[[channel]]`s; `youtube.json` keeps what the TV
   was set to and the volume, and a changed `[youtube] link` beats it.
   The dials are `Action::YoutubeTurn`, by click or by wheel (the mouse
-  hook adds up notches over widgets, `WM_DESKTOP_WHEEL`). `--window
+  hook adds up notches over widgets, `WM_DESKTOP_WHEEL`), or by dragging
+  (`src/widgets/youtube/tuning.rs`): the hook keeps a press on a dial from
+  Windows, or the desktop would start selecting icons, and the moves come
+  as `WM_DESKTOP_HOVER` (`mouse::dragged_from`), then `WM_DIAL_RELEASE`.
+  The volume follows in steps; a channel only changes on letting go, as
+  each is a page to load. Pointers glide and a new channel's logo
+  (`src/logo.rs`, polygons shared with the player) shows on
+  `TUNING_TIMER` frames, which repaint only the dials and, for the logo,
+  the still screen. While something plays, `card` goes to the player
+  just before `play`: `media.js` covers the old page with it, and the new
+  page asks for it (`WaitingCard`) and fades it out. It's SVG elements in
+  a popover: sites' CSP can refuse pictures, and only the top layer is
+  above full screen. `Source::is_youtube` (the front page) as a channel
+  also stands for every video that isn't a channel of its own. `--window
   <URL>` (`win32/window.rs`; `wallflex --open-site <LINK>`, used by the
   settings app) is an ordinary window sharing the same profile, for
   signing in, since nothing can be typed behind the icons; both must
@@ -349,7 +362,11 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   <name> <tvs|players|monitors>`; the settings app lists them from
   `--info` (`LOOKS` in `ui.html`). `src/widgets/turning.rs` moves a
   player's record label, reels, arm and lamps, only while sound plays
-  (then the arm swings back and the frames stop);
+  (then the arm swings back and the frames stop). The arm moves in from
+  `arm_angles` to `arm_end` as the TV's track plays: `media.js` reports
+  it once a second (`Report::Progress`, thousandths; none for live
+  streams, and held during YouTube's adverts), `YoutubeUi::progress`
+  keeps it;
   `src/widgets/meter.rs` draws the bars and lamp stacks for players and
   TVs. A monitor's `grows` rows are repeated to fit the panel's height
   (`Canvas::image_grown`), and its picture is decoded once per width
@@ -501,8 +518,8 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
     visualizer at ~60 fps). Never move it back to the UI thread.
   - Clicks: a WH_MOUSE_LL hook (only while Discord is set up) notes a
     press and release at the same spot, and only acts when the desktop
-    itself is under the pointer. It never swallows clicks. Pointer
-    moves only matter inside the Discord widget's rectangles (cached
+    itself is under the pointer. It swallows only presses on a TV's
+    dial. Pointer moves only matter inside the Discord widget's rectangles (cached
     after each paint): there, one `WM_DESKTOP_HOVER` at a time carries
     the position, and the widget repaints only when the hovered control
     changes (notes, the view toggle, SERVER buttons and list).

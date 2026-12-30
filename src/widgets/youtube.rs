@@ -10,17 +10,21 @@
 mod icons;
 /// Turning the TV on and off.
 mod power;
+/// Dragging the dials, and what moves when they're turned.
+mod tuning;
 
 use std::time::Duration;
 
 use self::icons::Icon;
 use self::power::Power;
+use self::tuning::{CardTime, Drag};
 use super::meter::draw_bars;
 use super::{Action, Align, HEAD_SIZE, INK, Pen, QUIET};
 use crate::canvas::{Area, Paint};
 use crate::color::Rgb;
 use crate::image::Image;
-use crate::player::{Shape, VOLUME_MAX};
+use crate::logo::Card;
+use crate::player::{PROGRESS_END, Shape, VOLUME_MAX};
 use crate::skin::Spot;
 use crate::source::{Channel, Place, Source, Tuned};
 use crate::tv::{Buttons, Tv};
@@ -100,6 +104,12 @@ const PROJECTOR_OFF: f64 = 0.45;
 const NAME_DROP: f64 = 28.0;
 /// The channel name's size on the screen.
 const NAME_SIZE: f64 = 16.0;
+/// How big a new channel's logo is, from its middle to each side.
+const LOGO: f64 = 34.0;
+/// The size of the letter on a logo that has one, as a share of that.
+const LOGO_LETTER: f64 = 1.1;
+/// How dark a still picture gets behind a logo.
+const LOGO_BACKING: f64 = 0.6;
 
 /// Something that can be turned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,6 +169,8 @@ pub struct YoutubeUi {
     asked: Option<String>,
     /// A video is open in the player.
     playing: bool,
+    /// How much of it has played, if it says, up to [`PROGRESS_END`].
+    progress: Option<u16>,
     /// Whether videos to choose from are showing.
     shelf: Shelf,
     /// What went wrong with the last click.
@@ -169,6 +181,13 @@ pub struct YoutubeUi {
     tv: Option<Tv>,
     /// Whether the TV is on, if it has a power button.
     power: Power,
+    /// The dial being dragged.
+    drag: Option<Drag>,
+    /// Where the channel and volume dials' pointers are, in degrees, on
+    /// their way to where they're set.
+    shown: (f64, f64),
+    /// How much longer a new channel's logo shows on the still screen.
+    card: CardTime,
 }
 
 impl YoutubeUi {
@@ -177,6 +196,8 @@ impl YoutubeUi {
         self.source = source;
         self.note = None;
         self.shelf = Shelf::None;
+        self.card = CardTime::default();
+        self.progress = None;
     }
 
     /// The player went to `YouTube`'s website, to choose a video.
@@ -202,6 +223,7 @@ impl YoutubeUi {
         }
         self.source = Some(next);
         self.note = None;
+        self.progress = None;
         true
     }
 
@@ -222,6 +244,7 @@ impl YoutubeUi {
         self.volume = tuned.volume;
         self.power = Power::settled(tuned.off);
         self.set_source(tuned.source);
+        self.settle_dials();
     }
 
     /// What plays and the volume.
@@ -248,6 +271,8 @@ impl YoutubeUi {
     pub fn switch_power(&mut self) {
         self.power.switch();
         self.note = None;
+        self.drag = None;
+        self.card = CardTime::default();
     }
 
     /// Moves the TV's turning on or off along by `elapsed`. Returns
@@ -272,6 +297,16 @@ impl YoutubeUi {
         tv.spec.bars(width).filter(|_| self.power().is_ready())
     }
 
+    /// Notes how much of the video has played.
+    pub fn set_progress(&mut self, part: Option<u16>) {
+        self.progress = part.filter(|_| self.playing);
+    }
+
+    /// How much of the video has played, from 0 to 1, if it says.
+    pub fn progress(&self) -> Option<f64> {
+        Some(f64::from(self.progress?) / f64::from(PROGRESS_END))
+    }
+
     /// Whether a video is open.
     pub fn is_playing(&self) -> bool {
         self.playing
@@ -280,6 +315,131 @@ impl YoutubeUi {
     /// Changes the channel dial's channels.
     pub fn set_channels(&mut self, channels: Vec<Channel>) {
         self.channels = channels;
+        self.drag = None;
+        self.settle_dials();
+    }
+
+    /// Points the dials where they're set, at once.
+    fn settle_dials(&mut self) {
+        self.shown = (self.angle(Knob::Channel), self.angle(Knob::Volume));
+    }
+
+    /// Takes hold of a dial with the mouse. Returns whether there's one
+    /// to turn.
+    pub fn grab(&mut self, knob: Knob) -> bool {
+        let dials = self.tv.as_ref().map(|tv| tv.spec.dials(DEFAULT_WIDTH));
+        let there = dials.is_some_and(|(channel, volume)| match knob {
+            Knob::Channel => channel.is_some(),
+            Knob::Volume => volume.is_some(),
+        });
+        if !there || !self.power().is_ready() {
+            return false;
+        }
+        if knob == Knob::Channel && self.channels.is_empty() {
+            self.note = Some(NO_CHANNELS);
+            return false;
+        }
+        self.note = None;
+        self.drag = Some(Drag::new(knob, self.angle(knob)));
+        true
+    }
+
+    /// The mouse holding a dial is at `offset` from its middle, in
+    /// pixels. The volume follows step by step; the channel only shows
+    /// which it would be. Returns whether either changed.
+    pub fn drag(&mut self, offset: (f64, f64)) -> bool {
+        let Some(drag) = &mut self.drag else {
+            return false;
+        };
+        let turned = drag.turn(offset);
+        match drag.knob {
+            Knob::Volume => {
+                let steps = (0..=VOLUME_MAX).step_by(VOLUME_STEP.into());
+                let share = |v: u8| f64::from(v) / f64::from(VOLUME_MAX);
+                let volume = nearest(steps, turned, share);
+                let volume = volume.unwrap_or(self.volume);
+                std::mem::replace(&mut self.volume, volume) != volume
+            }
+            Knob::Channel => {
+                let count = self.channels.len();
+                let share = |at| channel_share(at, count);
+                let channel = nearest(0..count, turned, share);
+                std::mem::replace(&mut drag.channel, channel) != channel
+            }
+        }
+    }
+
+    /// Lets go of the dial. Returns which it was if it's set to
+    /// something else now.
+    pub fn release(&mut self) -> Option<Knob> {
+        let drag = self.drag.take()?;
+        let changed = match (drag.knob, drag.channel) {
+            (Knob::Volume, _) => true,
+            (Knob::Channel, Some(at)) => {
+                self.tuned_channel() != Some(at) && self.change_channel(at)
+            }
+            (Knob::Channel, None) => false,
+        };
+        changed.then_some(drag.knob)
+    }
+
+    /// Whether a dial's pointer or a new channel's logo is still moving.
+    pub fn is_tuning(&self) -> bool {
+        let there = |shown: f64, knob| (shown - self.angle(knob)).abs() <= 0.0;
+        self.card.is_on()
+            || !there(self.shown.0, Knob::Channel)
+            || !there(self.shown.1, Knob::Volume)
+    }
+
+    /// Moves the dials' pointers and the logo along by `elapsed`;
+    /// without `glides` the pointers jump.
+    pub fn advance_tuning(&mut self, elapsed: Duration, glides: bool) {
+        self.card.advance(elapsed);
+        if glides {
+            let to =
+                |shown, knob| tuning::glide(shown, self.angle(knob), elapsed);
+            self.shown = (
+                to(self.shown.0, Knob::Channel),
+                to(self.shown.1, Knob::Volume),
+            );
+        } else {
+            self.settle_dials();
+        }
+    }
+
+    /// The parts that move while [`Self::is_tuning`], in the widget's
+    /// units.
+    pub fn tuning_areas(&self, width: u16) -> Vec<Area> {
+        let frame = self.frame(width);
+        let screen = self.card.is_on().then_some(frame.video);
+        let dials = [frame.dials.0, frame.dials.1];
+        let dials = dials.into_iter().flatten().map(square);
+        screen.into_iter().chain(dials).collect()
+    }
+
+    /// What the video player shows for the channel that's on.
+    pub fn card(&self) -> Option<Card> {
+        let channel = self.channels.get(self.tuned_channel()?)?;
+        Some(channel.card(self.station()?))
+    }
+
+    /// Changes to channel `at`, counting from 0. Returns whether
+    /// something else is on now.
+    fn change_channel(&mut self, at: usize) -> bool {
+        let Some(channel) = self.channels.get(at) else {
+            self.note = Some(NO_CHANNELS);
+            return false;
+        };
+        let source = Some(channel.source.clone());
+        let away = self.shelf != Shelf::None;
+        let changed = away || source != self.source;
+        self.set_source(source);
+        // While something plays, the player covers the screen and shows
+        // it instead.
+        if changed && !self.playing {
+            self.card = CardTime::start();
+        }
+        changed
     }
 
     /// Turns a dial `steps` steps. The channels go round; the volume
@@ -307,46 +467,49 @@ impl YoutubeUi {
                     (Some(at), Turn::Up) if at >= last => 0,
                     (Some(at), Turn::Up) => at.saturating_add(1),
                 };
-                let Some(channel) = self.channels.get(next) else {
-                    self.note = Some(NO_CHANNELS);
-                    return false;
-                };
-                let source = Some(channel.source.clone());
-                let away = self.shelf != Shelf::None;
-                let changed = away || source != self.source;
-                self.set_source(source);
-                changed
+                self.change_channel(next)
             }
         }
     }
 
+    /// The channel that's `YouTube` itself, if there's one. Every video
+    /// that isn't a channel of its own is on it.
+    fn youtube_channel(&self) -> Option<usize> {
+        self.channels.iter().position(|c| c.source.is_youtube())
+    }
+
     /// Which channel is on, counting from 0.
     fn tuned_channel(&self) -> Option<usize> {
-        let source = self.source.as_ref()?;
-        self.channels.iter().position(|c| c.source == *source)
+        let is_on = |c: &Channel| Some(&c.source) == self.source.as_ref();
+        let own = self.channels.iter().position(is_on);
+        if self.shelf != Shelf::None {
+            return self.youtube_channel().or(own);
+        }
+        let is_video = matches!(self.source, Some(Source::Youtube(_)));
+        own.or_else(|| self.youtube_channel().filter(|_| is_video))
     }
 
     /// What's on, in words: `CH 2 NEWS`.
     fn station(&self) -> Option<String> {
-        if self.shelf == Shelf::Open {
+        if self.shelf == Shelf::Open && self.youtube_channel().is_none() {
             return Some("YOUTUBE".to_owned());
         }
-        let source = self.source.as_ref()?;
-        let at = self.tuned_channel();
-        let Some((at, channel)) = at.and_then(|at| {
-            let channel = self.channels.get(at)?;
-            Some((at, channel))
-        }) else {
-            return Some(source.label().to_uppercase());
-        };
-        let number = at.saturating_add(1);
-        Some(format!("CH {number} {}", channel.name.to_uppercase()))
+        let channel = self.tuned_channel().and_then(|at| self.name_of(at));
+        channel.or_else(|| Some(self.source.as_ref()?.label().to_uppercase()))
+    }
+
+    /// Channel `at`, counting from 0, in words.
+    fn name_of(&self, at: usize) -> Option<String> {
+        let name = self.channels.get(at)?.name.to_uppercase();
+        Some(format!("CH {} {name}", at.saturating_add(1)))
     }
 
     /// Notes whether a video is open.
     pub fn set_playing(&mut self, playing: bool) {
         self.playing = playing;
+        self.progress = None;
         self.shelf = Shelf::None;
+        self.card = CardTime::default();
     }
 
     /// Shows a problem next to the buttons (`None` clears it).
@@ -571,17 +734,24 @@ impl YoutubeUi {
         let video = frame.video;
         let middle = middle(video);
         if self.source.is_some() {
+            // A new channel's logo turns into the play button.
+            let logo = self.card.alpha();
+            let button = 1.0 - logo;
             let hovered = self.hover == Some(Action::YoutubePlay);
             let alpha = if hovered { DISC_ALPHA.1 } else { DISC_ALPHA.0 };
-            pen.circle(middle, DISC, Rgb::BLACK, alpha);
-            pen.play_mark(middle, MARK);
+            pen.circle(middle, DISC, Rgb::BLACK, alpha * button);
+            pen.play_mark(middle, MARK, button);
             pen.hit(video, Action::YoutubePlay);
-            if self.still().is_none()
+            let named = if self.still().is_none() { 1.0 } else { logo };
+            if self.card.is_on() {
+                self.draw_logo(pen, video, logo);
+            }
+            if named > 0.0
                 && let Some(station) = self.station()
             {
                 let at = (middle.0, middle.1 + DISC + NAME_DROP);
                 let text = fit(&station, NAME_SIZE, video.x1 - video.x0);
-                pen.text(at, NAME_SIZE, 1.0, Align::Center, &text);
+                pen.text(at, NAME_SIZE, named, Align::Center, &text);
             }
         } else {
             pen.text(middle, HEAD_SIZE, QUIET, Align::Center, HINT);
@@ -598,16 +768,47 @@ impl YoutubeUi {
         self.draw_row(pen, frame);
     }
 
+    /// Draws the logo of the channel that's on in the middle of `video`.
+    fn draw_logo(&self, pen: &mut Pen<'_, '_>, video: Area, alpha: f64) {
+        let Some(Card { logo, .. }) = self.card() else {
+            return;
+        };
+        if self.still().is_some() {
+            let (color, alpha) = (Rgb::BLACK, LOGO_BACKING * alpha);
+            pen.fill(widescreen(video), Paint { color, alpha });
+        }
+        let (x, y) = middle(video);
+        for part in logo.parts() {
+            let corners: Vec<_> = part
+                .points
+                .into_iter()
+                .map(|(right, down)| (x + right * LOGO, y + down * LOGO))
+                .collect();
+            let (red, green, blue) = part.color;
+            let color = Rgb {
+                r: red,
+                g: green,
+                b: blue,
+            };
+            pen.polygon(&corners, Paint { color, alpha });
+        }
+        if let Some(letter) = logo.letter() {
+            let size = LOGO * LOGO_LETTER;
+            let at = (x, y + size * CAP_HALF);
+            pen.text(at, size, alpha, Align::Center, &letter.to_string());
+        }
+    }
+
     /// How far a dial is turned, in degrees clockwise from straight up.
     fn angle(&self, knob: Knob) -> f64 {
         let share = match knob {
             Knob::Volume => f64::from(self.volume) / f64::from(VOLUME_MAX),
             Knob::Channel => {
-                let Some(at) = self.tuned_channel() else {
+                let held = self.drag.and_then(|drag| drag.channel);
+                let Some(at) = held.or_else(|| self.tuned_channel()) else {
                     return OFF_CHANNEL;
                 };
-                let last = self.channels.len().saturating_sub(1).max(1);
-                super::count_to_f64(at) / super::count_to_f64(last)
+                channel_share(at, self.channels.len())
             }
         };
         (share * 2.0 - 1.0) * SWEEP
@@ -617,7 +818,11 @@ impl YoutubeUi {
     /// to click while the TV is on: left for down, right for up.
     fn draw_dial(&self, pen: &mut Pen<'_, '_>, dial: Spot, knob: Knob) {
         let (x, y) = dial.centre;
-        let (sin, cos) = self.angle(knob).to_radians().sin_cos();
+        let shown = match knob {
+            Knob::Channel => self.shown.0,
+            Knob::Volume => self.shown.1,
+        };
+        let (sin, cos) = shown.to_radians().sin_cos();
         let at = |share: f64| {
             let reach = dial.radius * share;
             (x + sin * reach, y - cos * reach)
@@ -625,7 +830,7 @@ impl YoutubeUi {
         let hovered = matches!(
             self.hover,
             Some(Action::YoutubeTurn(over, _)) if over == knob
-        );
+        ) || self.drag.is_some_and(|drag| drag.knob == knob);
         let color = self.pointer(hovered);
         pen.line_width(
             &[at(POINTER.0), at(POINTER.1)],
@@ -717,6 +922,13 @@ impl YoutubeUi {
         if let Some(note) = self.note {
             return Some(note.to_owned());
         }
+        if let Some(drag) = self.drag {
+            return match (drag.knob, drag.channel) {
+                (Knob::Volume, _) => Some(format!("VOLUME {}", self.volume)),
+                (Knob::Channel, Some(at)) => self.name_of(at),
+                (Knob::Channel, None) => self.station(),
+            };
+        }
         if let Some(name) = self.hover.as_ref().and_then(name) {
             return Some(name.to_owned());
         }
@@ -766,6 +978,23 @@ struct Frame {
     power: Option<Spot>,
     /// The height a hologram folds into.
     line: Option<f64>,
+}
+
+/// How far round the dial channel `at` is, of `count`, from 0 to 1.
+fn channel_share(at: usize, count: usize) -> f64 {
+    let last = count.saturating_sub(1).max(1);
+    super::count_to_f64(at) / super::count_to_f64(last)
+}
+
+/// Which of a dial's `stops` is nearest to `turned`, `share` being how
+/// far round each is.
+fn nearest<T: Copy>(
+    stops: impl Iterator<Item = T>,
+    turned: f64,
+    share: impl Fn(T) -> f64,
+) -> Option<T> {
+    let away = |stop: T| (share(stop) - turned).abs();
+    stops.min_by(|&a, &b| away(a).total_cmp(&away(b)))
 }
 
 /// Where the video goes when there's no TV round it.
@@ -944,6 +1173,19 @@ mod tests {
         assert!(tv.turn(Knob::Channel, Turn::Up, 1), "back to it");
     }
 
+    #[test]
+    fn another_video_starts_from_its_beginning() {
+        let mut dashboard = Dashboard::default();
+        let tv = &mut dashboard.youtube;
+        tv.set_progress(Some(500));
+        assert!(tv.progress().is_none(), "nothing's playing");
+        tv.set_playing(true);
+        tv.set_progress(Some(500));
+        assert!((tv.progress().unwrap() - 0.5).abs() < 1e-9);
+        tv.set_source(Source::parse("youtu.be/abc"));
+        assert!(tv.progress().is_none());
+    }
+
     /// Channels on Kick with these names.
     fn channels(names: &[&str]) -> Vec<Channel> {
         let channel = |name: &&str| Channel {
@@ -986,6 +1228,92 @@ mod tests {
         assert!(tv.turn(Knob::Volume, Turn::Up, 200));
         assert_eq!(tv.tuned().volume, 100);
         assert!(!tv.turn(Knob::Volume, Turn::Up, 1));
+    }
+
+    #[test]
+    fn dragging_the_volume_goes_in_steps() {
+        let mut dashboard = in_a_tv(0);
+        let tv = &mut dashboard.youtube;
+        assert!(tv.grab(Knob::Volume));
+        assert!(!tv.drag((-20.0, 20.0)), "taking hold changes nothing");
+        assert!(tv.drag((-20.0, -20.0)), "a quarter turn");
+        assert_eq!(tv.tuned().volume, 35);
+        assert!(!tv.drag((-20.2, -20.0)), "not a whole step");
+        assert_eq!(tv.row_text().unwrap(), "VOLUME 35");
+        assert!(tv.is_tuning(), "the pointer is on its way");
+        tv.advance_tuning(std::time::Duration::from_secs(5), true);
+        assert!(!tv.is_tuning());
+        assert_eq!(tv.release(), Some(Knob::Volume));
+        assert_eq!(tv.release(), None);
+        tv.switch_power();
+        assert!(!tv.grab(Knob::Volume), "it's off");
+        dashboard.youtube.set_tv(None);
+        assert!(!dashboard.youtube.grab(Knob::Volume), "no dial");
+    }
+
+    #[test]
+    fn dragging_the_channel_changes_it_on_letting_go() {
+        let mut dashboard = in_a_tv(0);
+        let tv = &mut dashboard.youtube;
+        assert!(!tv.grab(Knob::Channel), "no channels");
+        tv.set_channels(channels(&["a", "b"]));
+        tv.set_source(Source::parse("kick.com/a"));
+        assert!(tv.grab(Knob::Channel));
+        tv.drag((-20.0, 20.0));
+        assert!(tv.drag((0.0, -20.0)) || tv.drag((20.0, 0.0)));
+        assert_eq!(tv.row_text().unwrap(), "CH 2 B");
+        assert_eq!(tv.station().unwrap(), "CH 1 A", "not yet");
+        assert_eq!(tv.release(), Some(Knob::Channel));
+        assert_eq!(tv.station().unwrap(), "CH 2 B");
+        assert!(tv.grab(Knob::Channel));
+        assert_eq!(tv.release(), None, "not turned");
+    }
+
+    #[test]
+    fn videos_are_on_the_youtube_channel() {
+        let mut dashboard = in_a_tv(0);
+        let tv = &mut dashboard.youtube;
+        let mut all = channels(&["a"]);
+        all.push(Channel {
+            name: "YouTube".to_owned(),
+            source: Source::parse("youtube.com").unwrap(),
+        });
+        tv.set_channels(all);
+        tv.set_source(Source::parse("youtu.be/abc"));
+        assert_eq!(tv.station().unwrap(), "CH 2 YOUTUBE");
+        tv.set_source(Source::parse("kick.com/a"));
+        assert_eq!(tv.station().unwrap(), "CH 1 A");
+        tv.open_shelf();
+        assert_eq!(tv.station().unwrap(), "CH 2 YOUTUBE");
+        assert!(tv.turn(Knob::Channel, Turn::Down, 1), "back to the other");
+        assert_eq!(tv.station().unwrap(), "CH 1 A");
+    }
+
+    #[test]
+    fn a_new_channel_shows_its_logo() {
+        let mut dashboard = in_a_tv(0);
+        dashboard.youtube.set_channels(channels(&["a", "b"]));
+        assert!(dashboard.youtube.turn(Knob::Channel, Turn::Up, 1));
+        let green = |dashboard: &Dashboard| {
+            let mut pixels = vec![0_u32; 625 * 475];
+            let mut canvas = Canvas::new(625, 475, &mut pixels).unwrap();
+            canvas.fill(Rgb::BLACK);
+            dashboard.draw(WIDGET, &mut canvas, 1.0, Rgb::BLACK);
+            let kick = pixels.iter().filter(|p| **p & 0xFF_FFFF == 0x53_FC18);
+            kick.count()
+        };
+        assert!(green(&dashboard) > 1_000);
+        let tv = &mut dashboard.youtube;
+        assert_eq!(tv.tuning_areas(400).len(), 3, "the screen and dials");
+        tv.advance_tuning(std::time::Duration::from_secs(5), true);
+        assert!(!tv.is_tuning());
+        assert_eq!(green(&dashboard), 0, "it's gone");
+        // The player shows it while something plays.
+        let tv = &mut dashboard.youtube;
+        tv.set_playing(true);
+        assert!(tv.turn(Knob::Channel, Turn::Up, 1));
+        assert_eq!(tv.tuning_areas(400).len(), 2);
+        assert_eq!(tv.card().unwrap().to_string(), "kick CH 2 B");
     }
 
     #[test]

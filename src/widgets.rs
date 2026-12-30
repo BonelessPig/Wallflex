@@ -696,7 +696,7 @@ impl Dashboard {
         elapsed: Duration,
     ) {
         self.visualizer.feed(samples, rate);
-        self.visualizer.advance(elapsed);
+        self.visualizer.advance(elapsed, self.youtube.progress());
     }
 
     /// Takes the record and tape players in use, in the order of
@@ -2061,13 +2061,17 @@ impl Pen<'_, '_> {
         self.canvas.image_rows(area, image, rows, light);
     }
 
-    /// A play triangle in ink, each side `inner` from `centre`.
-    fn play_mark(&mut self, centre: (f64, f64), inner: f64) {
+    /// A filled shape with these corners.
+    fn polygon(&mut self, corners: &[(f64, f64)], paint: Paint) {
+        let corners = self.points(corners);
+        self.canvas.polygon(&corners, paint);
+    }
+
+    /// A play triangle in ink at `alpha`, each side `inner` from
+    /// `centre`.
+    fn play_mark(&mut self, centre: (f64, f64), inner: f64, alpha: f64) {
         let centre = self.point(centre);
-        let paint = Paint {
-            color: INK,
-            alpha: 1.0,
-        };
+        let paint = Paint { color: INK, alpha };
         self.canvas.play_mark(centre, inner * self.scale, paint);
     }
 
