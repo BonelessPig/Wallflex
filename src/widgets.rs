@@ -10,9 +10,13 @@ mod discord;
 mod guides;
 mod motion;
 mod visualizer;
+mod youtube;
 
 pub use discord::{Action, Demo};
 pub use motion::{Ease, Glide};
+pub use youtube::{
+    DEFAULT_WIDTH as YOUTUBE_DEFAULT_WIDTH, WIDTH_RANGE as YOUTUBE_WIDTH_RANGE,
+};
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -254,6 +258,8 @@ pub enum Widget {
     Visualizer,
     /// A book icon that opens the guides reader.
     Guides,
+    /// A `YouTube` video this many units wide, and any TV round it.
+    Youtube(u16),
 }
 
 /// The graph's scale counts as settled within this share of the peak.
@@ -365,6 +371,8 @@ pub struct Dashboard {
     stepped: (bool, bool, bool),
     /// The pointer is over the guides icon.
     guides_hover: bool,
+    /// The `YouTube` widget's state.
+    pub youtube: youtube::YoutubeUi,
 }
 
 /// Which parts the panel shows (the config's `[panel]`). By default
@@ -771,7 +779,8 @@ impl Dashboard {
             | Widget::Info
             | Widget::Discord
             | Widget::Visualizer
-            | Widget::Guides => Vec::new(),
+            | Widget::Guides
+            | Widget::Youtube(_) => Vec::new(),
         }
     }
 
@@ -849,6 +858,7 @@ impl Dashboard {
             Widget::Visualizer => self.visualizer.size(),
             Widget::Discord => self.discord.size(),
             Widget::Guides => guides::size(),
+            Widget::Youtube(width) => self.youtube.size(width),
         }
     }
 
@@ -891,6 +901,7 @@ impl Dashboard {
             Widget::Visualizer => self.visualizer.draw(&mut pen),
             Widget::Discord => self.discord.draw(&mut pen),
             Widget::Guides => guides::draw(&mut pen, self.guides_hover),
+            Widget::Youtube(width) => self.youtube.draw(&mut pen, width),
         }
         Drawing {
             labels: pen.labels,
@@ -898,8 +909,9 @@ impl Dashboard {
         }
     }
 
-    /// Notes the control under the pointer, for hover highlights.
-    /// Returns whether a widget with highlights needs repainting.
+    /// Notes the control under the pointer, for the Discord and guides
+    /// widgets' highlights (the `YouTube` widget has its own). Returns
+    /// whether they need repainting.
     pub fn set_hover(&mut self, hover: Option<Action>) -> bool {
         let guides = hover == Some(Action::OpenGuides);
         let guides_changed = guides != self.guides_hover;
@@ -927,10 +939,12 @@ impl Dashboard {
         self.discord.update_bot(view);
     }
 
-    /// Pictures the Discord widget needs but doesn't have yet. Each URL
-    /// is returned once.
+    /// Pictures the Discord and `YouTube` widgets need but don't have
+    /// yet. Each URL is returned once.
     pub fn wanted_images(&mut self) -> Vec<String> {
-        self.discord.wanted_images()
+        let mut wanted = self.discord.wanted_images();
+        wanted.extend(self.youtube.wanted_image());
+        wanted
     }
 
     /// A command for the Discord session when the SERVER page needs a
@@ -941,9 +955,20 @@ impl Dashboard {
         self.discord.server_request()
     }
 
-    /// Hands over a downloaded picture.
-    pub fn add_image(&mut self, url: String, image: crate::image::Image) {
-        self.discord.add_image(url, image);
+    /// Hands over a downloaded picture. Returns whether it's the
+    /// `YouTube` widget's.
+    pub fn add_image(
+        &mut self,
+        url: String,
+        image: crate::image::Image,
+    ) -> bool {
+        match self.youtube.add_image(url, image) {
+            Some((url, image)) => {
+                self.discord.add_image(url, image);
+                false
+            }
+            None => true,
+        }
     }
 
     /// Fills the Discord widget with sample data, for `--preview`.
@@ -1945,6 +1970,22 @@ impl Pen<'_, '_> {
         let s = self.scale;
         self.canvas
             .image_rounded(centre, half * s, corner * s, image);
+    }
+
+    /// An image stretched over an area.
+    fn image_area(&mut self, area: Area, image: &crate::image::Image) {
+        let area = snap_area(self.px(area));
+        self.canvas.image_area(area, image);
+    }
+
+    /// A play triangle in ink, each side `inner` from `centre`.
+    fn play_mark(&mut self, centre: (f64, f64), inner: f64) {
+        let centre = self.point(centre);
+        let paint = Paint {
+            color: INK,
+            alpha: 1.0,
+        };
+        self.canvas.play_mark(centre, inner * self.scale, paint);
     }
 
     /// A filled rounded square.

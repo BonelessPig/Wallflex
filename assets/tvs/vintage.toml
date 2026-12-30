@@ -1,0 +1,7 @@
+# The built-in vintage TV. "Your own TVs" in docs/SETUP.md explains
+# these; positions are in pixels of vintage.png.
+name = "Vintage (walnut, rabbit ears)"
+screen = [117, 309, 960, 540]
+corner = 14
+bulge = 5
+controls = [99, 888, 996, 60]

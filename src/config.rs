@@ -12,7 +12,11 @@ use crate::backdrop::{Backdrop, Background, Fit, Wallpaper};
 use crate::color::Rgb;
 use crate::geometry::Rect;
 use crate::pace::Mode;
-use crate::widgets::{Parts, Widget};
+use crate::tv;
+use crate::widgets::{
+    Parts, Widget, YOUTUBE_DEFAULT_WIDTH, YOUTUBE_WIDTH_RANGE,
+};
+use crate::youtube::Link;
 
 /// The commented default config, written on first run.
 pub const DEFAULT_CONFIG: &str = include_str!("../config.default.toml");
@@ -52,6 +56,10 @@ pub struct Settings {
     pub net_seconds: u32,
     /// Which parts the panel shows.
     pub parts: Parts,
+    /// What the `YouTube` widget plays until another link is pasted.
+    pub youtube: Option<Link>,
+    /// The TV round the `YouTube` widget's video, if any.
+    pub tv: Option<tv::Choice>,
 }
 
 /// The `[discord]` section: your Discord application's details.
@@ -296,7 +304,7 @@ impl Settings {
     }
 
     /// The settings with relative picture paths made relative to `dir`
-    /// (the config file's folder).
+    /// (the config file's folder), and TVs looked for there.
     #[must_use]
     pub fn with_base_dir(mut self, dir: &Path) -> Self {
         let resolve = |path: &mut PathBuf| {
@@ -306,6 +314,9 @@ impl Settings {
         };
         if let Some(path) = &mut self.image {
             resolve(path);
+        }
+        if let Some(tv) = &mut self.tv {
+            tv.set_base_dir(dir);
         }
         for layout in &mut self.layouts {
             if let ImageChoice::Path(path) = &mut layout.image {
@@ -342,6 +353,8 @@ impl Default for Settings {
             net_max_mbps: None,
             net_seconds: DEFAULT_NET_SECONDS,
             parts: Parts::default(),
+            youtube: None,
+            tv: Some(tv::Choice::default()),
         }
     }
 }
@@ -379,6 +392,18 @@ struct RawConfig {
     network: Option<RawNetwork>,
     /// `[panel]` table.
     panel: Option<RawPanel>,
+    /// `[youtube]` table.
+    youtube: Option<RawYoutube>,
+}
+
+/// `[youtube]` as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawYoutube {
+    /// The video or playlist to start with (`""` for none).
+    link: Option<String>,
+    /// The TV round the video, or `"none"`.
+    tv: Option<String>,
 }
 
 /// `[panel]` as written: which parts show (all if left out).
@@ -461,6 +486,8 @@ struct RawWidget {
     y: Option<f64>,
     /// GPU number for `kind = "gpu"`, from 1.
     gpu: Option<u32>,
+    /// Width in design units for `kind = "youtube"`.
+    width: Option<u16>,
 }
 
 /// Parses and validates a config file's text.
@@ -527,6 +554,8 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
         }
         None => None,
     };
+    let (youtube, tv) = parse_youtube(raw.youtube.as_ref())
+        .map_err(|e| ConfigError(format!("youtube: {e}")))?;
     Ok(Settings {
         background,
         image,
@@ -537,6 +566,8 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
         net_max_mbps,
         net_seconds,
         parts,
+        youtube,
+        tv,
     })
 }
 
@@ -582,6 +613,33 @@ fn parse_panel(raw: RawPanel) -> Result<Parts, String> {
         ssd: raw.ssd.unwrap_or(true),
         gpus,
     })
+}
+
+/// Validates `[youtube]`: what to play first, and the TV.
+fn parse_youtube(
+    raw: Option<&RawYoutube>,
+) -> Result<(Option<Link>, Option<tv::Choice>), String> {
+    let text = |field: Option<&String>| field.map(|t| t.trim().to_owned());
+    let link = match text(raw.and_then(|r| r.link.as_ref())) {
+        Some(text) if !text.is_empty() => {
+            Some(Link::parse(&text).ok_or_else(|| {
+                format!("link: '{text}' isn't a YouTube video or playlist link")
+            })?)
+        }
+        _ => None,
+    };
+    let tv = match text(raw.and_then(|r| r.tv.as_ref())) {
+        None => Some(tv::Choice::default()),
+        Some(name) if name == tv::NONE => None,
+        Some(name) => Some(tv::Choice::new(&name).ok_or_else(|| {
+            format!(
+                "tv: '{name}' isn't a TV's name (letters, digits, - and _; \
+                 \"{}\" for no TV)",
+                tv::NONE
+            )
+        })?),
+    };
+    Ok((link, tv))
 }
 
 /// Default redirect URI, as `DiscordBridge`'s setup guide registers.
@@ -708,6 +766,17 @@ fn parse_widget(raw: &RawWidget) -> Result<Placement, String> {
         ("discord", None) => Widget::Discord,
         ("visualizer", None) => Widget::Visualizer,
         ("guides", None) => Widget::Guides,
+        ("youtube", None) => {
+            let width = raw.width.unwrap_or(YOUTUBE_DEFAULT_WIDTH);
+            if !YOUTUBE_WIDTH_RANGE.contains(&width) {
+                return Err(format!(
+                    "width {width} is outside {} to {}",
+                    YOUTUBE_WIDTH_RANGE.start(),
+                    YOUTUBE_WIDTH_RANGE.end()
+                ));
+            }
+            Widget::Youtube(width)
+        }
         ("gpu", Some(number)) if number >= 1 => {
             let index = number.saturating_sub(1);
             Widget::Gpu(usize::try_from(index).map_err(|e| e.to_string())?)
@@ -718,6 +787,9 @@ fn parse_widget(raw: &RawWidget) -> Result<Placement, String> {
         }
         (other, None) => return Err(format!("unknown kind '{other}'")),
     };
+    if raw.width.is_some() && !matches!(widget, Widget::Youtube(_)) {
+        return Err("width = ... only goes with kind = \"youtube\"".into());
+    }
     let anchor = parse_anchor(raw.anchor.as_deref().unwrap_or("bottom-right"))?;
     let (default_x, default_y) = anchor.default_offset();
     let x = raw.x.unwrap_or(default_x);
@@ -1066,5 +1138,42 @@ x = 5";
         let r =
             Anchor::BottomRight.place(MONITOR, (4000, 2000), (0, 0), MONITOR);
         assert_eq!((r.left, r.top), (0, 0));
+    }
+
+    #[test]
+    fn reads_the_tv() {
+        let tv = |text: &str| parse(text).map(|s| s.tv);
+        let vintage = crate::tv::Choice::default();
+        assert_eq!(tv(""), Ok(Some(vintage.clone())), "on by default");
+        assert_eq!(tv("[youtube]\ntv = \"vintage\""), Ok(Some(vintage)));
+        assert_eq!(tv("[youtube]\ntv = \"none\""), Ok(None));
+        assert!(tv("[youtube]\ntv = \"../x\"").is_err());
+    }
+
+    #[test]
+    fn reads_the_youtube_widget() {
+        let widget = |extra: &str| {
+            parse(&format!(
+                "[[layout]]\n[[layout.widget]]\nkind = \"youtube\"\n{extra}"
+            ))
+            .map(|s| s.layouts[0].widgets[0].widget)
+        };
+        assert_eq!(widget(""), Ok(Widget::Youtube(400)));
+        assert_eq!(widget("width = 800"), Ok(Widget::Youtube(800)));
+        assert!(widget("width = 100").is_err(), "too small for YouTube");
+        assert!(widget("gpu = 1").is_err());
+        let cpu = "[[layout]]\n[[layout.widget]]\nkind = \"cpu\"\nwidth = 400";
+        assert!(parse(cpu).is_err(), "only youtube has a width");
+
+        let link = |link: &str| {
+            parse(&format!("[youtube]\nlink = \"{link}\""))
+                .map(|s| s.youtube.map(|l| l.to_string()))
+        };
+        assert_eq!(
+            link("https://youtu.be/abc"),
+            Ok(Some("https://www.youtube.com/watch?v=abc".to_owned()))
+        );
+        assert_eq!(link(""), Ok(None));
+        assert!(link("https://example.com/").is_err());
     }
 }

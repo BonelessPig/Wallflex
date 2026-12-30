@@ -20,7 +20,8 @@ The setup also offers the **settings app** (ticked by default; choose
 widgets by dragging them and changing settings without editing the
 file. It only runs while its window is open. It also offers the
 **guides reader** (ticked by default too), which opens your own guides
-from a book icon on the desktop; see "Guides" below.
+from a book icon on the desktop; see "Guides" below. The **video
+player** (also ticked) is for the YouTube widget.
 
 Or, for a portable copy, unzip `wallflex-<version>.zip` somewhere
 permanent and double-click `wallflex.exe`. (If you move the exe later,
@@ -110,6 +111,60 @@ shows whatever your default speakers play, with the song or video's
 title, artist and album art (from Windows' media controls, preferring
 music apps, then browsers). It uses no CPU while it's quiet, and rests
 while a full-screen window covers its monitor.
+
+### YouTube
+
+Add a widget with `kind = "youtube"` to watch videos on the desktop.
+It plays on a vintage TV. Copy a video or playlist link, then click
+**PASTE LINK** under the screen. Point at the video for YouTube's own controls (pause, volume,
+captions, quality); click the progress bar to skip (dragging it doesn't
+work). **CLOSE** ends the video and frees its memory.
+
+`width` sets the video's size (330 to 1700, in the same units as the
+rest); the TV adds to that. A `[youtube]` section with `link = "..."`
+sets what it shows before you paste anything. The last link you pasted
+is remembered.
+
+To have just the video, without the TV, add `tv = "none"` to
+`[youtube]`, or pick **None** under **TV** in the settings app.
+
+Until you click play, the widget is only a picture. An open video uses
+about 300 MB of memory, and keeps playing behind full-screen windows.
+Some videos can't be played outside YouTube, because their owners don't
+allow it; private ones and Watch later can't either, since the player
+isn't signed in. It needs the installer's **video player** option
+(ticked by default) and Microsoft Edge WebView2, which comes with
+Windows 11.
+
+#### Your own TVs
+
+A TV is two files in a `TVs` folder next to `config.toml`, for example
+`TVs\space-age.png` and `TVs\space-age.toml`. Use it with
+`tv = "space-age"` (letters, digits, `-` and `_`), or pick it in the
+settings app (reopen it to see new ones).
+
+- The **PNG** is the TV, seen straight on, up to 4000 pixels each way.
+  Its screen must be see-through, since the picture is drawn over the
+  video's still image; so must everything around the TV. The video
+  itself is a flat rectangle, so a TV seen at an angle won't work.
+- The **TOML** says what's where, in pixels of the PNG:
+
+```toml
+name = "Space age"              # shown in the settings app
+screen = [120, 80, 960, 540]    # left, top, width, height
+corner = 10                     # optional: how round the corners are
+bulge = 4                       # optional: how far the edges curve in
+controls = [120, 640, 960, 50]  # optional: a dark place for the buttons
+```
+
+`corner` (0 to 50) and `bulge` (0 to 20, for a picture tube's curved
+edges) are percentages of the screen's height, and should match the
+hole in the picture. A dark rim round the hole hides small differences.
+Best is a screen 16 wide by 9 tall; a taller one, up to square, shows
+black above and below. Without `controls`, PASTE LINK and CLOSE go in a
+strip under the TV. If something's wrong with a TV, the video shows
+without one and `wallflex.log` says why. After changing the files, save
+the config again to load them.
 
 ### Guides
 

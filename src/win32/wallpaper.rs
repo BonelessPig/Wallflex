@@ -262,7 +262,7 @@ fn blit(
 }
 
 /// COM, initialised on this thread for as long as it lives.
-struct Com {
+pub(super) struct Com {
     /// Whether this initialisation must be undone.
     owned: bool,
 }
@@ -270,7 +270,7 @@ struct Com {
 impl Com {
     /// Initialises COM on this thread, unless it already is (in any
     /// mode, which is fine for WIC).
-    fn init() -> Result<Self, String> {
+    pub(super) fn init() -> Result<Self, String> {
         // SAFETY: plain call; paired with CoUninitialize on drop when it
         // succeeds.
         let result = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };

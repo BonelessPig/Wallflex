@@ -211,6 +211,12 @@ impl Painter {
         self.changed_rects(dashboard, |_| true)
     }
 
+    /// The same as [`Self::dirty_rects`], without the `YouTube`
+    /// widgets, which no reading changes.
+    pub fn data_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
+        self.changed_rects(dashboard, |w| !matches!(w, Widget::Youtube(_)))
+    }
+
     /// The same as [`Self::dirty_rects`], for just the `widget`s.
     pub fn widget_rects(
         &self,
@@ -249,6 +255,15 @@ impl Painter {
         self.rects_of(|widget| dashboard.visualizer_areas(widget))
     }
 
+    /// The areas of the `YouTube` widgets that change with the button
+    /// under the pointer, in client pixels.
+    pub fn youtube_highlight_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
+        self.rects_of(|widget| match widget {
+            Widget::Youtube(width) => dashboard.youtube.highlight_areas(width),
+            _ => Vec::new(),
+        })
+    }
+
     /// The areas a quick reading (CPU and network) changes, in client
     /// pixels.
     pub fn quick_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
@@ -262,19 +277,45 @@ impl Painter {
             .any(|slot| slot.placement.widget == widget)
     }
 
-    /// Where widgets with hover highlights (Discord, guides) were last
-    /// drawn, in client pixels.
+    /// Where widgets with hover highlights (Discord, guides,
+    /// `YouTube`) were last drawn, in client pixels.
     pub fn hover_rects(&self) -> Vec<Rect> {
         self.slots
             .iter()
             .filter(|slot| {
                 matches!(
                     slot.placement.widget,
-                    Widget::Discord | Widget::Guides
+                    Widget::Discord | Widget::Guides | Widget::Youtube(_)
                 )
             })
             .filter_map(|slot| slot.last)
             .collect()
+    }
+
+    /// Each `YouTube` widget: all of it, and the part the video covers,
+    /// in client pixels.
+    pub fn youtube_rects(&self, dashboard: &Dashboard) -> Vec<(Rect, Rect)> {
+        let mut found = Vec::new();
+        for slot in &self.slots {
+            let Widget::Youtube(width) = slot.placement.widget else {
+                continue;
+            };
+            let Some(whole) = self.slot_rect(slot.placement, dashboard) else {
+                continue;
+            };
+            let video = dashboard.youtube.video_area(width);
+            let px = |units: f64| round_px((units * self.scale).round());
+            found.push((
+                whole,
+                Rect {
+                    left: whole.left.saturating_add(px(video.x0)),
+                    top: whole.top.saturating_add(px(video.y0)),
+                    right: whole.left.saturating_add(px(video.x1)),
+                    bottom: whole.top.saturating_add(px(video.y1)),
+                },
+            ));
+        }
+        found
     }
 
     /// `areas_of` each widget (in its units) as client pixels, where the
@@ -570,6 +611,12 @@ pub fn preview(
 /// Pixels per design unit for a monitor `height` pixels tall.
 fn monitor_scale(height: i32) -> f64 {
     (f64::from(height) / UNITS_PER_HEIGHT).max(MIN_SCALE)
+}
+
+/// How many pixels `units` are on a monitor `height` pixels tall.
+pub fn pixels(units: f64, height: i32) -> u32 {
+    let pixels = round_px((units * monitor_scale(height)).ceil());
+    u32::try_from(pixels).unwrap_or(0)
 }
 
 /// What to render.

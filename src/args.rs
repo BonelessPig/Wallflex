@@ -14,17 +14,18 @@ desktop icons, laid out by %APPDATA%\\Wallflex\\config.toml.
 Options:
   --color <RRGGBB>  background colour, overriding the config file
   --config <FILE>   use this settings file instead
+  --base <DIR>      find that file's pictures and TVs from this folder
   --sensors         print one sensor reading, then exit
   --preview <HEIGHT> <FILE>
                     save the widgets as a BMP, as they'd look on a
                     monitor HEIGHT pixels tall, then exit
   --widget <KIND>   the widget --preview draws: panel (default), cpu,
-                    network, gpus, info, guides, discord,
+                    network, gpus, info, guides, youtube, discord,
                     discord-avatars, discord-inbox or visualizer (the
                     last four with sample data); or all, with FILE a
                     folder to save each widget in as <kind>.bmp
   --check           check the settings file, print what's wrong, exit
-  --info            print the monitors and GPUs as JSON, then exit
+  --info            print the monitors, GPUs and TVs as JSON, then exit
   --diagnose        print how the desktop windows are laid out, then exit
   --quit            stop the running copy of Wallflex
   -h, --help        show this help";
@@ -49,7 +50,7 @@ pub enum Command {
     },
     /// Check the settings file and say what's wrong with it.
     Check,
-    /// Print the monitors and GPUs as JSON, for the settings app.
+    /// Print the monitors, GPUs and TVs as JSON, for the settings app.
     Info,
     /// Print the help text.
     Help,
@@ -64,6 +65,9 @@ pub struct Options {
     pub background: Option<Rgb>,
     /// Settings file from `--config`, instead of the default one.
     pub config: Option<String>,
+    /// Folder from `--base` that the settings' relative paths are in,
+    /// instead of the settings file's own.
+    pub base: Option<String>,
     /// The widget `--preview` draws, from `--widget`.
     pub widget: PreviewWidget,
 }
@@ -92,6 +96,8 @@ pub enum PreviewWidget {
     Visualizer,
     /// The guides book icon.
     Guides,
+    /// The `YouTube` widget, not playing.
+    Youtube,
     /// Every widget, each to its own file in a folder.
     All,
 }
@@ -102,6 +108,7 @@ impl Default for Options {
             command: Command::Run,
             background: None,
             config: None,
+            base: None,
             widget: PreviewWidget::Panel,
         }
     }
@@ -168,6 +175,11 @@ where
                     args.next().ok_or(ArgError::MissingValue("--config"))?;
                 options.config = Some(value);
             }
+            "--base" => {
+                let value =
+                    args.next().ok_or(ArgError::MissingValue("--base"))?;
+                options.base = Some(value);
+            }
             "--sensors" => options.command = Command::Sensors,
             "--preview" => {
                 let height =
@@ -197,6 +209,7 @@ where
                     "discord-inbox" => PreviewWidget::DiscordInbox,
                     "visualizer" => PreviewWidget::Visualizer,
                     "guides" => PreviewWidget::Guides,
+                    "youtube" => PreviewWidget::Youtube,
                     "all" => PreviewWidget::All,
                     _ => {
                         return Err(ArgError::BadValue {
@@ -239,6 +252,7 @@ mod tests {
                 command: Command::Run,
                 background: Some(Rgb { r: 255, g: 0, b: 0 }),
                 config: None,
+                base: None,
                 widget: super::PreviewWidget::Panel,
             })
         );

@@ -193,6 +193,18 @@ impl Surface {
         }
     }
 
+    /// Asks Windows to repaint the `YouTube` widgets' buttons.
+    pub fn invalidate_youtube_highlights(&self, dashboard: &Dashboard) {
+        self.invalidate_rects(&self.painter.youtube_highlight_rects(dashboard));
+    }
+
+    /// Asks Windows to repaint the widgets new data can change: all but
+    /// the `YouTube` one, which is repainted when it changes itself, as
+    /// its TV is a big picture to draw.
+    pub fn invalidate_data(&self, dashboard: &Dashboard) {
+        self.invalidate_rects(&self.painter.data_rects(dashboard));
+    }
+
     /// Asks Windows to repaint every `widget` on this monitor (and where
     /// it was, if it moved or changed size).
     pub fn invalidate_widget(&self, dashboard: &Dashboard, widget: Widget) {
@@ -211,15 +223,11 @@ impl Surface {
         self.invalidate_rects(&self.painter.quick_rects(dashboard));
     }
 
-    /// Asks Windows to repaint the widgets with hover highlights.
-    pub fn invalidate_hoverable(&self) {
-        let rects: Vec<RECT> = self
-            .painter
-            .hover_rects()
-            .into_iter()
-            .map(super::to_win32_rect)
-            .collect();
-        self.invalidate_rects(&rects);
+    /// Asks Windows to repaint the widgets whose highlights
+    /// [`Dashboard::set_hover`] changes.
+    pub fn invalidate_hoverable(&self, dashboard: &Dashboard) {
+        self.invalidate_widget(dashboard, Widget::Discord);
+        self.invalidate_widget(dashboard, Widget::Guides);
     }
 
     /// Where the widgets with hover highlights are, in desktop pixels.
@@ -237,6 +245,22 @@ impl Surface {
             .hover_rects()
             .into_iter()
             .map(|r| r.relative_to(shift))
+            .collect()
+    }
+
+    /// Each `YouTube` widget: all of it, and the part the video covers,
+    /// in desktop pixels.
+    pub fn youtube_rects(&self, dashboard: &Dashboard) -> Vec<(Rect, Rect)> {
+        let corner = Point {
+            x: self.monitor.left.saturating_neg(),
+            y: self.monitor.top.saturating_neg(),
+        };
+        self.painter
+            .youtube_rects(dashboard)
+            .into_iter()
+            .map(|(whole, video)| {
+                (whole.relative_to(corner), video.relative_to(corner))
+            })
             .collect()
     }
 

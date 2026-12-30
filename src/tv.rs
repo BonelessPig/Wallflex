@@ -1,0 +1,404 @@
+//! The TVs the `YouTube` widget can put round its video. A TV is data,
+//! not code: a PNG that's see-through where the screen is, and a small
+//! TOML file saying where that is. Some are built in; more can be added
+//! to the `TVs` folder next to the config, in the same format.
+
+use std::borrow::Cow;
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+use crate::canvas::Area;
+use crate::image::Image;
+use crate::player::Shape;
+
+/// The TV shown unless the config says otherwise.
+pub const DEFAULT: &str = "vintage";
+/// What the config calls having no TV.
+pub const NONE: &str = "none";
+/// The folder for the user's own TVs, next to the config.
+const FOLDER: &str = "TVs";
+/// The built-in TVs: name, description file and picture.
+const BUILT_IN: [(&str, &str, &[u8]); 1] = [(
+    "vintage",
+    include_str!("../assets/tvs/vintage.toml"),
+    include_bytes!("../assets/tvs/vintage.png"),
+)];
+/// Longest TV name.
+const NAME_MAX: usize = 40;
+/// Most pixels a TV's picture may have each way, so it can't take too
+/// much memory.
+const SIDE_MAX: u32 = 4_000;
+/// Heights a screen may have, as shares of its width. `YouTube` wants
+/// at least 200 pixels each way, and the narrowest video is 330 units.
+const ASPECT_RANGE: std::ops::RangeInclusive<f64> = 0.5..=1.0;
+/// Largest `corner`, in percent of the screen's height.
+const CORNER_MAX: u8 = 50;
+/// Largest `bulge`, in percent of the screen's height.
+const BULGE_MAX: u8 = 20;
+/// What every PNG file starts with, up to its width: the signature, then
+/// the length and name of its first chunk.
+const PNG_START: &[u8; 16] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+
+/// The TV the config asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    /// Its name.
+    name: String,
+    /// Where the user's own TVs are, once the config's folder is known.
+    folder: Option<PathBuf>,
+}
+
+impl Default for Choice {
+    fn default() -> Self {
+        Self {
+            name: DEFAULT.to_owned(),
+            folder: None,
+        }
+    }
+}
+
+impl Choice {
+    /// The TV called `name`, if that can be one's name: it becomes part
+    /// of a file name, so only plain characters.
+    pub fn new(name: &str) -> Option<Self> {
+        is_name(name).then(|| Self {
+            name: name.to_owned(),
+            folder: None,
+        })
+    }
+
+    /// Looks for the user's own TVs next to the config, in `dir`.
+    pub fn set_base_dir(&mut self, dir: &Path) {
+        self.folder = Some(dir.join(FOLDER));
+    }
+
+    /// Reads the TV's description and picture file.
+    ///
+    /// # Errors
+    ///
+    /// What's wrong with it, ready to show the user.
+    pub fn load(&self) -> Result<Source, String> {
+        let name = &self.name;
+        read(name, self.folder.as_deref())
+            .map_err(|error| format!("TV '{name}': {error}"))
+    }
+}
+
+/// A TV's description and its picture file, not yet decoded.
+#[derive(Debug)]
+pub struct Source {
+    /// The description.
+    pub spec: Spec,
+    /// The PNG file.
+    pub png: Cow<'static, [u8]>,
+}
+
+/// A TV's description: what's where, in pixels of its picture.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spec {
+    /// What to call it in the settings app.
+    pub label: String,
+    /// The picture's width and height.
+    size: (u32, u32),
+    /// Where the video goes.
+    screen: Area,
+    /// Where the buttons go; `None`: under the TV.
+    controls: Option<Area>,
+    /// The screen's shape.
+    pub shape: Shape,
+}
+
+/// A TV ready to draw.
+pub struct Tv {
+    /// What's where.
+    pub spec: Spec,
+    /// Its picture, at any size.
+    pub image: Image,
+}
+
+impl Spec {
+    /// Design units per picture pixel, for a video `width` units wide.
+    fn scale(&self, width: u16) -> f64 {
+        f64::from(width) / (self.screen.x1 - self.screen.x0)
+    }
+
+    /// The TV's width and height in units, for a video `width` wide.
+    pub fn units(&self, width: u16) -> (f64, f64) {
+        let scale = self.scale(width);
+        (
+            f64::from(self.size.0) * scale,
+            f64::from(self.size.1) * scale,
+        )
+    }
+
+    /// Where the video goes, in units.
+    pub fn screen(&self, width: u16) -> Area {
+        scaled(self.screen, self.scale(width))
+    }
+
+    /// Where the buttons go, in units, if they're on the TV.
+    pub fn controls(&self, width: u16) -> Option<Area> {
+        Some(scaled(self.controls?, self.scale(width)))
+    }
+
+    /// The size to decode the picture at when the TV is shown `pixels`
+    /// wide: no bigger than it is.
+    pub fn decode_size(&self, pixels: u32) -> (u32, u32) {
+        let (width, height) = self.size;
+        let to = pixels.clamp(1, width.max(1));
+        let tall = u64::from(height)
+            .saturating_mul(u64::from(to))
+            .checked_div(u64::from(width))
+            .and_then(|tall| u32::try_from(tall).ok())
+            .unwrap_or(height);
+        (to, tall.max(1))
+    }
+}
+
+/// `area` with every side times `scale`.
+fn scaled(area: Area, scale: f64) -> Area {
+    Area {
+        x0: area.x0 * scale,
+        y0: area.y0 * scale,
+        x1: area.x1 * scale,
+        y1: area.y1 * scale,
+    }
+}
+
+/// The TVs to choose from: the built-in ones, then the working ones in
+/// the `TVs` folder in `dir`, by name.
+pub fn list(dir: Option<&Path>) -> Vec<(String, Spec)> {
+    let folder = dir.map(|dir| dir.join(FOLDER));
+    let mut own: Vec<String> = folder
+        .as_ref()
+        .and_then(|folder| std::fs::read_dir(folder).ok())
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            let is_toml = path.extension()?.eq_ignore_ascii_case("toml");
+            is_toml.then(|| path.file_stem()?.to_str().map(str::to_owned))?
+        })
+        .filter(|name| is_name(name) && built_in(name).is_none())
+        .collect();
+    own.sort_unstable();
+    BUILT_IN
+        .iter()
+        .map(|(name, ..)| (*name).to_owned())
+        .chain(own)
+        .filter_map(|name| {
+            let source = read(&name, folder.as_deref()).ok()?;
+            Some((name, source.spec))
+        })
+        .collect()
+}
+
+/// Whether a TV can be called `name`.
+fn is_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= NAME_MAX
+        && name != NONE
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+}
+
+/// The built-in TV called `name`: its description and picture.
+fn built_in(name: &str) -> Option<(&'static str, &'static [u8])> {
+    BUILT_IN
+        .iter()
+        .find(|(known, ..)| *known == name)
+        .map(|&(_, text, png)| (text, png))
+}
+
+/// Reads the TV called `name`: a built-in one, else one in `folder`.
+fn read(name: &str, folder: Option<&Path>) -> Result<Source, String> {
+    if let Some((text, png)) = built_in(name) {
+        let spec = parse(text, png)?;
+        let png = Cow::Borrowed(png);
+        return Ok(Source { spec, png });
+    }
+    let folder = folder.ok_or("there's no such TV")?;
+    let file = |extension: &str| {
+        let path = folder.join(format!("{name}.{extension}"));
+        std::fs::read(&path)
+            .map_err(|e| format!("can't read {}: {e}", path.display()))
+    };
+    let text = String::from_utf8(file("toml")?).map_err(|e| e.to_string())?;
+    let png = file("png")?;
+    let spec = parse(&text, &png)?;
+    let png = Cow::Owned(png);
+    Ok(Source { spec, png })
+}
+
+/// A TV's TOML file, as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTv {
+    /// What to call it in the settings app.
+    name: String,
+    /// Left, top, width and height of the screen, in picture pixels.
+    screen: [u32; 4],
+    /// How round the screen's corners are, in percent of its height.
+    #[serde(default)]
+    corner: u8,
+    /// How far the screen's edges curve in at the corners, in percent of
+    /// its height.
+    #[serde(default)]
+    bulge: u8,
+    /// Left, top, width and height of the buttons' place.
+    controls: Option<[u32; 4]>,
+}
+
+/// Checks a description against its picture.
+fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
+    let raw: RawTv = toml::from_str(text).map_err(|e| e.to_string())?;
+    let size = png_size(png).ok_or("its picture isn't a PNG file")?;
+    if size.0.max(size.1) > SIDE_MAX {
+        return Err(format!(
+            "its picture is {} x {}; the most is {SIDE_MAX} each way",
+            size.0, size.1
+        ));
+    }
+    let screen = area("screen", raw.screen, size)?;
+    let aspect = (screen.y1 - screen.y0) / (screen.x1 - screen.x0);
+    if !ASPECT_RANGE.contains(&aspect) {
+        return Err("screen: its height must be from half its width to \
+                    the same as its width"
+            .to_owned());
+    }
+    let controls = raw
+        .controls
+        .map(|c| area("controls", c, size))
+        .transpose()?;
+    if raw.corner > CORNER_MAX || raw.bulge > BULGE_MAX {
+        return Err(format!(
+            "corner can be up to {CORNER_MAX} and bulge up to {BULGE_MAX}"
+        ));
+    }
+    Ok(Spec {
+        label: raw.name,
+        size,
+        screen,
+        controls,
+        shape: Shape {
+            corner: raw.corner,
+            bulge: raw.bulge,
+        },
+    })
+}
+
+/// `[left, top, width, height]` as an area, if it's inside a picture of
+/// `size`.
+fn area(
+    what: &str,
+    [left, top, width, height]: [u32; 4],
+    size: (u32, u32),
+) -> Result<Area, String> {
+    let right = left.checked_add(width).filter(|r| *r <= size.0);
+    let bottom = top.checked_add(height).filter(|b| *b <= size.1);
+    match (right, bottom) {
+        (Some(right), Some(bottom)) if width > 0 && height > 0 => Ok(Area {
+            x0: f64::from(left),
+            y0: f64::from(top),
+            x1: f64::from(right),
+            y1: f64::from(bottom),
+        }),
+        _ => Err(format!(
+            "{what} isn't inside its {} x {} picture",
+            size.0, size.1
+        )),
+    }
+}
+
+/// A PNG file's width and height, from its header.
+fn png_size(png: &[u8]) -> Option<(u32, u32)> {
+    let (width, rest) = png.strip_prefix(PNG_START)?.split_first_chunk()?;
+    let (height, _) = rest.split_first_chunk()?;
+    let size = (u32::from_be_bytes(*width), u32::from_be_bytes(*height));
+    (size.0 > 0 && size.1 > 0).then_some(size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BUILT_IN, Choice, PNG_START, list, parse};
+
+    /// The start of a `width` x `height` PNG file.
+    fn png(width: u32, height: u32) -> Vec<u8> {
+        let mut file = PNG_START.to_vec();
+        file.extend(width.to_be_bytes());
+        file.extend(height.to_be_bytes());
+        file
+    }
+
+    #[test]
+    fn built_in_tvs_are_valid() {
+        for (name, ..) in BUILT_IN {
+            let source = Choice::new(name).unwrap().load().unwrap();
+            assert!(source.spec.controls(400).is_some());
+        }
+        assert_eq!(list(None).len(), BUILT_IN.len());
+    }
+
+    #[test]
+    fn scales_with_the_video() {
+        let text = "name = \"T\"\nscreen = [10, 20, 160, 90]";
+        let spec = parse(text, &png(200, 150)).unwrap();
+        assert_eq!(spec.units(320), (400.0, 300.0));
+        let screen = spec.screen(320);
+        assert_eq!((screen.x0, screen.y0), (20.0, 40.0));
+        assert_eq!((screen.x1, screen.y1), (340.0, 220.0));
+        assert!(spec.controls(320).is_none());
+        assert_eq!(spec.decode_size(100), (100, 75));
+        assert_eq!(spec.decode_size(9_999), (200, 150), "never enlarged");
+    }
+
+    #[test]
+    fn refuses_bad_descriptions() {
+        let picture = png(200, 150);
+        for text in [
+            "screen = [0, 0, 160, 90]",
+            "name = \"T\"\nscreen = [100, 0, 160, 90]",
+            "name = \"T\"\nscreen = [0, 0, 160, 0]",
+            "name = \"T\"\nscreen = [0, 0, 160, 20]",
+            "name = \"T\"\nscreen = [0, 0, 160, 90]\ncorner = 51",
+            "name = \"T\"\nscreen = [0, 0, 160, 90]\nbulge = 21",
+            "name = \"T\"\nscreen = [0, 0, 160, 90]\ncontrols = [0, 149, 9, 9]",
+        ] {
+            assert!(parse(text, &picture).is_err(), "{text}");
+        }
+        let good = "name = \"T\"\nscreen = [0, 0, 160, 90]";
+        assert!(parse(good, &picture).is_ok());
+        assert!(parse(good, b"GIF89a").is_err());
+        assert!(parse(good, &png(5_000, 100)).is_err());
+    }
+
+    #[test]
+    fn names_cannot_leave_the_folder() {
+        for name in ["", "none", "..", "a/b", "a\\b", "c:x", "a.b"] {
+            assert!(Choice::new(name).is_none(), "{name}");
+        }
+        assert!(Choice::new("space-age_2").is_some());
+        assert!(Choice::new("missing").unwrap().load().is_err());
+    }
+
+    #[test]
+    fn finds_tvs_in_the_folder() {
+        let dir = std::env::temp_dir().join("wallflex-tv-test");
+        let folder = dir.join("TVs");
+        std::fs::create_dir_all(&folder).unwrap();
+        let text = "name = \"Mine\"\nscreen = [0, 0, 160, 90]";
+        std::fs::write(folder.join("mine.toml"), text).unwrap();
+        std::fs::write(folder.join("mine.png"), png(200, 150)).unwrap();
+        std::fs::write(folder.join("broken.toml"), text).unwrap();
+        let names: Vec<_> =
+            list(Some(&dir)).into_iter().map(|(n, _)| n).collect();
+        let mut choice = Choice::new("mine").unwrap();
+        choice.set_base_dir(&dir);
+        let loaded = choice.load().map(|s| s.spec.label);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(names, ["vintage", "mine"]);
+        assert_eq!(loaded, Ok("Mine".to_owned()));
+    }
+}

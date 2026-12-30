@@ -1,0 +1,183 @@
+//! The running video player (`wallflex-player.exe`): starts it, sends it
+//! commands and notices when it ends. Dropping it closes the pipe it
+//! listens to, which ends it; so does Wallflex exiting for any reason.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Stdio};
+use std::thread;
+
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+
+use super::desktop::{DesktopHost, Layout};
+use crate::geometry::Rect;
+use crate::log;
+use crate::player::{Command, Shape};
+
+/// The player, next to this exe.
+const PLAYER_APP: &str = "wallflex-player.exe";
+/// Stack size for the thread that waits for the player to end.
+const THREAD_STACK: usize = 64 * 1024;
+
+/// A running player.
+pub struct Player {
+    /// The process.
+    child: Child,
+    /// Its commands.
+    commands: ChildStdin,
+    /// Which `YouTube` widget it covers, counting across the monitors.
+    spot: usize,
+    /// Where it is, in desktop pixels.
+    area: Rect,
+    /// The pointer is over it.
+    hovered: bool,
+}
+
+impl Player {
+    /// Starts a player inside `host`, over widget number `spot` at
+    /// `area`, cut to `shape`. When it ends, posts `message` to `notify`, with its
+    /// [id](Self::id) as the `WPARAM`.
+    ///
+    /// # Errors
+    ///
+    /// Why it couldn't start (most likely it isn't installed).
+    pub fn start(
+        host: &DesktopHost,
+        (spot, area, shape): (usize, Rect, Shape),
+        (notify, message): (HWND, u32),
+    ) -> Result<Self, String> {
+        let app = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join(PLAYER_APP)))
+            .filter(|app| app.is_file())
+            .ok_or_else(|| format!("{PLAYER_APP} isn't installed"))?;
+        let mut command = std::process::Command::new(app);
+        command
+            .arg("--parent")
+            .arg(host.parent.0.expose_provenance().to_string())
+            .arg("--data")
+            .arg(data_dir().ok_or("can't find %LOCALAPPDATA%")?)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        if host.layout == Layout::Raised {
+            command
+                .arg("--icons")
+                .arg(host.icons.0.expose_provenance().to_string());
+        }
+        let mut child = command.spawn().map_err(|e| e.to_string())?;
+        let (Some(commands), Some(output)) =
+            (child.stdin.take(), child.stdout.take())
+        else {
+            return Err("the player has no pipes".to_owned());
+        };
+        let notify = notify.0.expose_provenance();
+        let id = process_id(&child);
+        thread::Builder::new()
+            .name("player".into())
+            .stack_size(THREAD_STACK)
+            .spawn(move || {
+                // Its output ends when it does.
+                for line in BufReader::new(output).lines() {
+                    match line {
+                        Ok(line) => log!("video player: {line}"),
+                        Err(_) => break,
+                    }
+                }
+                let hwnd = HWND(std::ptr::with_exposed_provenance_mut(notify));
+                // SAFETY: posting is safe from any thread. If the window
+                // is gone, Wallflex is closing and needn't know.
+                let _ = unsafe {
+                    PostMessageW(Some(hwnd), message, WPARAM(id), LPARAM(0))
+                };
+            })
+            .map_err(|e| e.to_string())?;
+        let mut player = Self {
+            child,
+            commands,
+            spot,
+            area,
+            hovered: false,
+        };
+        player.place((spot, area, shape));
+        Ok(player)
+    }
+
+    /// Sends a command.
+    pub fn send(&mut self, command: &Command) {
+        // A broken pipe means the player has ended; the message its
+        // thread posts then cleans up.
+        let _ = writeln!(self.commands, "{command}");
+    }
+
+    /// Covers widget number `spot`, at `area`, cut to `shape`.
+    pub fn place(&mut self, (spot, area, shape): (usize, Rect, Shape)) {
+        self.spot = spot;
+        self.area = area;
+        let place = [area.left, area.top, area.width(), area.height()];
+        self.send(&Command::Place(place, shape));
+    }
+
+    /// Which `YouTube` widget it covers.
+    pub fn spot(&self) -> usize {
+        self.spot
+    }
+
+    /// `point` (desktop pixels) from the player's top-left, if it's
+    /// inside.
+    fn inside(&self, point: POINT) -> Option<(i32, i32)> {
+        self.area.contains(point.x, point.y).then(|| {
+            (
+                point.x.saturating_sub(self.area.left),
+                point.y.saturating_sub(self.area.top),
+            )
+        })
+    }
+
+    /// Passes on a click at `point`. Returns whether it was the
+    /// player's.
+    pub fn click(&mut self, point: POINT) -> bool {
+        let Some((x, y)) = self.inside(point) else {
+            return false;
+        };
+        self.send(&Command::Click(x, y));
+        true
+    }
+
+    /// Passes on the pointer's position (`None`: over a window that's in
+    /// front). Returns whether it's over the player.
+    pub fn hover(&mut self, point: Option<POINT>) -> bool {
+        let at = point.and_then(|point| self.inside(point));
+        match at {
+            Some((x, y)) => self.send(&Command::Move(x, y)),
+            None if self.hovered => self.send(&Command::Leave),
+            None => {}
+        }
+        self.hovered = at.is_some();
+        self.hovered
+    }
+
+    /// Its process id, to tell its end from an earlier player's.
+    pub fn id(&self) -> usize {
+        process_id(&self.child)
+    }
+
+    /// Whether the process has ended.
+    pub fn has_ended(&mut self) -> bool {
+        // An error means there's no process left to ask about.
+        !matches!(self.child.try_wait(), Ok(None))
+    }
+}
+
+/// A process's id, as a `WPARAM` holds it.
+fn process_id(child: &Child) -> usize {
+    // usize is at least as big as u32 on Windows; 0 is never a player.
+    usize::try_from(child.id()).unwrap_or(0)
+}
+
+/// Where the player's browser keeps its data. Not the guides reader's
+/// folder: two programs can only share one with identical options.
+fn data_dir() -> Option<PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    Some(PathBuf::from(local).join("Wallflex").join("WebView2Player"))
+}

@@ -34,6 +34,12 @@ impl Rect {
         self.bottom.saturating_sub(self.top).max(0)
     }
 
+    /// Whether the pixel at (`x`, `y`) is inside.
+    pub fn contains(self, x: i32, y: i32) -> bool {
+        (self.left..self.right).contains(&x)
+            && (self.top..self.bottom).contains(&y)
+    }
+
     /// Whether the two rectangles share any pixels.
     pub fn intersects(self, other: Self) -> bool {
         self.left < other.right

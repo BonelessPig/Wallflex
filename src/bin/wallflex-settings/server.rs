@@ -342,6 +342,8 @@ impl Shared {
             OsStr::new("--check"),
             OsStr::new("--config"),
             draft.as_os_str(),
+            OsStr::new("--base"),
+            self.config_dir().as_os_str(),
         ]);
         // A leftover draft is cleaned up with the folder on exit.
         let _ = std::fs::remove_file(&draft);
@@ -386,13 +388,18 @@ impl Shared {
         })
     }
 
-    /// The monitors and GPUs, from `wallflex --info` (read once).
+    /// The monitors, GPUs and TVs, from `wallflex --info` (read once).
     fn info(&self) -> Value {
         let mut cached = lock(&self.info);
         if let Some(info) = cached.as_ref() {
             return info.clone();
         }
-        let info = match self.run(&[OsStr::new("--info")]) {
+        let args = [
+            OsStr::new("--info"),
+            OsStr::new("--base"),
+            self.config_dir().as_os_str(),
+        ];
+        let info = match self.run(&args) {
             Ok(ran) if ran.ok => serde_json::from_str(&ran.stdout)
                 .unwrap_or_else(|e| json!({ "error": e.to_string() })),
             Ok(ran) => json!({ "error": ran.stderr }),
@@ -459,6 +466,8 @@ impl Shared {
             let ran = self.run(&[
                 OsStr::new("--config"),
                 draft.as_os_str(),
+                OsStr::new("--base"),
+                self.config_dir().as_os_str(),
                 OsStr::new("--preview"),
                 OsStr::new(PREVIEW_HEIGHT),
                 folder.as_os_str(),

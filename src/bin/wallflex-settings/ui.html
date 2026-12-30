@@ -311,6 +311,10 @@ const DEFAULT_OFFSET = 64;
 const SIZE_MIN = 0.25, SIZE_MAX = 4;
 /** Network graph history range and default, in seconds. */
 const NET_MIN = 10, NET_MAX = 300, NET_DEFAULT = 30;
+/** YouTube widget width range and default, in units, and its button row. */
+const YT_MIN = 330, YT_MAX = 1700, YT_DEFAULT = 400, YT_ROW = 24;
+/** The TV round the YouTube video by default, and having none. */
+const TV_DEFAULT = "vintage", TV_NONE = "none";
 /** How long to wait after a change before checking or re-previewing. */
 const CHECK_DELAY_MS = 500, PREVIEW_DELAY_MS = 700;
 /** Heartbeat interval, so the app knows the window is still open. */
@@ -320,6 +324,7 @@ const GUESS = {
   panel: [433, 249], cpu: [195, 98], network: [195, 109],
   gpus: [433, 90], gpu: [195, 90], info: [433, 18],
   discord: [250, 244], visualizer: [481, 121], guides: [44, 44],
+  youtube: [400, 249],
 };
 const KINDS = [
   ["panel", "Panel (everything)"],
@@ -331,6 +336,7 @@ const KINDS = [
   ["discord", "Discord"],
   ["visualizer", "Music visualizer"],
   ["guides", "Guides (book icon)"],
+  ["youtube", "YouTube video"],
 ];
 const FITS = [
   ["fill", "Fill (covers the monitor, cropping)"],
@@ -356,8 +362,8 @@ let model = null;
 let savedToml = "";
 /** The file's stamp when loaded or last saved. */
 let stamp = "none";
-/** Monitors and GPUs from `wallflex --info`. */
-let info = { monitors: [], gpus: [] };
+/** Monitors, GPUs and TVs from `wallflex --info`. */
+let info = { monitors: [], gpus: [], tvs: [] };
 /** Default settings, for "Reset to defaults". */
 let defaults = null;
 /** Preview pictures by widget name: { url, w, h }. */
@@ -422,7 +428,8 @@ function fromConfig(c) {
       widgets: (l.widget || []).map((w) => {
         const anchor = w.anchor === "centre" ? "center" : (w.anchor || "bottom-right");
         const [dx, dy] = defaultOffset(anchor);
-        return { kind: w.kind, anchor, x: w.x ?? dx, y: w.y ?? dy, gpu: w.gpu ?? 1 };
+        return { kind: w.kind, anchor, x: w.x ?? dx, y: w.y ?? dy, gpu: w.gpu ?? 1,
+          width: w.width ?? YT_DEFAULT };
       }),
     })),
     panel: {
@@ -431,6 +438,7 @@ function fromConfig(c) {
       gpus: p.gpus ?? null,
     },
     network: { seconds: n.seconds ?? NET_DEFAULT, max_mbps: n.max_mbps ?? null },
+    youtube: { link: c.youtube?.link ?? "", tv: c.youtube?.tv ?? TV_DEFAULT },
     discordOn: !!d,
     discord: {
       client_id: d?.client_id ?? "", client_secret: d?.client_secret ?? "",
@@ -475,6 +483,7 @@ function toToml(m) {
     for (const w of l.widgets) {
       out.push("", "[[layout.widget]]", `kind = ${str(w.kind)}`);
       if (w.kind === "gpu") out.push(`gpu = ${Math.max(1, Math.round(w.gpu))}`);
+      if (w.kind === "youtube" && w.width !== YT_DEFAULT) out.push(`width = ${w.width}`);
       out.push(`anchor = ${str(w.anchor)}`, `x = ${num(w.x)}`, `y = ${num(w.y)}`);
     }
   }
@@ -489,6 +498,10 @@ function toToml(m) {
   if (m.network.seconds !== NET_DEFAULT) net.push(`seconds = ${Math.round(m.network.seconds)}`);
   if (m.network.max_mbps != null) net.push(`max_mbps = ${num(m.network.max_mbps)}`);
   if (net.length) out.push("", "[network]", ...net);
+  const yt = [];
+  if (m.youtube.link.trim()) yt.push(`link = ${str(m.youtube.link.trim())}`);
+  if (m.youtube.tv !== TV_DEFAULT) yt.push(`tv = ${str(m.youtube.tv)}`);
+  if (yt.length) out.push("", "[youtube]", ...yt);
   if (m.discordOn) {
     const d = m.discord;
     out.push("", "[discord]", `client_id = ${str(d.client_id.trim())}`,
@@ -539,6 +552,14 @@ function imageName(w) {
 
 /** A widget's size in units, and whether it's known to be empty. */
 function unitSize(w) {
+  // Its preview is drawn at the default width; the box is the real one.
+  if (w.kind === "youtube") {
+    // A TV's size is for a video 1 unit wide, without any row under it.
+    const tv = (info.tvs || []).find((t) => t.name === model.youtube.tv);
+    const [width, height] = tv ? tv.size : [1, 9 / 16];
+    const row = !tv || tv.row ? YT_ROW : 0;
+    return { w: w.width * width, h: w.width * height + row, empty: false };
+  }
   const img = images[imageName(w)];
   if (img) return { w: img.w, h: img.h, empty: false };
   if (previewsLoaded) return { w: 120, h: 40, empty: true };
@@ -1378,6 +1399,23 @@ function widgetRow(li, wi) {
   const gpu = w.kind === "gpu" ? el("select", { title: "Which GPU",
     onchange: (e) => { w.gpu = Number(e.target.value); changed(); } },
     gpuChoices(w.gpu).map(([n, t]) => el("option", { value: n, selected: n === w.gpu }, t))) : null;
+  const width = w.kind === "youtube" ? el("label",
+    { class: "xy", title: `Video width, ${YT_MIN} to ${YT_MAX}` }, el("span", {}, "video width"),
+    el("input", { type: "number", min: YT_MIN, max: YT_MAX, step: 10, value: w.width,
+      onchange: (e) => {
+        w.width = clamp(Math.round(Number(e.target.value)), YT_MIN, YT_MAX, YT_DEFAULT);
+        changed();
+      } })) : null;
+  const tv = w.kind === "youtube" ? el("label",
+    { class: "xy", title: "The TV round the video. Add your own to the TVs folder." },
+    el("span", {}, "TV"),
+    el("select", { onchange: (e) => { model.youtube.tv = e.target.value; changed(); } },
+      tvChoices().map(([v, t]) =>
+        el("option", { value: v, selected: v === model.youtube.tv }, t)))) : null;
+  const link = w.kind === "youtube" ? textField("Video or playlist to start with (optional)",
+    () => model.youtube.link, (v) => { model.youtube.link = v; },
+    "Paste link on the widget changes it any time.",
+    "https://www.youtube.com/watch?v=...") : null;
   const anchors = el("div",
     { class: "anchors", title: "Anchor: the corner or edge it sits against" },
     ANCHORS.map((a) => el("button", { class: a === w.anchor ? "on" : "", title: a,
@@ -1403,7 +1441,9 @@ function widgetRow(li, wi) {
       el("button", { class: "icon", title: "Remove widget",
         onclick: () => { l.widgets.splice(wi, 1); select(li, -1, false); changed(); } }, "✕")),
     el("div", { class: "pos" },
-      anchors, el("span", { class: "note" }, w.anchor), xy("x"), xy("y")));
+      anchors, el("span", { class: "note" }, w.anchor), xy("x"), xy("y")),
+    tv && el("div", { class: "pos" }, tv),
+    width && el("div", { class: "pos" }, width), link);
 }
 
 function gpuChoices(current) {
@@ -1412,11 +1452,21 @@ function gpuChoices(current) {
   return list;
 }
 
+/** The TVs to pick from: none, then each one, even if it's gone. */
+function tvChoices() {
+  const list = [[TV_NONE, "None (just the video)"],
+    ...(info.tvs || []).map((t) => [t.name, t.label])];
+  const now = model.youtube.tv;
+  if (!list.some(([name]) => name === now)) list.push([now, `${now} (not found)`]);
+  return list;
+}
+
 function addWidget(li) {
   const sel = el("select", {}, KINDS.map(([v, t]) => el("option", { value: v }, t)));
   return el("div", { class: "add" }, sel, el("button", { onclick: () => {
     const l = model.layouts[li];
-    l.widgets.push({ kind: sel.value, anchor: "center", x: 0, y: 0, gpu: 1 });
+    l.widgets.push({ kind: sel.value, anchor: "center", x: 0, y: 0, gpu: 1,
+      width: YT_DEFAULT });
     select(li, l.widgets.length - 1, false);
     changed();
   } }, "+ Add widget"));
@@ -1563,7 +1613,8 @@ function paneDiscord() {
         if (!model.layouts.length) model.layouts.push({ monitor: "*", size: 1, widgets: [] });
         const li = Math.min(selected.layout, model.layouts.length - 1);
         model.layouts[li].widgets.push({ kind: "discord", anchor: "top-right",
-          x: DEFAULT_OFFSET, y: DEFAULT_OFFSET, gpu: 1 });
+          x: DEFAULT_OFFSET, y: DEFAULT_OFFSET, gpu: 1,
+          width: YT_DEFAULT });
         select(li, model.layouts[li].widgets.length - 1, false);
         changed();
       } }, "Add one")));

@@ -8,6 +8,27 @@ patch number (0.x.**y**) for fixes only.
 
 ## [Unreleased]
 
+### Added
+
+- A `youtube` widget plays YouTube videos and playlists behind the
+  desktop icons. Copy a link and click **PASTE LINK** on the widget; it
+  remembers the last one, and `[youtube] link` in the config sets the
+  first. YouTube's own controls work: point at the video to show them
+  and click. `width` sets its size (also in the settings app). Until you
+  click play it's only a still picture; a video opens in a separate
+  program, `wallflex-player.exe`, which uses about 300 MB while it's
+  open and nothing after **CLOSE**. It keeps playing behind full-screen
+  windows.
+- The video plays on a vintage TV. Turn it off with `[youtube] tv =
+  "none"` or in the settings app, or add TVs of your own, vintage or
+  modern: a PNG and a small text file in a `TVs` folder next to the
+  config (see "Your own TVs" in `SETUP.md`).
+
+### Fixed
+
+- Discord pictures dropped to save memory are downloaded again when
+  they're next needed, instead of staying blank until a restart.
+
 ## [0.6.1] - 2026-11-02
 
 ### Changed

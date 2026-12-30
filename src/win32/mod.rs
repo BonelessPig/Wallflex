@@ -5,6 +5,7 @@
 
 pub mod app;
 mod audio;
+mod clipboard;
 pub mod console;
 mod desktop;
 mod discord;
@@ -15,6 +16,7 @@ mod media;
 pub mod monitors;
 mod mouse;
 pub mod paint;
+mod player;
 pub mod sensors;
 mod startup;
 mod surface;

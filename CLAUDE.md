@@ -23,8 +23,9 @@ fork's core and the Workshop authors' files are not licensed to copy.
 - `cargo clippy --all-targets -- -D warnings`, with `pedantic` plus the
   MISRA-style lints in `Cargo.toml` (no unwrap/expect/panic, no unchecked
   indexing, overflow or `as` casts).
-- `unsafe` is denied everywhere except `src/win32/` and the reader's
-  `src/bin/wallflex-reader/win32/`, which opt in. Every
+- `unsafe` is denied everywhere except `src/win32/`, the reader's
+  `src/bin/wallflex-reader/win32/` and the player's
+  `src/bin/wallflex-player/win32/`, which opt in. Every
   `unsafe` block needs a `// SAFETY:` comment saying why it is sound.
 - Every item, private ones included, has a doc comment.
 - `clippy.toml` lets tests unwrap, expect, panic and index: a panic is
@@ -259,6 +260,45 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   `%LOCALAPPDATA%\Wallflex\WebView2`. Debug builds use their own
   window class and lock (`WallflexReaderDev`), so testing never
   toggles the installed reader.
+- `src/bin/wallflex-player/`: the optional video player, a fourth
+  binary, for the `youtube` widget (`src/widgets/youtube.rs`: the still
+  picture, play mark and button row; `Dashboard::youtube` holds its
+  state). `src/win32/player.rs` starts it on a click and sends one
+  command per line on its stdin (`src/player.rs`, which both programs
+  include, the player by `#[path]`). Closing that pipe ends it, so it
+  can't outlive Wallflex; its stdout goes to the log, and its end posts
+  `WM_PLAYER` with its process id. It puts a layered child window with
+  a WebView2 control in the desktop host, just below the icons, over
+  only the video (the button row is Wallflex's, so nothing covers
+  YouTube's player); `check` in `app.rs` expects it in front of the
+  widgets, and `restore_order` sends `raise`. The icons cover it, so the
+  mouse hook's clicks and moves are passed on as DevTools
+  `Input.dispatchMouseEvent` calls: posted window messages click, but
+  Chromium drops the hover when Windows says the pointer is over
+  another window. Drags aren't passed on. The control must be made
+  hidden and shown after the window is placed, or it never draws. The
+  page is served from memory at `https://player.wallflex/`, since
+  YouTube refuses embeds without a `Referer`. `src/youtube.rs` reads
+  links (ids are checked, and only ids reach an address) and keeps the
+  last pasted one in `youtube.json`; a changed `[youtube] link` beats
+  it. WebView2 data is in `%LOCALAPPDATA%\Wallflex\WebView2Player`.
+  About 320 MB private and 1.2-1.4% CPU while playing (30 Dec 2026).
+- `src/tv.rs`: the TV round the `YouTube` video (`[youtube] tv`,
+  "vintage" by default, "none" for off). A TV is data: a PNG,
+  see-through where the screen is, plus a TOML (`screen`, `controls`,
+  `corner`, `bulge`, in PNG pixels). Built-in ones are in `assets/tvs/`
+  and listed in `BUILT_IN`; the user's are in `TVs\` next to the config
+  (`--base` tells `--check`, `--info` and `--preview` where that is when
+  the config is a settings-app draft). To add one: draw
+  `assets/tvs/<name>.svg` (our own artwork only), run
+  `tools\render-tv.ps1 <name>` (headless Edge), write the TOML, add it
+  to `BUILT_IN`. `load_tv` (`win32/images.rs`) decodes the PNG at the
+  size it's shown, so `Canvas::image_area` can copy its pixels. The
+  player gets the screen's `Shape` with each `place`: `outline.rs` works
+  out the curve, `SetWindowRgn` cuts the window a pixel outside it, and
+  a CSS `clip-path` smooths the video's edge against black. Readings
+  don't repaint this widget (`invalidate_data`), and hovering repaints
+  only its buttons. Only straight-on screens work.
 - `src/backdrop.rs`: what's behind the widgets: `Background` (a colour
   or `Transparent`), an optional picture (`Wallpaper`: path, `Fit`
   (fill, fit, stretch, center, span), zoom, offset), and the placing:

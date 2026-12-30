@@ -55,6 +55,10 @@ size = 1.0
 #   "guides"   a book icon: click it to read your guides (Markdown,
 #              HTML, PDF or text files in the Guides folder next to this
 #              file) in a borderless window
+#   "youtube"  a YouTube video: copy a video or playlist link, then click
+#              PASTE LINK on the widget. Add width = 400 (330 to 1700)
+#              for the video's width; [youtube] below sets a first video
+#              and the TV round it
 # "anchor" is the corner or edge it sits against: top-left, top,
 # top-right, left, center, right, bottom-left, bottom or bottom-right.
 # Positions are measured from the edges of the area the taskbar leaves
@@ -125,6 +129,15 @@ y = 64
 # [network]
 # seconds = 30
 # max_mbps = 500
+
+# The "youtube" widget: link is what it shows until you paste another
+# (which it then remembers). tv is the TV round the video: "vintage" (if
+# left out), "none" for just the video, or the name of one of your own
+# in the TVs folder next to this file (SETUP.md says how to make one).
+#
+# [youtube]
+# link = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+# tv = "none"
 
 # Discord: needs your own Discord application (discord.com/developers):
 # its client id and secret from the OAuth2 page, with the redirect

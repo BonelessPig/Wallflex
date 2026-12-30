@@ -200,6 +200,13 @@ pub enum Action {
     /// The guides widget: open the reader. The app handles it; the
     /// Discord widget ignores it.
     OpenGuides,
+    /// The `YouTube` widget: play its video. The app handles this and
+    /// the next two.
+    YoutubePlay,
+    /// The `YouTube` widget: play the link on the clipboard.
+    YoutubePaste,
+    /// The `YouTube` widget: close the player.
+    YoutubeClose,
 }
 
 /// The widget's state: the session's view plus what the wallpaper kept
@@ -567,7 +574,10 @@ impl DiscordUi {
                 self.friend_top.truncate(MAX_FRIEND_TOP);
             }
             Action::CallView => self.call_view = self.call_view.other(),
-            Action::OpenGuides => {}
+            Action::OpenGuides
+            | Action::YoutubePlay
+            | Action::YoutubePaste
+            | Action::YoutubeClose => {}
         }
         if self.is_open() && self.page() == Page::Inbox {
             self.mark_inbox_seen();

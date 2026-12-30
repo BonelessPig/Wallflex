@@ -16,6 +16,7 @@
 #define AppExe "wallflex.exe"
 #define SettingsExe "wallflex-settings.exe"
 #define ReaderExe "wallflex-reader.exe"
+#define PlayerExe "wallflex-player.exe"
 #define RunKey "Software\Microsoft\Windows\CurrentVersion\Run"
 
 [Setup]
@@ -53,7 +54,7 @@ OutputBaseFilename=wallflex-{#AppVersion}-setup
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Types]
-Name: "full"; Description: "Wallflex, the settings app and the guides reader"
+Name: "full"; Description: "Wallflex, the settings app, guides reader and video player"
 Name: "compact"; Description: "Wallflex only (edit config.toml by hand)"
 Name: "custom"; Description: "Custom"; Flags: iscustom
 
@@ -70,6 +71,12 @@ Name: "settings"; \
 Name: "reader"; \
   Description: "Guides reader: read your own guides from a book icon on the desktop"; \
   Types: full
+; Optional: plays videos for the "youtube" widget. It uses WebView2 too,
+; and only runs while a video is open. It ends when Wallflex does, so
+; quitting Wallflex is enough to update it.
+Name: "player"; \
+  Description: "Video player: watch YouTube videos behind the desktop icons"; \
+  Types: full
 
 [Tasks]
 Name: "startup"; Description: "Start Wallflex when I sign in"
@@ -81,6 +88,8 @@ Source: "..\target\release\{#SettingsExe}"; DestDir: "{app}"; \
   Components: settings; Flags: ignoreversion
 Source: "..\target\release\{#ReaderExe}"; DestDir: "{app}"; \
   Components: reader; Flags: ignoreversion
+Source: "..\target\release\{#PlayerExe}"; DestDir: "{app}"; \
+  Components: player; Flags: ignoreversion
 Source: "..\docs\SETUP.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\config.default.toml"; DestDir: "{app}"; \
   DestName: "config.example.toml"; Flags: ignoreversion
@@ -98,10 +107,13 @@ Type: files; Name: "{app}\{#SettingsExe}"; Components: not settings
 Type: files; Name: "{autoprograms}\{#AppName} Settings.lnk"; \
   Components: not settings
 Type: files; Name: "{app}\{#ReaderExe}"; Components: not reader
+Type: files; Name: "{app}\{#PlayerExe}"; Components: not player
 
 [UninstallDelete]
 ; The guides reader's browser data (cache, zoom), kept next to the exe.
 Type: filesandordirs; Name: "{app}\WebView2"
+; The video player's.
+Type: filesandordirs; Name: "{app}\WebView2Player"
 
 [Registry]
 ; The same value the tray menu's "Start with Windows" writes.

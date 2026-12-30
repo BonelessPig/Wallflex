@@ -35,12 +35,13 @@ use super::images::ImageFetcher;
 use super::layer;
 use super::media::MediaWatcher;
 use super::mouse::{self, MouseHook};
+use super::player::Player;
 use super::sensors::Sensors;
 use super::startup;
 use super::surface::{self, Surface};
 use super::tray::{self, Choice, Tray};
 use super::usage::{self, CpuMeter};
-use super::{class_name, monitors, struct_size};
+use super::{class_name, clipboard, monitors, struct_size};
 use crate::args::Options;
 use crate::backdrop::{self, Backdrop, Background, Screen};
 use crate::color::Rgb;
@@ -49,7 +50,10 @@ use crate::discord::session::Credentials;
 use crate::geometry::Rect;
 use crate::log;
 use crate::pace::{Governor, Level};
+use crate::player::{self, Command};
+use crate::tv::Spec;
 use crate::widgets::{Action, Dashboard, Widget};
+use crate::youtube::{self, Link};
 
 /// Window class of the hidden controller window. Also how `--quit` and
 /// the single-instance check find a running copy.
@@ -109,6 +113,8 @@ const WM_DESKTOP_HOVER: u32 = WM_APP + 5;
 const WM_AUDIO: u32 = WM_APP + 6;
 /// Posted by the media thread when what's playing changes.
 const WM_MEDIA: u32 = WM_APP + 7;
+/// Posted when the video player ends.
+const WM_PLAYER: u32 = WM_APP + 8;
 /// The log's file name, next to the config.
 const LOG_FILE: &str = "wallflex.log";
 /// The optional settings app, installed next to this exe.
@@ -122,6 +128,12 @@ const SHELL_EXECUTE_OK: usize = 32;
 const DESKTOP_CLASSES: [&str; 2] = ["Progman", "WorkerW"];
 /// File the Discord sign-in token is kept in, next to the config.
 const DISCORD_TOKEN_FILE: &str = "discord-token.json";
+/// File the last pasted `YouTube` link is kept in, next to the config.
+const YOUTUBE_FILE: &str = "youtube.json";
+/// Shown when the clipboard doesn't hold a link to play.
+const NOT_A_LINK: &str = "NO YOUTUBE LINK ON THE CLIPBOARD";
+/// Shown when the player can't be started.
+const NO_PLAYER: &str = "THE PLAYER DIDN'T START (SEE THE LOG)";
 
 /// Options for this run, set once at startup.
 static OPTIONS: OnceLock<Options> = OnceLock::new();
@@ -196,7 +208,15 @@ struct State {
     governor: Option<Governor>,
     /// Wallflex's own CPU use.
     cpu_meter: CpuMeter,
+    /// The video player, while a video is open.
+    player: Option<Player>,
+    /// The config's `YouTube` setting last applied; `None`: not yet.
+    youtube_applied: Option<ConfigLink>,
 }
+
+/// The `YouTube` link the config gives, if any.
+#[derive(PartialEq, Eq)]
+struct ConfigLink(Option<Link>);
 
 /// The config file and when it was last loaded.
 struct ConfigFile {
@@ -554,6 +574,10 @@ unsafe extern "system" fn controller_proc(
             on_media_change();
             return LRESULT(0);
         }
+        WM_PLAYER => {
+            on_player_end(wparam.0);
+            return LRESULT(0);
+        }
         WM_DESKTOP_HOVER => {
             if let Some(point) = mouse::take_hover() {
                 on_desktop_hover(point);
@@ -567,6 +591,7 @@ unsafe extern "system" fn controller_proc(
                 if let Ok(mut state) = state.try_borrow_mut() {
                     state.tray = None;
                     state.mouse_hook = None;
+                    state.player = None;
                 }
             });
             // SAFETY: plain value; ends the message loop.
@@ -646,6 +671,9 @@ fn on_work_area_change(hwnd: HWND) {
                 }
                 None => matched = false,
             }
+        }
+        if matched {
+            place_player(state);
         }
         matched
     });
@@ -750,7 +778,7 @@ fn on_media_change() {
         };
         state.dashboard.set_now_playing(change);
         for surface in &state.surfaces {
-            surface.invalidate_widgets(&state.dashboard);
+            surface.invalidate_data(&state.dashboard);
         }
     });
 }
@@ -1173,7 +1201,7 @@ fn on_sensor_tick() -> (bool, bool) {
             if full {
                 dashboard.update(sensors.sample());
                 for surface in surfaces.iter() {
-                    surface.invalidate_widgets(dashboard);
+                    surface.invalidate_data(dashboard);
                 }
             } else {
                 dashboard.update(sensors.sample_quick());
@@ -1210,7 +1238,15 @@ fn check(host: &DesktopHost, surfaces: &[Surface]) -> Health {
     }
     if host.layout == Layout::Raised {
         // SAFETY: GetWindow only reads window relationships.
-        let below_icons = unsafe { GetWindow(host.icons, GW_HWNDNEXT) }.ok();
+        let mut below_icons =
+            unsafe { GetWindow(host.icons, GW_HWNDNEXT) }.ok();
+        // The video player belongs in front of the widgets.
+        if let Some(hwnd) = below_icons
+            && class_name(hwnd) == player::CLASS
+        {
+            // SAFETY: as above.
+            below_icons = unsafe { GetWindow(hwnd, GW_HWNDNEXT) }.ok();
+        }
         let ours = below_icons.is_some_and(|hwnd| {
             surfaces.iter().any(|surface| surface.owns(hwnd))
         });
@@ -1224,7 +1260,7 @@ fn check(host: &DesktopHost, surfaces: &[Surface]) -> Health {
 /// Puts every surface back just below the icons.
 fn restore_order() {
     STATE.with(|state| {
-        let Ok(state) = state.try_borrow() else {
+        let Ok(mut state) = state.try_borrow_mut() else {
             return;
         };
         let Some(host) = state.host else {
@@ -1234,6 +1270,9 @@ fn restore_order() {
             if let Err(error) = surface.place_below_icons(&host) {
                 log!("can't restore window order: {error}");
             }
+        }
+        if let Some(player) = &mut state.player {
+            player.send(&Command::Raise);
         }
     });
 }
@@ -1259,6 +1298,7 @@ fn rebuild() {
     apply_discord_settings();
     apply_audio_settings();
     apply_performance_settings();
+    apply_youtube_settings();
     STATE.with(|state| {
         if let Ok(mut state) = state.try_borrow_mut() {
             let kbps = state.settings.net_max_mbps.map(|mbps| mbps * 1_000.0);
@@ -1307,6 +1347,7 @@ fn rebuild() {
             state.host = Some(host);
             state.surfaces = surfaces;
             state.skip_ticks = 0;
+            place_player(&mut state);
         }
     });
 }
@@ -1323,14 +1364,7 @@ fn make_surfaces(
     let monitors = monitors::list();
     let layouts: Vec<_> = monitors
         .iter()
-        .map(|monitor| {
-            settings.layout_for(&MonitorInfo {
-                name: &monitor.name,
-                width: monitor.rect.width(),
-                height: monitor.rect.height(),
-                primary: monitor.primary,
-            })
-        })
+        .map(|monitor| settings.layout_for(&monitor_info(monitor)))
         .collect();
     let backdrops: Vec<Backdrop> = layouts
         .iter()
@@ -1411,7 +1445,9 @@ fn apply_discord_settings() {
         );
         let clickable = wanted.is_some()
             || state.settings.layouts.iter().any(|layout| {
-                layout.widgets.iter().any(|p| p.widget == Widget::Guides)
+                layout.widgets.iter().any(|p| {
+                    matches!(p.widget, Widget::Guides | Widget::Youtube(_))
+                })
             });
         if clickable && state.mouse_hook.is_none() {
             let notify =
@@ -1469,15 +1505,27 @@ fn on_desktop_hover(point: POINT) {
         let State {
             surfaces,
             dashboard,
+            player,
             ..
         } = &mut *state;
         let over = surfaces.iter().find_map(|s| s.hit_test(point));
         // Only the desktop itself counts, not a window above it.
         let hover = over.filter(|_| desktop_under(point));
-        mouse::set_hovering(hover.is_some());
+        // The player covers part of its widget, so being over it always
+        // means being over a control.
+        let on_player = player
+            .as_mut()
+            .is_some_and(|p| p.hover(hover.is_some().then_some(point)));
+        mouse::set_hovering(hover.is_some() || on_player);
+        let on_tv = dashboard.youtube.set_hover(hover.as_ref());
         if dashboard.set_hover(hover) {
             for surface in surfaces.iter() {
-                surface.invalidate_hoverable();
+                surface.invalidate_hoverable(dashboard);
+            }
+        }
+        if on_tv {
+            for surface in surfaces.iter() {
+                surface.invalidate_youtube_highlights(dashboard);
             }
         }
     });
@@ -1512,6 +1560,15 @@ fn on_desktop_click(point: POINT) {
         let Ok(mut state) = state.try_borrow_mut() else {
             return;
         };
+        if state.player.as_mut().is_some_and(|p| p.click(point)) {
+            return;
+        }
+        let action = state.surfaces.iter().find_map(|s| s.hit_test(point));
+        if let Some(action) = &action
+            && on_youtube_click(&mut state, action, point)
+        {
+            return;
+        }
         let State {
             surfaces,
             dashboard,
@@ -1520,8 +1577,7 @@ fn on_desktop_click(point: POINT) {
             config,
             ..
         } = &mut *state;
-        let Some(action) = surfaces.iter().find_map(|s| s.hit_test(point))
-        else {
+        let Some(action) = action else {
             return;
         };
         if action == Action::OpenGuides {
@@ -1538,9 +1594,228 @@ fn on_desktop_click(point: POINT) {
         }
         fetch_wanted_images(dashboard, images.as_mut());
         for surface in surfaces.iter() {
-            surface.invalidate_widgets(dashboard);
+            surface.invalidate_data(dashboard);
         }
     });
+}
+
+/// Handles a click on one of a `YouTube` widget's buttons, at `point`.
+/// Returns whether `action` was one.
+fn on_youtube_click(state: &mut State, action: &Action, point: POINT) -> bool {
+    match action {
+        Action::YoutubePlay => play_video(state, point),
+        Action::YoutubePaste => {
+            let owner = CONTROLLER.load(Ordering::Acquire);
+            let owner = HWND(std::ptr::with_exposed_provenance_mut(owner));
+            let link = clipboard::text(owner).and_then(|t| Link::parse(&t));
+            if let Some(link) = link {
+                remember_link(state, &link);
+                state.dashboard.youtube.set_link(Some(link));
+                fetch_thumbnail(state);
+                play_video(state, point);
+            } else {
+                state.dashboard.youtube.set_note(Some(NOT_A_LINK));
+            }
+        }
+        Action::YoutubeClose => {
+            state.player = None;
+            state.dashboard.youtube.set_playing(false);
+        }
+        _ => return false,
+    }
+    repaint_youtube(state);
+    true
+}
+
+/// Every `YouTube` widget, monitor by monitor: all of it, and the part
+/// the video covers, in desktop pixels.
+fn youtube_spots(state: &State) -> Vec<(Rect, Rect)> {
+    state
+        .surfaces
+        .iter()
+        .flat_map(|surface| surface.youtube_rects(&state.dashboard))
+        .collect()
+}
+
+/// Plays the current link on the `YouTube` widget at `point`, starting
+/// the player if it isn't running.
+fn play_video(state: &mut State, point: POINT) {
+    let spot = youtube_spots(state)
+        .into_iter()
+        .enumerate()
+        .find(|(_, (whole, _))| whole.contains(point.x, point.y))
+        .map(|(spot, (_, video))| {
+            (spot, video, state.dashboard.youtube.shape())
+        });
+    let url = state.dashboard.youtube.link().map(Link::embed_url);
+    let (Some(spot), Some(url), Some(host)) = (spot, url, state.host) else {
+        return;
+    };
+    if state.player.as_mut().is_some_and(Player::has_ended) {
+        state.player = None;
+    }
+    if let Some(player) = &mut state.player {
+        player.place(spot);
+    } else {
+        let address = CONTROLLER.load(Ordering::Acquire);
+        let notify = HWND(std::ptr::with_exposed_provenance_mut(address));
+        match Player::start(&host, spot, (notify, WM_PLAYER)) {
+            Ok(player) => state.player = Some(player),
+            Err(error) => {
+                log!("can't start the video player: {error}");
+                state.dashboard.youtube.set_note(Some(NO_PLAYER));
+                return;
+            }
+        }
+    }
+    if let Some(player) = &mut state.player {
+        player.send(&Command::Play(url));
+    }
+    state.dashboard.youtube.set_note(None);
+    state.dashboard.youtube.set_playing(true);
+}
+
+/// Puts the player back over its widget after the widgets moved, or
+/// closes it if there's no `YouTube` widget any more.
+fn place_player(state: &mut State) {
+    let Some(spot) = state.player.as_ref().map(Player::spot) else {
+        return;
+    };
+    let spots = youtube_spots(state);
+    let shape = state.dashboard.youtube.shape();
+    let found = spots.get(spot).map(|&(_, video)| (spot, video));
+    let first = || spots.first().map(|&(_, video)| (0, video));
+    if let Some((spot, video)) = found.or_else(first) {
+        if let Some(player) = &mut state.player {
+            player.place((spot, video, shape));
+        }
+    } else {
+        state.player = None;
+        state.dashboard.youtube.set_playing(false);
+    }
+}
+
+/// The player with process id `id` ended (closed, crashed, or lost its window to an Explorer
+/// restart): shows the still picture again.
+fn on_player_end(id: usize) {
+    STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        // It may be an earlier player than the one running now.
+        if state.player.as_ref().is_some_and(|p| p.id() != id) {
+            return;
+        }
+        state.player = None;
+        state.dashboard.youtube.set_playing(false);
+        repaint_youtube(&state);
+    });
+}
+
+/// Repaints the `YouTube` widgets.
+fn repaint_youtube(state: &State) {
+    let widgets = state.settings.layouts.iter().flat_map(|l| &l.widgets);
+    for placement in widgets {
+        if matches!(placement.widget, Widget::Youtube(_)) {
+            for surface in &state.surfaces {
+                surface.invalidate_widget(&state.dashboard, placement.widget);
+            }
+        }
+    }
+}
+
+/// Where the last pasted link is kept, if there's a config folder.
+fn youtube_file(state: &State) -> Option<PathBuf> {
+    let config = state.config.as_ref()?;
+    config.path.parent().map(|dir| dir.join(YOUTUBE_FILE))
+}
+
+/// Keeps a pasted link for next time.
+fn remember_link(state: &State, link: &Link) {
+    if let Some(path) = youtube_file(state)
+        && let Err(error) =
+            youtube::remember(&path, link, state.settings.youtube.as_ref())
+    {
+        log!("can't write {}: {error}", path.display());
+    }
+}
+
+/// Takes the config's `YouTube` link (or the one pasted since), when the
+/// config's has changed. A video that's playing carries on.
+fn apply_youtube_settings() {
+    STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        let shown = state.settings.layouts.iter().any(|layout| {
+            let mut widgets = layout.widgets.iter();
+            widgets.any(|p| matches!(p.widget, Widget::Youtube(_)))
+        });
+        if !shown {
+            return;
+        }
+        let config = ConfigLink(state.settings.youtube.clone());
+        if state.youtube_applied.as_ref() != Some(&config) {
+            let link = match youtube_file(&state) {
+                Some(path) => youtube::recall(&path, config.0.as_ref()),
+                None => config.0.clone(),
+            };
+            state.dashboard.youtube.set_link(link);
+            state.youtube_applied = Some(config);
+        }
+        let tv = state.settings.tv.as_ref().and_then(|choice| {
+            super::images::load_tv(choice, |spec| {
+                tv_pixels(&state.settings, spec)
+            })
+            .inspect_err(|error| log!("{error}; showing no TV"))
+            .ok()
+        });
+        state.dashboard.youtube.set_tv(tv);
+        fetch_thumbnail(&mut state);
+    });
+}
+
+/// How many pixels wide the TV described by `spec` is where it's shown
+/// biggest.
+fn tv_pixels(settings: &Settings, spec: &Spec) -> u32 {
+    let mut widest = 0;
+    for monitor in monitors::list() {
+        let Some(layout) = settings.layout_for(&monitor_info(&monitor)) else {
+            continue;
+        };
+        for placement in &layout.widgets {
+            if let Widget::Youtube(width) = placement.widget {
+                let height = monitor.rect.height();
+                let units = spec.units(width).0 * layout.size;
+                widest = widest.max(super::paint::pixels(units, height));
+            }
+        }
+    }
+    widest
+}
+
+/// What the settings need to know to pick `monitor`'s layout.
+fn monitor_info(monitor: &monitors::Monitor) -> MonitorInfo<'_> {
+    MonitorInfo {
+        name: &monitor.name,
+        width: monitor.rect.width(),
+        height: monitor.rect.height(),
+        primary: monitor.primary,
+    }
+}
+
+/// Fetches the current video's still picture, if it's still needed,
+/// starting the image thread if Discord hasn't.
+fn fetch_thumbnail(state: &mut State) {
+    let Some(url) = state.dashboard.youtube.wanted_image() else {
+        return;
+    };
+    let address = CONTROLLER.load(Ordering::Acquire);
+    let notify = HWND(std::ptr::with_exposed_provenance_mut(address));
+    state
+        .images
+        .get_or_insert_with(|| ImageFetcher::start(notify, WM_IMAGES))
+        .fetch(&url);
 }
 
 /// Asks the image thread for pictures the widgets now need.
@@ -1567,14 +1842,18 @@ fn on_images_ready() {
             surfaces,
             ..
         } = &mut *state;
-        let Some(images) = images.as_ref() else {
+        let Some(images) = images.as_mut() else {
             return;
         };
+        let mut thumbnail = false;
         for (url, image) in images.take_ready() {
-            dashboard.add_image(url, image);
+            thumbnail |= dashboard.add_image(url, image);
         }
         for surface in surfaces.iter() {
-            surface.invalidate_widgets(dashboard);
+            surface.invalidate_data(dashboard);
+        }
+        if thumbnail {
+            repaint_youtube(&state);
         }
     });
 }

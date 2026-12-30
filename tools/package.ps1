@@ -5,8 +5,8 @@ Builds a release of Wallflex and zips it for sharing.
 .DESCRIPTION
 Runs the checks (fmt, clippy, tests), builds the release exes, and puts
 dist\wallflex-<version>.zip together with wallflex.exe, the optional
-wallflex-settings.exe and wallflex-reader.exe, the setup guide, the
-default settings and the licences. Then builds the installer,
+wallflex-settings.exe, wallflex-reader.exe and wallflex-player.exe, the
+setup guide, the default settings and the licences. Then builds the installer,
 dist\wallflex-<version>-setup.exe, from installer\wallflex.iss with
 Inno Setup 6 (winget install JRSoftware.InnoSetup). Nothing personal
 goes in: settings, Discord tokens and logs live in %APPDATA%\Wallflex,
@@ -91,6 +91,7 @@ try {
         'target\release\wallflex.exe' = 'wallflex.exe'
         'target\release\wallflex-settings.exe' = 'wallflex-settings.exe'
         'target\release\wallflex-reader.exe' = 'wallflex-reader.exe'
+        'target\release\wallflex-player.exe' = 'wallflex-player.exe'
         'docs\SETUP.md'               = 'SETUP.md'
         'config.default.toml'         = 'config.example.toml'
         'LICENSE-MIT'                 = 'LICENSE-MIT'

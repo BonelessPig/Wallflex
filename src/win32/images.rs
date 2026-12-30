@@ -1,4 +1,5 @@
-//! Downloads and decodes small images (profile pictures, server icons)
+//! Downloads and decodes small images (profile pictures, server icons,
+//! video thumbnails)
 //! on a background thread, using `WinHTTP` and Windows Imaging Component,
 //! both built into Windows.
 
@@ -23,12 +24,20 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use windows::core::Interface;
 
 use super::http;
+use super::wallpaper::Com;
 use crate::discord::rpc::deadline;
 use crate::image::Image;
 use crate::log;
+use crate::tv::{Choice, Spec, Tv};
 
-/// Images are decoded at this size (Discord serves 64 px avatars).
-const DECODE_SIZE: u32 = 64;
+/// Hosts images may come from, and the size theirs are decoded at.
+/// Discord serves 64 px avatars; `YouTube`'s 480x360 thumbnails have
+/// black bars above and below the 16:9 picture, which cropping removes.
+const HOSTS: [(&str, (u32, u32)); 3] = [
+    ("cdn.discordapp.com", (64, 64)),
+    ("media.discordapp.net", (64, 64)),
+    ("i.ytimg.com", (480, 270)),
+];
 /// Stack size for the fetcher thread.
 const THREAD_STACK: usize = 256 * 1024;
 /// Successful HTTP statuses.
@@ -39,8 +48,6 @@ const RETRY_DELAYS: [Duration; 3] = [
     Duration::from_secs(30),
     Duration::from_secs(120),
 ];
-/// Hosts images may come from.
-const ALLOWED_HOSTS: [&str; 2] = ["cdn.discordapp.com", "media.discordapp.net"];
 
 /// Fetches images in the background and hands them to the UI.
 pub struct ImageFetcher {
@@ -48,7 +55,7 @@ pub struct ImageFetcher {
     requests: Sender<String>,
     /// Finished images waiting for the UI.
     ready: Arc<Mutex<Vec<(String, Image)>>>,
-    /// URLs already asked for, so each is fetched once.
+    /// URLs on their way, so none is fetched twice at once.
     asked: HashSet<String>,
 }
 
@@ -74,7 +81,7 @@ impl ImageFetcher {
         }
     }
 
-    /// Asks for `url` unless it was asked for before.
+    /// Asks for `url` unless it's already on its way.
     pub fn fetch(&mut self, url: &str) {
         if self.asked.insert(url.to_owned()) {
             // If the thread has gone, the picture just stays an initial.
@@ -83,11 +90,16 @@ impl ImageFetcher {
     }
 
     /// Takes the images finished since the last call.
-    pub fn take_ready(&self) -> Vec<(String, Image)> {
-        self.ready
+    pub fn take_ready(&mut self) -> Vec<(String, Image)> {
+        let ready = self
+            .ready
             .lock()
             .map(|mut ready| std::mem::take(&mut *ready))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        for (url, _) in &ready {
+            self.asked.remove(url);
+        }
+        ready
     }
 }
 
@@ -113,7 +125,9 @@ fn fetch_loop(
     let mut retries: Vec<Retry> = Vec::new();
     while let Some(next) = next_job(requests, &mut retries) {
         let url = next.url.clone();
-        match download(&url).and_then(|bytes| decode(&factory, &bytes)) {
+        match download(&url)
+            .and_then(|(bytes, size)| decode(&factory, &bytes, size))
+        {
             Ok(image) => {
                 if let Ok(mut ready) = ready.lock() {
                     ready.push((url, image));
@@ -176,22 +190,56 @@ fn next_job(
     }
 }
 
-/// Downloads an image from Discord's CDN.
-fn download(url: &str) -> Result<Vec<u8>, String> {
+/// Downloads an image from one of [`HOSTS`]. Returns the file and the
+/// size to decode it at.
+fn download(url: &str) -> Result<(Vec<u8>, (u32, u32)), String> {
     let rest = url.strip_prefix("https://").ok_or("not an https URL")?;
     let (host, path) = rest.split_once('/').ok_or("no path")?;
-    if !ALLOWED_HOSTS.contains(&host) {
-        return Err(format!("{host} isn't Discord's CDN"));
-    }
+    let size = HOSTS
+        .iter()
+        .find_map(|&(name, size)| (name == host).then_some(size))
+        .ok_or_else(|| format!("{host} isn't a known picture host"))?;
     let response = http::request("GET", host, &format!("/{path}"), "", &[])?;
     if !HTTP_OK.contains(&response.status) {
         return Err(format!("HTTP {}", response.status));
     }
-    Ok(response.body)
+    Ok((response.body, size))
 }
 
-/// Decodes an image file (PNG, JPEG, WebP...) at [`DECODE_SIZE`].
-fn decode(factory: &IWICImagingFactory, bytes: &[u8]) -> Result<Image, String> {
+/// Reads the TV the config asks for, with its picture decoded to be
+/// shown `pixels_wide(&spec)` pixels wide.
+///
+/// # Errors
+///
+/// What's wrong with it, ready to show the user.
+pub fn load_tv(
+    choice: &Choice,
+    pixels_wide: impl FnOnce(&Spec) -> u32,
+) -> Result<Tv, String> {
+    let source = choice.load()?;
+    // Dropped after the factory, which needs it.
+    let _com = Com::init()?;
+    // SAFETY: creates WIC's factory, an in-process COM object, used only
+    // on this thread while `_com` keeps COM initialised.
+    let factory: IWICImagingFactory = unsafe {
+        CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)
+    }
+    .map_err(|e| e.to_string())?;
+    let size = source.spec.decode_size(pixels_wide(&source.spec));
+    let image = decode(&factory, &source.png, size)
+        .map_err(|e| format!("can't read the TV's picture: {e}"))?;
+    Ok(Tv {
+        spec: source.spec,
+        image,
+    })
+}
+
+/// Decodes an image file (PNG, JPEG, WebP...) at `size`.
+fn decode(
+    factory: &IWICImagingFactory,
+    bytes: &[u8],
+    size: (u32, u32),
+) -> Result<Image, String> {
     // SAFETY: the stream reads `bytes`, which outlives it.
     let stream = unsafe {
         let stream = factory.CreateStream().map_err(|e| e.to_string())?;
@@ -201,27 +249,29 @@ fn decode(factory: &IWICImagingFactory, bytes: &[u8]) -> Result<Image, String> {
         stream
     };
     let stream: IStream = stream.cast().map_err(|e| e.to_string())?;
-    decode_stream(factory, &stream, DECODE_SIZE)
+    decode_stream(factory, &stream, size)
 }
 
-/// Decodes the image in `stream` as a `size` x `size` square: scaled so
-/// its shorter side fits, then cropped to the middle (so a wide video
-/// thumbnail isn't squashed).
+/// Decodes the image in `stream` at `size`: scaled to cover it, then
+/// cropped to the middle (so a wide thumbnail isn't squashed into a
+/// square).
 pub fn decode_stream(
     factory: &IWICImagingFactory,
     stream: &IStream,
-    size: u32,
+    size: (u32, u32),
 ) -> Result<Image, String> {
-    let edge = usize::try_from(size).map_err(|e| e.to_string())?;
-    let stride = size.checked_mul(4).ok_or("size overflow")?;
+    let columns = usize::try_from(size.0).map_err(|e| e.to_string())?;
+    let rows = usize::try_from(size.1).map_err(|e| e.to_string())?;
+    let stride = size.0.checked_mul(4).ok_or("size overflow")?;
     let mut pixels = vec![
         0_u8;
-        edge.checked_mul(edge)
+        columns
+            .checked_mul(rows)
             .and_then(|n| n.checked_mul(4))
             .ok_or("size overflow")?
     ];
     // SAFETY: every object below is created from the factory and used on
-    // this thread, and `pixels` holds exactly `stride` x `size` bytes
+    // this thread, and `pixels` holds exactly `stride` x `rows` bytes
     // for CopyPixels.
     unsafe {
         let decoder = factory
@@ -247,10 +297,10 @@ pub fn decode_stream(
             )
             .map_err(|e| e.to_string())?;
         let middle = WICRect {
-            X: i32::try_from(scaled_w.saturating_sub(size) / 2).unwrap_or(0),
-            Y: i32::try_from(scaled_h.saturating_sub(size) / 2).unwrap_or(0),
-            Width: i32::try_from(size).map_err(|e| e.to_string())?,
-            Height: i32::try_from(size).map_err(|e| e.to_string())?,
+            X: i32::try_from(scaled_w.saturating_sub(size.0) / 2).unwrap_or(0),
+            Y: i32::try_from(scaled_h.saturating_sub(size.1) / 2).unwrap_or(0),
+            Width: i32::try_from(size.0).map_err(|e| e.to_string())?,
+            Height: i32::try_from(size.1).map_err(|e| e.to_string())?,
         };
         let clipper =
             factory.CreateBitmapClipper().map_err(|e| e.to_string())?;
@@ -273,28 +323,42 @@ pub fn decode_stream(
             .CopyPixels(std::ptr::null(), stride, &mut pixels)
             .map_err(|e| e.to_string())?;
     }
-    Image::from_pbgra(edge, edge, &pixels)
+    Image::from_pbgra(columns, rows, &pixels)
         .ok_or_else(|| "bad pixel data".to_owned())
 }
 
-/// The size to scale a `width` x `height` image to so it covers a
-/// `size` square (its shorter side becomes `size`).
-fn cover(width: u32, height: u32, size: u32) -> (u32, u32) {
+/// The size to scale a `width` x `height` image to, keeping its shape,
+/// so it covers `size`.
+fn cover(width: u32, height: u32, size: (u32, u32)) -> (u32, u32) {
     let (w, h) = (u64::from(width.max(1)), u64::from(height.max(1)));
-    let target = u64::from(size);
-    let (w, h) = if w < h {
-        (
-            target,
-            h.saturating_mul(target).checked_div(w).unwrap_or(target),
-        )
+    let (to_w, to_h) = (u64::from(size.0), u64::from(size.1));
+    // `value` x `by` / `per`. The products of two u32s fit in a u64.
+    let scaled = |value: u64, by: u64, per: u64| {
+        value.saturating_mul(by).checked_div(per).unwrap_or(by)
+    };
+    let (w, h) = if w.saturating_mul(to_h) < h.saturating_mul(to_w) {
+        // Narrower than `size`: its width decides.
+        (to_w, scaled(h, to_w, w))
     } else {
-        (
-            w.saturating_mul(target).checked_div(h).unwrap_or(target),
-            target,
-        )
+        (scaled(w, to_h, h), to_h)
     };
     (
-        u32::try_from(w.max(target)).unwrap_or(size),
-        u32::try_from(h.max(target)).unwrap_or(size),
+        u32::try_from(w.max(to_w)).unwrap_or(size.0),
+        u32::try_from(h.max(to_h)).unwrap_or(size.1),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cover;
+
+    #[test]
+    fn covers_without_changing_shape() {
+        assert_eq!(cover(64, 64, (64, 64)), (64, 64));
+        assert_eq!(cover(200, 100, (64, 64)), (128, 64));
+        assert_eq!(cover(100, 200, (64, 64)), (64, 128));
+        // A YouTube thumbnail: only its bars are cropped off.
+        assert_eq!(cover(480, 360, (480, 270)), (480, 360));
+        assert_eq!(cover(1280, 720, (480, 270)), (480, 270));
+    }
 }

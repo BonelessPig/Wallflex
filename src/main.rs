@@ -23,10 +23,13 @@ mod image;
 mod log;
 mod media;
 mod pace;
+mod player;
 mod sensors;
 mod text;
+mod tv;
 mod widgets;
 mod win32;
+mod youtube;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -69,9 +72,9 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Command::Preview { height, path } => preview(height, &path, &options),
-        Command::Check => check(options.config.as_deref()),
+        Command::Check => check(&options),
         Command::Info => {
-            println!("{}", info());
+            println!("{}", info(&options));
             ExitCode::SUCCESS
         }
         Command::Diagnose => {
@@ -132,21 +135,40 @@ fn default_config_path() -> Option<PathBuf> {
 /// # Errors
 ///
 /// What's wrong, ready to show the user.
-fn load_settings(path: Option<&str>) -> Result<config::Settings, String> {
-    let path = path
-        .map(PathBuf::from)
-        .or_else(default_config_path)
+fn load_settings(options: &Options) -> Result<config::Settings, String> {
+    let path = settings_path(options)
         .ok_or("can't find the settings folder (%APPDATA%)")?;
     let text = std::fs::read_to_string(&path)
         .map_err(|e| format!("can't read {}: {e}", path.display()))?;
     let settings = config::parse(&text).map_err(|e| e.to_string())?;
-    let folder = path.parent().unwrap_or_else(|| std::path::Path::new(""));
-    Ok(settings.with_base_dir(folder))
+    Ok(match base_dir(options) {
+        Some(folder) => settings.with_base_dir(&folder),
+        None => settings,
+    })
+}
+
+/// The settings file: `--config`'s, or the default one.
+fn settings_path(options: &Options) -> Option<PathBuf> {
+    let custom = options.config.as_ref().map(PathBuf::from);
+    custom.or_else(default_config_path)
+}
+
+/// The folder the settings' pictures and TVs are found from: `--base`'s,
+/// or the settings file's own.
+fn base_dir(options: &Options) -> Option<PathBuf> {
+    match &options.base {
+        Some(dir) => Some(PathBuf::from(dir)),
+        None => settings_path(options)?.parent().map(PathBuf::from),
+    }
 }
 
 /// `--check`: says whether the settings file is valid, and if not why.
-fn check(path: Option<&str>) -> ExitCode {
-    match load_settings(path) {
+fn check(options: &Options) -> ExitCode {
+    let checked = load_settings(options).and_then(|settings| {
+        let tv = settings.tv.as_ref();
+        tv.map(|tv| win32::images::load_tv(tv, |_| 1)).transpose()
+    });
+    match checked {
         Ok(_) => {
             println!("ok");
             ExitCode::SUCCESS
@@ -158,8 +180,8 @@ fn check(path: Option<&str>) -> ExitCode {
     }
 }
 
-/// `--info`: the monitors and GPUs, as JSON for the settings app.
-fn info() -> serde_json::Value {
+/// `--info`: the monitors, GPUs and TVs, as JSON for the settings app.
+fn info(options: &Options) -> serde_json::Value {
     let rect = |r: geometry::Rect| {
         serde_json::json!({
             "left": r.left, "top": r.top, "right": r.right, "bottom": r.bottom,
@@ -183,7 +205,20 @@ fn info() -> serde_json::Value {
         .into_iter()
         .map(|g| g.name)
         .collect();
-    serde_json::json!({ "monitors": monitors, "gpus": gpus })
+    // A TV's size is given for a video 1 unit wide.
+    let tvs: Vec<_> = tv::list(base_dir(options).as_deref())
+        .into_iter()
+        .map(|(name, spec)| {
+            let (width, height) = spec.units(1);
+            serde_json::json!({
+                "name": name,
+                "label": spec.label,
+                "size": [width, height],
+                "row": spec.controls(1).is_none(),
+            })
+        })
+        .collect();
+    serde_json::json!({ "monitors": monitors, "gpus": gpus, "tvs": tvs })
 }
 
 /// Renders the widgets with live readings, as they'd look on a monitor
@@ -194,20 +229,35 @@ fn info() -> serde_json::Value {
 fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
     use args::PreviewWidget;
     use widgets::Widget;
-    let settings =
-        match options.config.as_deref().map(|p| load_settings(Some(p))) {
-            Some(Ok(settings)) => Some(settings),
-            Some(Err(error)) => {
-                eprintln!("wallflex: {error}");
-                return ExitCode::FAILURE;
-            }
-            None => None,
-        };
+    let settings = match options.config.as_ref().map(|_| load_settings(options))
+    {
+        Some(Ok(settings)) => Some(settings),
+        Some(Err(error)) => {
+            eprintln!("wallflex: {error}");
+            return ExitCode::FAILURE;
+        }
+        None => None,
+    };
     let mut sensors = win32::sensors::Sensors::new();
     let mut dashboard = widgets::Dashboard::default();
     if let Some(settings) = &settings {
         dashboard.set_parts(settings.parts.clone());
         dashboard.set_net_seconds(settings.net_seconds);
+        dashboard.youtube.set_link(settings.youtube.clone());
+    }
+    let tv = settings
+        .as_ref()
+        .map_or_else(|| Some(tv::Choice::default()), |s| s.tv.clone());
+    if let Some(tv) = tv {
+        let monitor = i32::try_from(height).unwrap_or(i32::MAX);
+        let wide = |spec: &tv::Spec| {
+            let units = spec.units(widgets::YOUTUBE_DEFAULT_WIDTH).0;
+            win32::paint::pixels(units, monitor)
+        };
+        match win32::images::load_tv(&tv, wide) {
+            Ok(tv) => dashboard.youtube.set_tv(Some(tv)),
+            Err(error) => eprintln!("wallflex: {error}"),
+        }
     }
     for _ in 0..PREVIEW_READINGS {
         dashboard.update(sensors.sample());
@@ -231,6 +281,9 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
         PreviewWidget::Gpus => Widget::Gpus,
         PreviewWidget::Info => Widget::Info,
         PreviewWidget::Guides => Widget::Guides,
+        PreviewWidget::Youtube => {
+            Widget::Youtube(widgets::YOUTUBE_DEFAULT_WIDTH)
+        }
         PreviewWidget::Visualizer => {
             dashboard.show_visualizer_demo();
             Widget::Visualizer
@@ -286,6 +339,10 @@ fn preview_all(
         ("visualizer".to_owned(), Widget::Visualizer),
         ("discord".to_owned(), Widget::Discord),
         ("guides".to_owned(), Widget::Guides),
+        (
+            "youtube".to_owned(),
+            Widget::Youtube(widgets::YOUTUBE_DEFAULT_WIDTH),
+        ),
     ];
     for (number, index) in (1_u32..).zip(0..PREVIEW_MAX_GPUS) {
         all.push((format!("gpu{number}"), Widget::Gpu(index)));

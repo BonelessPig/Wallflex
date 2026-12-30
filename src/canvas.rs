@@ -50,6 +50,10 @@ pub struct Canvas<'a> {
     clip: (std::ops::Range<usize>, std::ops::Range<usize>),
 }
 
+/// Where a pixel's alpha is.
+const ALPHA_SHIFT: u32 = 24;
+/// Alpha of a pixel that hides what's under it.
+const OPAQUE_ALPHA: u32 = 0xFF;
 /// Half a pixel: the distance from a pixel's edge to its centre.
 const HALF: f64 = 0.5;
 
@@ -541,6 +545,87 @@ impl<'a> Canvas<'a> {
                     (dy + half) * scale_y,
                 );
                 self.blend_premultiplied(x, y, sample, cover);
+            }
+        }
+    }
+
+    /// Draws `image` stretched over `area` (whole pixels). Within a
+    /// pixel of the same size it's copied as it is, which is far quicker.
+    pub fn image_area(&mut self, area: Area, image: &Image) {
+        let (width, height) = (area.x1 - area.x0, area.y1 - area.y0);
+        if width <= 0.0 || height <= 0.0 {
+            return;
+        }
+        let same = |pixels: f64, count: usize| {
+            (pixels - index_to_f64(count)).abs() <= 1.0
+        };
+        if same(width, image.width) && same(height, image.height) {
+            self.copy_image(area, image);
+            return;
+        }
+        let scale_x = index_to_f64(image.width) / width;
+        let scale_y = index_to_f64(image.height) / height;
+        for y in self.span_y(area.y0, area.y1) {
+            let from_y = (index_to_f64(y) + HALF - area.y0) * scale_y;
+            for x in self.span_x(area.x0, area.x1) {
+                let from_x = (index_to_f64(x) + HALF - area.x0) * scale_x;
+                let sample = bilinear(image, from_x, from_y);
+                self.blend_premultiplied(x, y, sample, 1.0);
+            }
+        }
+    }
+
+    /// Draws `image` at its own size from `area`'s top-left, up to its
+    /// far edges.
+    fn copy_image(&mut self, area: Area, image: &Image) {
+        let (left, top) = (f64_to_index(area.x0), f64_to_index(area.y0));
+        let columns = self.span_x(area.x0, area.x1);
+        for y in self.span_y(area.y0, area.y1) {
+            let start = y.saturating_sub(top).checked_mul(image.width);
+            let row = start
+                .and_then(|start| image.pixels.get(start..))
+                .and_then(|rest| rest.get(..image.width))
+                .unwrap_or_default();
+            let skipped = columns.start.saturating_sub(left);
+            for (x, &pixel) in columns.clone().zip(row.iter().skip(skipped)) {
+                match pixel >> ALPHA_SHIFT {
+                    0 => {}
+                    OPAQUE_ALPHA => {
+                        if let Some(under) = self.pixel_mut(x, y) {
+                            *under = pixel;
+                        }
+                    }
+                    _ => {
+                        let [b, g, r, a] = pixel.to_le_bytes();
+                        let rgba = [r, g, b, a].map(|c| f64::from(c) / 255.0);
+                        self.blend_premultiplied(x, y, rgba, 1.0);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Fills an equilateral triangle pointing right, each side `inner`
+    /// from `centre`, with smooth edges.
+    pub fn play_mark(
+        &mut self,
+        (cx, cy): (f64, f64),
+        inner: f64,
+        paint: Paint,
+    ) {
+        // The slanted sides' normals are 60 degrees off the axis.
+        const NORMAL: (f64, f64) = (0.5, 0.866_025);
+        // The corners are twice as far out as the sides.
+        let reach = inner * 2.0 + 1.0;
+        for y in self.span_y(cy - reach, cy + reach) {
+            let dy = (index_to_f64(y) + HALF - cy).abs();
+            for x in self.span_x(cx - reach, cx + reach) {
+                let dx = index_to_f64(x) + HALF - cx;
+                let out = (-dx).max(dx * NORMAL.0 + dy * NORMAL.1) - inner;
+                let cover = unit(HALF - out);
+                if cover > 0.0 {
+                    self.blend(x, y, paint, cover);
+                }
             }
         }
     }
@@ -1148,6 +1233,37 @@ mod tests {
         assert_eq!(pixel(&canvas, 9, 5), 255);
         assert_eq!(pixel(&canvas, 5, 0), 255);
         assert_eq!(pixel(&canvas, 5, 5), 0);
+    }
+
+    #[test]
+    fn copies_images_of_the_same_size() {
+        let image = crate::image::Image {
+            width: 3,
+            height: 2,
+            pixels: vec![
+                0xFF10_2030,
+                0,
+                0x8000_0080,
+                0xFF40_5060,
+                0xFF70_8090,
+                0,
+            ],
+        };
+        let mut pixels = vec![0_u32; 20];
+        let mut canvas = Canvas::new(5, 4, &mut pixels).unwrap();
+        canvas.fill(Rgb::BLACK);
+        // The clip starts inside the picture.
+        canvas.set_clip(2..5, 0..4);
+        let area = Area {
+            x0: 1.0,
+            y0: 1.0,
+            x1: 4.0,
+            y1: 3.0,
+        };
+        canvas.image_area(area, &image);
+        let rgb = |i: usize| pixels[i] & 0xFF_FFFF;
+        assert_eq!((rgb(6), rgb(7), rgb(8)), (0, 0, 0x80));
+        assert_eq!((rgb(11), rgb(12), rgb(13)), (0, 0x70_8090, 0));
     }
 
     #[test]

@@ -209,7 +209,7 @@ fn thumbnail(
     // interface conversion.
     let stream: IStream =
         unsafe { CreateStreamOverRandomAccessStream(&stream) }.ok()?;
-    decode_stream(factory, &stream, THUMBNAIL_PX)
+    decode_stream(factory, &stream, (THUMBNAIL_PX, THUMBNAIL_PX))
         .map_err(|error| log!("media: thumbnail: {error}"))
         .ok()
 }

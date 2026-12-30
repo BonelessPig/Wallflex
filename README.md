@@ -32,6 +32,9 @@ wallpaper shows through), with widgets placed by a layout per monitor:
   server's voice channels, and which friends are online.
 - **Music visualizer** (optional): 32 bands from 20 Hz to 20 kHz for
   whatever your speakers play, with the song's art, title and artist.
+- **YouTube** (optional): copy a link, click the widget, and the video
+  plays behind your icons on a vintage TV (or your own, or none). The player is a separate program that uses
+  Windows' own WebView2 (about 300 MB), only while a video is open.
 
 Everything glides smoothly while your PC has room and eases off when
 it's busy (or set `performance = "light"`). Sizes follow the monitor's
