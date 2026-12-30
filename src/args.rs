@@ -20,7 +20,7 @@ Options:
                     save the widgets as a BMP, as they'd look on a
                     monitor HEIGHT pixels tall, then exit
   --widget <KIND>   the widget --preview draws: panel (default), cpu,
-                    network, gpus, info, guides, youtube, discord,
+                    network, gpus, info, guides, clock, youtube, discord,
                     discord-avatars, discord-inbox or visualizer (the
                     last four with sample data); or all, with FILE a
                     folder to save each widget in as <kind>.bmp
@@ -100,6 +100,8 @@ pub enum PreviewWidget {
     Visualizer,
     /// The guides book icon.
     Guides,
+    /// The wall clock.
+    Clock,
     /// The `YouTube` widget, not playing.
     Youtube,
     /// Every widget, each to its own file in a folder.
@@ -213,6 +215,7 @@ where
                     "discord-inbox" => PreviewWidget::DiscordInbox,
                     "visualizer" => PreviewWidget::Visualizer,
                     "guides" => PreviewWidget::Guides,
+                    "clock" => PreviewWidget::Clock,
                     "youtube" => PreviewWidget::Youtube,
                     "all" => PreviewWidget::All,
                     _ => {

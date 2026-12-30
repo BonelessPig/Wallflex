@@ -16,7 +16,8 @@ use crate::skin;
 use crate::source::{Channel, Lineup, Source};
 use crate::tv;
 use crate::widgets::{
-    Parts, Widget, YOUTUBE_DEFAULT_WIDTH, YOUTUBE_WIDTH_RANGE,
+    ClockLook, GuidesLook, Parts, Widget, YOUTUBE_DEFAULT_WIDTH,
+    YOUTUBE_WIDTH_RANGE,
 };
 
 /// The commented default config, written on first run.
@@ -531,7 +532,8 @@ struct RawWidget {
     gpu: Option<u32>,
     /// Width in design units for `kind = "youtube"`.
     width: Option<u16>,
-    /// The record or tape player `kind = "visualizer"` looks like.
+    /// The record or tape player `kind = "visualizer"` looks like, or how
+    /// `kind = "guides"` does.
     style: Option<String>,
 }
 
@@ -892,10 +894,14 @@ fn parse_widget(
         ("gpus", None) => Widget::Gpus,
         ("info", None) => Widget::Info,
         ("discord", None) => Widget::Discord,
+        ("clock", None) => Widget::Clock(clock_look(raw.style.as_deref())?),
         ("visualizer", None) => {
             Widget::Visualizer(looks.number(raw.style.as_deref())?)
         }
-        ("guides", None) => Widget::Guides,
+        ("guides", None) => {
+            let look = GuidesLook::named(raw.style.as_deref());
+            Widget::Guides(look.ok_or("style isn't \"book\" or \"none\"")?)
+        }
         ("youtube", None) => {
             let width = raw.width.unwrap_or(YOUTUBE_DEFAULT_WIDTH);
             if !YOUTUBE_WIDTH_RANGE.contains(&width) {
@@ -920,8 +926,16 @@ fn parse_widget(
     if raw.width.is_some() && !matches!(widget, Widget::Youtube(_)) {
         return Err("width = ... only goes with kind = \"youtube\"".into());
     }
-    if raw.style.is_some() && !matches!(widget, Widget::Visualizer(_)) {
-        return Err("style = ... only goes with kind = \"visualizer\"".into());
+    let styled = matches!(
+        widget,
+        Widget::Visualizer(_) | Widget::Guides(_) | Widget::Clock(_)
+    );
+    if raw.style.is_some() && !styled {
+        return Err(
+            "style = ... only goes with kind = \"visualizer\", \"clock\" or \
+                    \"guides\""
+                .into(),
+        );
     }
     let anchor = parse_anchor(raw.anchor.as_deref().unwrap_or("bottom-right"))?;
     let (default_x, default_y) = anchor.default_offset();
@@ -934,6 +948,14 @@ fn parse_widget(
         widget,
         anchor,
         offset: (x, y),
+    })
+}
+
+/// The look a clock's `style` asks for.
+fn clock_look(style: Option<&str>) -> Result<ClockLook, String> {
+    ClockLook::named(style).ok_or_else(|| {
+        let names = ClockLook::ALL.map(|look| look.names().0);
+        format!("style isn't one of: {}", names.join(", "))
     })
 }
 
@@ -991,7 +1013,7 @@ mod tests {
     use crate::backdrop::{Background, Fit, Wallpaper};
     use crate::color::Rgb;
     use crate::geometry::Rect;
-    use crate::widgets::Widget;
+    use crate::widgets::{ClockLook, GuidesLook, Widget};
 
     const MONITOR: Rect = Rect {
         left: 0,
@@ -1152,8 +1174,8 @@ background = \"clear\""
             error("[[layout]]\nmonitor = \"left one\"").contains("layout 1")
         );
         assert!(error("[[layout]]\nsize = 9").contains("size"));
-        let bad_kind = "[[layout]]\n[[layout.widget]]\nkind = \"clock\"";
-        assert!(error(bad_kind).contains("widget 1: unknown kind 'clock'"));
+        let bad_kind = "[[layout]]\n[[layout.widget]]\nkind = \"toaster\"";
+        assert!(error(bad_kind).contains("widget 1: unknown kind 'toaster'"));
         let no_number = "[[layout]]\n[[layout.widget]]\nkind = \"gpu\"";
         assert!(error(no_number).contains("gpu = 1"));
         let bad_anchor =
@@ -1311,6 +1333,33 @@ x = 5";
         };
         assert!(widget("kind = \"visualizer\"\nstyle = \"a b\"").is_err());
         assert!(widget("kind = \"cpu\"\nstyle = \"cassette\"").is_err());
+    }
+
+    #[test]
+    fn guides_can_be_a_book() {
+        let kind = |style: &str| {
+            let text = "[[layout]]\n[[layout.widget]]\nkind = \"guides\"\n";
+            let settings = parse(&(text.to_owned() + style))?;
+            Ok::<_, super::ConfigError>(settings.layouts[0].widgets[0].widget)
+        };
+        let is = |style, look| kind(style) == Ok(Widget::Guides(look));
+        assert!(is("", GuidesLook::Icon));
+        assert!(is("style = \"none\"", GuidesLook::Icon));
+        assert!(is("style = \"book\"", GuidesLook::Book));
+        assert!(kind("style = \"cassette\"").is_err());
+    }
+
+    #[test]
+    fn clocks_have_styles() {
+        let kind = |style: &str| {
+            let text = "[[layout]]\n[[layout.widget]]\nkind = \"clock\"\n";
+            parse(&(text.to_owned() + style))
+                .map(|s| s.layouts[0].widgets[0].widget)
+        };
+        assert_eq!(kind(""), Ok(Widget::Clock(ClockLook::Walnut)));
+        let flip = Ok(Widget::Clock(ClockLook::Flip));
+        assert_eq!(kind("style = \"flip\""), flip);
+        assert!(kind("style = \"cuckoo\"").is_err());
     }
 
     #[test]

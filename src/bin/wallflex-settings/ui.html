@@ -336,6 +336,7 @@ const GUESS = {
   panel: [433, 249], cpu: [195, 98], network: [195, 109],
   gpus: [433, 90], gpu: [195, 90], info: [433, 18],
   discord: [250, 244], visualizer: [481, 121], guides: [44, 44],
+  clock: [130, 134],
   youtube: [400, 249],
 };
 const KINDS = [
@@ -347,7 +348,8 @@ const KINDS = [
   ["info", "RAM and SSDs"],
   ["discord", "Discord"],
   ["visualizer", "Music visualizer"],
-  ["guides", "Guides (book icon)"],
+  ["guides", "Guides (book)"],
+  ["clock", "Clock"],
   ["youtube", "TV (videos and channels)"],
 ];
 const FITS = [
@@ -375,7 +377,7 @@ let savedToml = "";
 /** The file's stamp when loaded or last saved. */
 let stamp = "none";
 /** Monitors, GPUs and the widgets' looks from `wallflex --info`. */
-let info = { monitors: [], gpus: [], tvs: [], players: [], panels: [] };
+let info = { monitors: [], gpus: [], tvs: [], players: [], panels: [], clocks: [] };
 /** Default settings, for "Reset to defaults". */
 let defaults = null;
 /** Preview pictures by widget name: { url, w, h }. */
@@ -443,7 +445,7 @@ function fromConfig(c) {
         return { kind: w.kind, anchor, x: w.x ?? dx, y: w.y ?? dy, gpu: w.gpu ?? 1,
           width: w.width ?? YT_DEFAULT,
           // Once there was one look for all of them.
-          style: w.style ?? c.visualizer?.style ?? LOOK_NONE };
+          style: w.style ?? (w.kind === "visualizer" && c.visualizer?.style || LOOK_NONE) };
       }),
     })),
     panel: {
@@ -499,7 +501,7 @@ function toToml(m) {
       out.push("", "[[layout.widget]]", `kind = ${str(w.kind)}`);
       if (w.kind === "gpu") out.push(`gpu = ${Math.max(1, Math.round(w.gpu))}`);
       if (w.kind === "youtube" && w.width !== YT_DEFAULT) out.push(`width = ${w.width}`);
-      if (w.kind === "visualizer" && w.style !== LOOK_NONE) out.push(`style = ${str(w.style)}`);
+      if (["visualizer", "guides", "clock"].includes(w.kind) && w.style !== LOOK_NONE) out.push(`style = ${str(w.style)}`);
       out.push(`anchor = ${str(w.anchor)}`, `x = ${num(w.x)}`, `y = ${num(w.y)}`);
     }
   }
@@ -569,7 +571,9 @@ function monitorScale(mon, layout) {
 }
 
 function imageName(w) {
-  if (w.kind === "visualizer" && w.style !== LOOK_NONE) return `visualizer-${w.style}`;
+  if (["visualizer", "guides", "clock"].includes(w.kind) && w.style !== LOOK_NONE) {
+    return `${w.kind}-${w.style}`;
+  }
   return w.kind === "gpu" ? `gpu${Math.round(w.gpu)}` : w.kind;
 }
 
@@ -1420,7 +1424,8 @@ function widgetRow(li, wi) {
   const l = model.layouts[li], w = l.widgets[wi];
   const isSel = li === selected.layout && wi === selected.widget;
   const kind = el("select", { class: "kind",
-    onchange: (e) => { w.kind = e.target.value; changed(); } },
+    // Its look was the other kind's.
+    onchange: (e) => { w.kind = e.target.value; w.style = LOOK_NONE; changed(); } },
     KINDS.map(([v, t]) => el("option", { value: v, selected: v === w.kind }, t)));
   const gpu = w.kind === "gpu" ? el("select", { title: "Which GPU",
     onchange: (e) => { w.gpu = Number(e.target.value); changed(); } },
@@ -1482,6 +1487,10 @@ const LOOKS = {
     list: () => info.players, of: (w) => w, key: "style" },
   panel: { label: "look", none: "Plain", folder: "Monitors",
     list: () => info.panels, of: () => model.panel, key: "style" },
+  clock: { label: "look", none: "Walnut and brass (retro)",
+    list: () => info.clocks, of: (w) => w, key: "style" },
+  guides: { label: "look", none: "Line icon",
+    list: () => [{ name: "book", label: "Book for a desk or shelf" }], of: (w) => w, key: "style" },
 };
 
 /** The choice of look for a widget: none, then each one, and the
@@ -1493,7 +1502,8 @@ function lookField(w) {
   const list = [[LOOK_NONE, look.none], ...(look.list() || []).map((t) => [t.name, t.label])];
   if (!list.some(([name]) => name === now)) list.push([now, `${now} (not found)`]);
   return el("label",
-    { class: "xy", title: `How it looks. Add your own to the ${look.folder} folder.` },
+    { class: "xy", title: look.folder
+      ? `How it looks. Add your own to the ${look.folder} folder.` : "How it looks." },
     el("span", {}, look.label),
     el("select", { onchange: (e) => { look.of(w)[look.key] = e.target.value; changed(); } },
       list.map(([v, t]) => el("option", { value: v, selected: v === now }, t))));

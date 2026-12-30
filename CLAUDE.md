@@ -118,7 +118,8 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   opens the file. Test with `--no-open --config <scratch file>` and
   curl (copy the token from its output).
 - `src/bin/wallflex-reader/`: the optional guides reader, a third
-  binary, started by the `guides` widget (`src/widgets/guides.rs`, a
+  binary, started by the `guides` widget (`src/widgets/guides.rs`, with
+  `style = "book"` a leather book for a wallpaper's desk, else a
   book icon; `Action::OpenGuides` makes `app.rs` run
   `wallflex-reader.exe --at X,Y --config <path>`; the mouse hook runs
   while Discord or a guides widget is set up). It shows Markdown,
@@ -417,6 +418,10 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   a names / avatars-only toggle (icon at the end of the channel line).
   The widget is drawn `BLEED` units in from each side so rings and
   badges at its edges aren't cut off.
+- `src/widgets/clock.rs`: the clocks (`Look`; drawn in `clock/`, all
+  vector). Each sensor tick sets the time
+  (`win32/clock.rs`) and repaints only the clocks, when the second
+  changes.
 - `src/image.rs`: decoded pictures (premultiplied BGRA).
 - `src/audio.rs`: sound to bars: sample formats to mono, the latest
   4096 samples, and an iterative FFT into 32 log-spaced bands (20 Hz

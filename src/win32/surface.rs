@@ -31,7 +31,7 @@ use crate::color::Rgb;
 use crate::config::Layout as ConfigLayout;
 use crate::geometry::{Point, Rect};
 use crate::log;
-use crate::widgets::{Action, Dashboard, Knob, Widget};
+use crate::widgets::{Action, Dashboard, GuidesLook, Knob, Widget};
 
 /// Window class for surfaces.
 const SURFACE_CLASS: PCWSTR = w!("WallflexSurface");
@@ -227,6 +227,11 @@ impl Surface {
         self.invalidate_rects(&self.painter.widget_rects(dashboard, widget));
     }
 
+    /// Asks Windows to repaint the clocks.
+    pub fn invalidate_clocks(&self, dashboard: &Dashboard) {
+        self.invalidate_rects(&self.painter.clock_rects(dashboard));
+    }
+
     /// Asks Windows to repaint just the parts of the widgets that are
     /// gliding (bars and rings).
     pub fn invalidate_moving(&self, dashboard: &Dashboard) {
@@ -243,7 +248,9 @@ impl Surface {
     /// [`Dashboard::set_hover`] changes.
     pub fn invalidate_hoverable(&self, dashboard: &Dashboard) {
         self.invalidate_widget(dashboard, Widget::Discord);
-        self.invalidate_widget(dashboard, Widget::Guides);
+        for look in [GuidesLook::Icon, GuidesLook::Book] {
+            self.invalidate_widget(dashboard, Widget::Guides(look));
+        }
     }
 
     /// Where the widgets with hover highlights are, in desktop pixels.

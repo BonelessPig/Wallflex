@@ -1264,6 +1264,11 @@ fn on_sensor_tick() -> (bool, bool) {
             .max(1);
         let full = sensor_ticks.is_multiple_of(per_full);
         *sensor_ticks = sensor_ticks.wrapping_add(1);
+        if dashboard.set_time(super::clock::now()) {
+            for surface in surfaces.iter() {
+                surface.invalidate_clocks(dashboard);
+            }
+        }
         if let Some(sensors) = sensors.as_mut() {
             if full {
                 dashboard.update(sensors.sample());
@@ -1519,7 +1524,7 @@ fn apply_discord_settings() {
         let clickable = wanted.is_some()
             || state.settings.layouts.iter().any(|layout| {
                 layout.widgets.iter().any(|p| {
-                    matches!(p.widget, Widget::Guides | Widget::Youtube(_))
+                    matches!(p.widget, Widget::Guides(_) | Widget::Youtube(_))
                 })
             });
         if clickable && state.mouse_hook.is_none() {

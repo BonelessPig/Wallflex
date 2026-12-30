@@ -260,9 +260,18 @@ fn info(options: &Options) -> serde_json::Value {
             serde_json::json!({ "name": name, "label": spec.label })
         })
         .collect();
+    // Going without a style is the first one.
+    let clocks: Vec<_> = widgets::ClockLook::ALL
+        .into_iter()
+        .skip(1)
+        .map(|look| {
+            let (name, label) = look.names();
+            serde_json::json!({ "name": name, "label": label })
+        })
+        .collect();
     serde_json::json!({
         "monitors": monitors, "gpus": gpus, "tvs": tvs, "players": players,
-        "panels": panels,
+        "panels": panels, "clocks": clocks,
     })
 }
 
@@ -298,7 +307,7 @@ fn preview_looks(
 /// apply.
 fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
     use args::PreviewWidget;
-    use widgets::Widget;
+    use widgets::{ClockLook, GuidesLook, Widget};
     let settings = match options.config.as_ref().map(|_| load_settings(options))
     {
         Some(Ok(settings)) => Some(settings),
@@ -310,6 +319,7 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
     };
     let mut sensors = win32::sensors::Sensors::new();
     let mut dashboard = widgets::Dashboard::default();
+    dashboard.set_time(win32::clock::now());
     if let Some(settings) = &settings {
         dashboard.set_parts(settings.parts.clone());
         dashboard.set_net_seconds(settings.net_seconds);
@@ -355,7 +365,8 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
         PreviewWidget::Network => Widget::Network,
         PreviewWidget::Gpus => Widget::Gpus,
         PreviewWidget::Info => Widget::Info,
-        PreviewWidget::Guides => Widget::Guides,
+        PreviewWidget::Guides => Widget::Guides(GuidesLook::Icon),
+        PreviewWidget::Clock => Widget::Clock(ClockLook::default()),
         PreviewWidget::Youtube => {
             dashboard.show_visualizer_demo();
             Widget::Youtube(widgets::YOUTUBE_DEFAULT_WIDTH)
@@ -415,7 +426,7 @@ fn preview_all(
     (height, background): (u32, color::Rgb),
     dir: &str,
 ) -> ExitCode {
-    use widgets::Widget;
+    use widgets::{ClockLook, GuidesLook, Widget};
     if let Err(error) = std::fs::create_dir_all(dir) {
         eprintln!("wallflex: can't make {dir}: {error}");
         return ExitCode::FAILURE;
@@ -430,7 +441,9 @@ fn preview_all(
         ("info".to_owned(), Widget::Info),
         ("visualizer".to_owned(), Widget::Visualizer(0)),
         ("discord".to_owned(), Widget::Discord),
-        ("guides".to_owned(), Widget::Guides),
+        ("guides".to_owned(), Widget::Guides(GuidesLook::Icon)),
+        ("clock".to_owned(), Widget::Clock(ClockLook::default())),
+        ("guides-book".to_owned(), Widget::Guides(GuidesLook::Book)),
         (
             "youtube".to_owned(),
             Widget::Youtube(widgets::YOUTUBE_DEFAULT_WIDTH),
@@ -441,6 +454,9 @@ fn preview_all(
     }
     for (number, name) in (1_u8..).zip(players) {
         all.push((format!("visualizer-{name}"), Widget::Visualizer(number)));
+    }
+    for look in ClockLook::ALL {
+        all.push((format!("clock-{}", look.names().0), Widget::Clock(look)));
     }
     let mut ok = true;
     for (name, widget) in all {

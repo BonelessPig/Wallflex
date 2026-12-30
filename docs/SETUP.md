@@ -323,6 +323,21 @@ below stays: for a hologram, where its projector starts. If something's
 wrong with a TV, the video shows without one and `wallflex.log` says
 why. After changing the files, save the config again to load them.
 
+### Clock
+
+A widget with `kind = "clock"` shows the PC's time. `style` (**look** in
+the settings app) picks how:
+
+- `walnut` (the default): a wall clock in walnut and brass.
+- `sunburst`: a mid-century wall clock with rays round it.
+- `flip`: an orange flip clock.
+- `hologram`: a glowing, see-through dial.
+- `orbit`: planets circle the time, one each for the hour, the minute
+  and the second.
+- `segments`: glowing digits, with a bar the seconds fill.
+
+Digits count to 12 or 24 as Windows is set to.
+
 ### Guides
 
 Add a widget with `kind = "guides"` (bottom-right is a good spot) for
@@ -333,6 +348,10 @@ button opens it): Markdown (`.md`), web pages (`.html`), PDFs, LaTeX
 (`.tex`, shown as plain text) and text files, in up to four levels of
 folders. Markdown can show pictures
 kept beside it and link to other guides.
+
+With `style = "book"` (**look** in the settings app) it's a leather book
+instead, to put on the desk or shelf of a wallpaper. The reader opens on
+the side of the monitor the book is on.
 
 - The window opens in the corner nearest the icon and hides when you
   click somewhere else, press Esc or click the icon again.

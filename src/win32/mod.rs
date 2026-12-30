@@ -6,6 +6,7 @@
 pub mod app;
 mod audio;
 mod clipboard;
+pub mod clock;
 pub mod console;
 mod desktop;
 mod discord;

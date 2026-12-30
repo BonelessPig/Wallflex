@@ -211,12 +211,23 @@ impl Painter {
         self.changed_rects(dashboard, |_| true)
     }
 
-    /// The same as [`Self::dirty_rects`], without the `YouTube` and
-    /// visualizer widgets, which no reading changes.
+    /// The same as [`Self::dirty_rects`], without the `YouTube`,
+    /// visualizer, guides and clock widgets, which no reading changes.
     pub fn data_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
         self.changed_rects(dashboard, |w| {
-            !matches!(w, Widget::Youtube(_) | Widget::Visualizer(_))
+            !matches!(
+                w,
+                Widget::Youtube(_)
+                    | Widget::Visualizer(_)
+                    | Widget::Guides(_)
+                    | Widget::Clock(_)
+            )
         })
+    }
+
+    /// The same as [`Self::dirty_rects`], for just the clocks.
+    pub fn clock_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
+        self.changed_rects(dashboard, |w| matches!(w, Widget::Clock(_)))
     }
 
     /// The same as [`Self::dirty_rects`], for just the `widget`s.
@@ -305,7 +316,7 @@ impl Painter {
             .filter(|slot| {
                 matches!(
                     slot.placement.widget,
-                    Widget::Discord | Widget::Guides | Widget::Youtube(_)
+                    Widget::Discord | Widget::Guides(_) | Widget::Youtube(_)
                 )
             })
             .filter_map(|slot| slot.last)

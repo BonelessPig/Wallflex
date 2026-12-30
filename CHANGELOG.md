@@ -64,6 +64,10 @@ patch number (0.x.**y**) for fixes only.
   an 8-track player. Pick one in the settings app or with `style` in the widget, so
   each visualizer can have its own; plain bars stay the default. You can
   add your own (see "Your own players" in `SETUP.md`).
+- A `clock` widget, with a `style`: retro (`walnut`, `sunburst`, `flip`)
+  or futuristic (`hologram`, `orbit`, `segments`).
+- The guides icon can be a leather book instead, `style = "book"`, to
+  put on the desk or shelf of a wallpaper.
 - The panel can be shown on an old computer monitor, `style = "crt"` in
   `[panel]` or in the settings app. It grows with the panel, and you can
   add your own (see "Your own monitors" in `SETUP.md`).

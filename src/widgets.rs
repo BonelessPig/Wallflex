@@ -6,6 +6,7 @@
 //! wallpaper's 0.1vh), which is also the line weight. Shapes go to a
 //! [`Canvas`]; text comes back as [`Label`]s for GDI to draw on top.
 
+mod clock;
 mod discord;
 mod guides;
 mod meter;
@@ -14,7 +15,9 @@ mod turning;
 mod visualizer;
 mod youtube;
 
+pub use clock::{Look as ClockLook, Time};
 pub use discord::{Action, Demo};
+pub use guides::Look as GuidesLook;
 pub use motion::{Ease, Glide};
 pub use youtube::{
     DEFAULT_WIDTH as YOUTUBE_DEFAULT_WIDTH, Knob, Turn,
@@ -260,8 +263,10 @@ pub enum Widget {
     /// Music visualizer: bars for what's playing. 0 is plain bars, 1 the
     /// first of the record and tape players in use, and so on.
     Visualizer(u8),
-    /// A book icon that opens the guides reader.
-    Guides,
+    /// A book that opens the guides reader.
+    Guides(GuidesLook),
+    /// A clock.
+    Clock(ClockLook),
     /// A `YouTube` video this many units wide, and any TV round it.
     Youtube(u16),
 }
@@ -375,6 +380,8 @@ pub struct Dashboard {
     stepped: (bool, bool, bool),
     /// The pointer is over the guides icon.
     guides_hover: bool,
+    /// The time the clocks show.
+    time: Time,
     /// The monitor the panel is shown on, if any.
     monitor: Option<crate::crt::Monitor>,
     /// The `YouTube` widget's state.
@@ -809,7 +816,8 @@ impl Dashboard {
             | Widget::Info
             | Widget::Discord
             | Widget::Visualizer(_)
-            | Widget::Guides
+            | Widget::Guides(_)
+            | Widget::Clock(_)
             | Widget::Youtube(_) => Vec::new(),
         }
     }
@@ -891,7 +899,8 @@ impl Dashboard {
             Widget::Info => (PANEL_W, INFO_H),
             Widget::Visualizer(look) => self.visualizer.size(look),
             Widget::Discord => self.discord.size(),
-            Widget::Guides => guides::size(),
+            Widget::Guides(look) => guides::size(look),
+            Widget::Clock(look) => clock::size(look),
             Widget::Youtube(width) => self.youtube.size(width),
         }
     }
@@ -934,7 +943,10 @@ impl Dashboard {
             Widget::Info => self.draw_info(&mut pen),
             Widget::Visualizer(look) => self.visualizer.draw(&mut pen, look),
             Widget::Discord => self.discord.draw(&mut pen),
-            Widget::Guides => guides::draw(&mut pen, self.guides_hover),
+            Widget::Guides(look) => {
+                guides::draw(&mut pen, look, self.guides_hover);
+            }
+            Widget::Clock(look) => clock::draw(&mut pen, look, self.time),
             Widget::Youtube(width) => {
                 self.youtube.draw(&mut pen, width, self.visualizer.levels());
             }
@@ -943,6 +955,11 @@ impl Dashboard {
             labels: pen.labels,
             hits: pen.hits,
         }
+    }
+
+    /// Sets the clocks. Returns whether they need repainting.
+    pub fn set_time(&mut self, time: Time) -> bool {
+        std::mem::replace(&mut self.time, time) != time
     }
 
     /// Notes the control under the pointer, for the Discord and guides
@@ -1876,6 +1893,49 @@ impl Pen<'_, '_> {
             color: color_at(y / scale - oy),
             alpha: 1.0,
         });
+    }
+
+    /// Fills `area`, with round corners, with a colour that changes down
+    /// it: `color_at` gets how far down each row is, from 0 to 1.
+    fn shaded_box(
+        &mut self,
+        area: Area,
+        corner: f64,
+        color_at: impl Fn(f64) -> Rgb,
+    ) {
+        let tall = area.y1 - area.y0;
+        // A row for each pixel.
+        let step = 1.0 / self.scale;
+        let mut y0 = area.y0;
+        while y0 < area.y1 {
+            let middle = y0 + step / 2.0;
+            let from_edge = (middle - area.y0).min(area.y1 - middle);
+            let into = (corner - from_edge).max(0.0);
+            let round = (corner * corner - into * into).max(0.0).sqrt();
+            let row = Area {
+                x0: area.x0 + corner - round,
+                y0,
+                x1: area.x1 - corner + round,
+                y1: (y0 + step).min(area.y1),
+            };
+            let color = color_at((middle - area.y0) / tall);
+            self.fill(row, Paint { color, alpha: 1.0 });
+            y0 += step;
+        }
+    }
+
+    /// An arc from the top clockwise for `fraction` of a turn, with this
+    /// radius and width.
+    fn arc_width(
+        &mut self,
+        centre: (f64, f64),
+        (radius, width): (f64, f64),
+        fraction: f64,
+        paint: Paint,
+    ) {
+        let centre = self.point(centre);
+        let (radius, width) = (radius * self.scale, width * self.scale);
+        self.canvas.arc(centre, radius, width, fraction, paint);
     }
 
     /// Outlines an area in ink at `alpha`, snapped to whole pixels.

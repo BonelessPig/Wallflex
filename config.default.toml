@@ -54,7 +54,11 @@ size = 1.0
 #                 plays, and rests while a full-screen window covers it
 #   "guides"   a book icon: click it to read your guides (Markdown,
 #              HTML, PDF or text files in the Guides folder next to this
-#              file) in a borderless window
+#              file) in a borderless window. Add style = "book" for a
+#              leather book to put on a wallpaper's desk or shelf
+#   "clock"    the time. Add style = "walnut" (the default), "sunburst"
+#              or "flip" for a retro one, or "hologram", "orbit" or
+#              "segments" for a futuristic one
 #   "youtube"  a TV for YouTube, Twitch, Kick and other sites: search
 #              with its magnifying glass, or copy a link and click its
 #              clipboard. Add width = 400 (330 to 1700) for the video's
