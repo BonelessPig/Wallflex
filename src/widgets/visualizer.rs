@@ -259,6 +259,11 @@ impl Visualizer {
         }
     }
 
+    /// Each band's level now, 0 to 1.
+    pub fn levels(&self) -> &[f64] {
+        &self.levels
+    }
+
     /// Whether every bar has come to rest (no need for more frames).
     pub fn is_resting(&self) -> bool {
         self.levels.iter().all(|l| *l < RESTING)

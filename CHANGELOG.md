@@ -24,7 +24,15 @@ patch number (0.x.**y**) for fixes only.
   modern: a PNG and a small text file in a `TVs` folder next to the
   config (see "Your own TVs" in `SETUP.md`).
 - A second TV, `tv = "hologram"`: a futuristic glowing pane above a
-  projector. While it's off you can see through it.
+  projector. While it's off you can see through it. The bars above its
+  name move with whatever the PC is playing, like the visualizer.
+- The vintage TV has a level meter under its volume dial: stacks of
+  little lamps, green to red, that light up with the sound.
+- A power button on both TVs. The vintage one's picture shrinks to a line
+  and a fading dot; the hologram folds down into its projector. Turning
+  the TV back on carries on with what was playing, and it stays off
+  after a restart if you left it off. Your own TVs can have the button,
+  the bars and either animation too.
 - Channels: Twitch and Kick channels, YouTube videos and playlists, and
   any other website that plays video, set up on the settings app's new
   **Channels** tab (or as `[[channel]]` in the config). The TV's top dial
@@ -38,6 +46,8 @@ patch number (0.x.**y**) for fixes only.
 
 - Discord pictures dropped to save memory are downloaded again when
   they're next needed, instead of staying blank until a restart.
+- Quitting with the visualizer on ended in a crash (nothing was lost, but
+  Windows could note it as one).
 
 ## [0.6.1] - 2026-11-02
 

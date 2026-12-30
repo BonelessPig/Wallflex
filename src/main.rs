@@ -300,6 +300,7 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
         PreviewWidget::Info => Widget::Info,
         PreviewWidget::Guides => Widget::Guides,
         PreviewWidget::Youtube => {
+            dashboard.show_visualizer_demo();
             Widget::Youtube(widgets::YOUTUBE_DEFAULT_WIDTH)
         }
         PreviewWidget::Visualizer => {

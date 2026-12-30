@@ -210,6 +210,8 @@ pub struct Tuned {
     pub source: Option<Source>,
     /// The volume, 0 to [`VOLUME_MAX`].
     pub volume: u8,
+    /// It was turned off with its power button.
+    pub off: bool,
 }
 
 /// What the config says to show.
@@ -234,6 +236,9 @@ struct Remembered {
     /// The volume.
     #[serde(default = "default_volume")]
     volume: u8,
+    /// It was turned off.
+    #[serde(default)]
+    off: bool,
 }
 
 /// The volume for files written before it was kept.
@@ -256,6 +261,7 @@ impl Lineup {
             .and_then(|path| std::fs::read(path).ok())
             .and_then(|text| serde_json::from_slice::<Remembered>(&text).ok());
         let volume = saved.as_ref().map_or(DEFAULT_VOLUME, |s| s.volume);
+        let off = saved.as_ref().is_some_and(|s| s.off);
         let last = saved
             .filter(|saved| saved.config == written(self.link.as_ref()))
             .and_then(|saved| {
@@ -266,6 +272,7 @@ impl Lineup {
         Tuned {
             source: last.or_else(|| self.link.clone()).or_else(first),
             volume: volume.min(VOLUME_MAX),
+            off,
         }
     }
 
@@ -281,6 +288,7 @@ impl Lineup {
             config: written(self.link.as_ref()),
             channel: source.is_some_and(|source| self.has(source)),
             volume: tuned.volume,
+            off: tuned.off,
         };
         std::fs::write(path, serde_json::to_vec_pretty(&saved)?)
     }
@@ -383,6 +391,7 @@ mod tests {
         let tuned = |source: &Source, volume| Tuned {
             source: Some(source.clone()),
             volume,
+            off: volume == 5,
         };
         let new = tuned(&one, DEFAULT_VOLUME);
         assert_eq!(lineup.recall(Some(&path)), new, "the first channel");

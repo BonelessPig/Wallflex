@@ -575,6 +575,35 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Draws part of `image` stretched over `area` (whole pixels): the
+    /// rows from `rows.0` to `rows.1`, as shares of its height, at
+    /// `light` times their brightness (0 to 1).
+    pub fn image_rows(
+        &mut self,
+        area: Area,
+        image: &Image,
+        rows: (f64, f64),
+        light: f64,
+    ) {
+        let (width, height) = (area.x1 - area.x0, area.y1 - area.y0);
+        if width <= 0.0 || height <= 0.0 {
+            return;
+        }
+        let tall = index_to_f64(image.height);
+        let scale_x = index_to_f64(image.width) / width;
+        let scale_y = tall * (rows.1 - rows.0) / height;
+        for y in self.span_y(area.y0, area.y1) {
+            let down = (index_to_f64(y) + HALF - area.y0) * scale_y;
+            let from_y = tall * rows.0 + down;
+            for x in self.span_x(area.x0, area.x1) {
+                let from_x = (index_to_f64(x) + HALF - area.x0) * scale_x;
+                let [r, g, b, alpha] = bilinear(image, from_x, from_y);
+                let rgba = [r * light, g * light, b * light, alpha];
+                self.blend_premultiplied(x, y, rgba, 1.0);
+            }
+        }
+    }
+
     /// Draws `image` at its own size from `area`'s top-left, up to its
     /// far edges.
     fn copy_image(&mut self, area: Area, image: &Image) {

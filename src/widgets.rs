@@ -710,13 +710,15 @@ impl Dashboard {
     }
 
     /// The parts of `widget` the visualizer's frames change, in its
-    /// units: a visualizer's bars and a scrolling title, nothing
-    /// elsewhere.
+    /// units: a visualizer's bars and a scrolling title, and a TV's
+    /// bars; nothing elsewhere.
     pub fn visualizer_areas(&self, widget: Widget) -> Vec<Area> {
-        if widget == Widget::Visualizer {
-            self.visualizer.moving_areas()
-        } else {
-            Vec::new()
+        match widget {
+            Widget::Visualizer => self.visualizer.moving_areas(),
+            Widget::Youtube(width) => {
+                self.youtube.bars_area(width).into_iter().collect()
+            }
+            _ => Vec::new(),
         }
     }
 
@@ -902,7 +904,9 @@ impl Dashboard {
             Widget::Visualizer => self.visualizer.draw(&mut pen),
             Widget::Discord => self.discord.draw(&mut pen),
             Widget::Guides => guides::draw(&mut pen, self.guides_hover),
-            Widget::Youtube(width) => self.youtube.draw(&mut pen, width),
+            Widget::Youtube(width) => {
+                self.youtube.draw(&mut pen, width, self.visualizer.levels());
+            }
         }
         Drawing {
             labels: pen.labels,
@@ -1977,6 +1981,19 @@ impl Pen<'_, '_> {
     fn image_area(&mut self, area: Area, image: &crate::image::Image) {
         let area = snap_area(self.px(area));
         self.canvas.image_area(area, image);
+    }
+
+    /// Part of a picture stretched over `area`: see
+    /// [`Canvas::image_rows`](crate::canvas::Canvas::image_rows).
+    fn image_rows(
+        &mut self,
+        area: Area,
+        image: &crate::image::Image,
+        rows: (f64, f64),
+        light: f64,
+    ) {
+        let area = snap_area(self.px(area));
+        self.canvas.image_rows(area, image, rows, light);
     }
 
     /// A play triangle in ink, each side `inner` from `centre`.

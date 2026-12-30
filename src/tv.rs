@@ -46,6 +46,8 @@ const CORNER_MAX: u8 = 50;
 const BULGE_MAX: u8 = 20;
 /// Largest `backing`, in percent: solid black.
 const BACKING_MAX: u8 = 100;
+/// How many lamps a bar can be made of.
+const LAMPS_RANGE: std::ops::RangeInclusive<u8> = 2..=20;
 /// What every PNG file starts with, up to its width: the signature, then
 /// the length and name of its first chunk.
 const PNG_START: &[u8; 16] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
@@ -119,6 +121,17 @@ pub struct Spec {
     channel_dial: Option<Dial>,
     /// The dial that changes the volume.
     volume_dial: Option<Dial>,
+    /// The power button.
+    power: Option<Dial>,
+    /// Where bars move with the sound.
+    bars: Option<Area>,
+    /// The bars' colour, if not the visualizer's.
+    pub bars_color: Option<Rgb>,
+    /// How many lamps are stacked in each bar; `None`: plain bars.
+    pub bars_lamps: Option<u8>,
+    /// A hologram: everything above this height folds down to it when
+    /// it's turned off. `None`: the screen goes black.
+    folds_into: Option<f64>,
     /// The screen's shape.
     pub shape: Shape,
     /// How black the screen is when it's off, from 0 (see-through) to 1.
@@ -134,6 +147,16 @@ pub struct Dial {
     pub centre: (f64, f64),
     /// Its radius.
     pub radius: f64,
+}
+
+impl Dial {
+    /// Its place and size times `scale`.
+    fn scaled(self, scale: f64) -> Self {
+        Self {
+            centre: (self.centre.0 * scale, self.centre.1 * scale),
+            radius: self.radius * scale,
+        }
+    }
 }
 
 /// A TV ready to draw.
@@ -172,11 +195,29 @@ impl Spec {
     /// The channel and volume dials, in units, if it has them.
     pub fn dials(&self, width: u16) -> (Option<Dial>, Option<Dial>) {
         let scale = self.scale(width);
-        let scaled = |dial: Dial| Dial {
-            centre: (dial.centre.0 * scale, dial.centre.1 * scale),
-            radius: dial.radius * scale,
-        };
-        (self.channel_dial.map(scaled), self.volume_dial.map(scaled))
+        let dial = |dial: Option<Dial>| dial.map(|d| d.scaled(scale));
+        (dial(self.channel_dial), dial(self.volume_dial))
+    }
+
+    /// Whether it has a power button.
+    pub fn has_power(&self) -> bool {
+        self.power.is_some()
+    }
+
+    /// The power button, in units, if it has one.
+    pub fn power(&self, width: u16) -> Option<Dial> {
+        self.power.map(|button| button.scaled(self.scale(width)))
+    }
+
+    /// Where the bars go, in units, if it has them.
+    pub fn bars(&self, width: u16) -> Option<Area> {
+        Some(scaled(self.bars?, self.scale(width)))
+    }
+
+    /// The height a hologram folds into, in units; `None` for a TV with
+    /// a real screen.
+    pub fn folds_into(&self, width: u16) -> Option<f64> {
+        Some(self.folds_into? * self.scale(width))
     }
 
     /// The size to decode the picture at when the TV is shown `pixels`
@@ -290,6 +331,16 @@ struct RawTv {
     channel_dial: Option<[u32; 3]>,
     /// Middle (across, down) and radius of the volume dial.
     volume_dial: Option<[u32; 3]>,
+    /// Middle (across, down) and radius of the power button.
+    power: Option<[u32; 3]>,
+    /// Left, top, width and height of the bars that move with the sound.
+    bars: Option<[u32; 4]>,
+    /// The bars' colour, `"#RRGGBB"`.
+    bars_color: Option<String>,
+    /// How many lamps make up each bar (plain bars if left out).
+    bars_lamps: Option<u8>,
+    /// The height a hologram folds into when it's turned off.
+    folds_into: Option<u32>,
     /// How black the screen is when it's off, in percent (100 if left
     /// out).
     backing: Option<u8>,
@@ -323,6 +374,18 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
     };
     let channel_dial = dial("channel_dial", raw.channel_dial)?;
     let volume_dial = dial("volume_dial", raw.volume_dial)?;
+    let power = dial("power", raw.power)?;
+    let bars = raw.bars.map(|b| area("bars", b, size)).transpose()?;
+    if raw.bars_lamps.is_some_and(|n| !LAMPS_RANGE.contains(&n)) {
+        return Err(format!(
+            "bars_lamps must be from {} to {}",
+            LAMPS_RANGE.start(),
+            LAMPS_RANGE.end()
+        ));
+    }
+    if raw.folds_into.is_some_and(|y| y == 0 || y >= size.1) {
+        return Err("folds_into isn't inside its picture".to_owned());
+    }
     if raw.corner > CORNER_MAX || raw.bulge > BULGE_MAX {
         return Err(format!(
             "corner can be up to {CORNER_MAX} and bulge up to {BULGE_MAX}"
@@ -332,14 +395,8 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
     if backing > BACKING_MAX {
         return Err(format!("backing can be up to {BACKING_MAX}"));
     }
-    let pointer = raw
-        .pointer
-        .map(|text| {
-            Rgb::from_hex(&text).ok_or_else(|| {
-                format!("pointer: '{text}' isn't a colour like \"#RRGGBB\"")
-            })
-        })
-        .transpose()?;
+    let pointer = color("pointer", raw.pointer.as_deref())?;
+    let bars_color = color("bars_color", raw.bars_color.as_deref())?;
     Ok(Spec {
         label: raw.name,
         size,
@@ -347,6 +404,11 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
         controls,
         channel_dial,
         volume_dial,
+        power,
+        bars,
+        bars_color,
+        bars_lamps: raw.bars_lamps,
+        folds_into: raw.folds_into.map(f64::from),
         shape: Shape {
             corner: raw.corner,
             bulge: raw.bulge,
@@ -354,6 +416,16 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
         backing: f64::from(backing) / f64::from(BACKING_MAX),
         pointer,
     })
+}
+
+/// `"#RRGGBB"` as a colour, if there is one.
+fn color(what: &str, text: Option<&str>) -> Result<Option<Rgb>, String> {
+    text.map(|text| {
+        Rgb::from_hex(text).ok_or_else(|| {
+            format!("{what}: '{text}' isn't a colour like \"#RRGGBB\"")
+        })
+    })
+    .transpose()
 }
 
 /// `[across, down, radius]` as a dial, if it's inside a picture of
@@ -428,6 +500,7 @@ mod tests {
             assert!(source.spec.controls(400).is_some());
             let (channel, volume) = source.spec.dials(400);
             assert!(channel.is_some() && volume.is_some());
+            assert!(source.spec.power(400).is_some());
         }
         assert_eq!(list(None).len(), BUILT_IN.len());
     }
@@ -464,6 +537,11 @@ mod tests {
             "name = \"T\"\nscreen = [0, 0, 160, 90]\npointer = \"red\"",
             "name = \"T\"\nscreen = [0, 0, 160, 90]\ncontrols = [0, 149, 9, 9]",
             "name = \"T\"\nscreen = [0, 0, 160, 90]\nvolume_dial = [5, 9, 6]",
+            "name = \"T\"\nscreen = [0, 0, 160, 90]\npower = [5, 9, 6]",
+            "name = \"T\"\nscreen = [0, 0, 160, 90]\nbars = [0, 0, 0, 9]",
+            "name = \"T\"\nscreen = [0, 0, 160, 90]\nbars_color = \"red\"",
+            "name = \"T\"\nscreen = [0, 0, 160, 90]\nfolds_into = 150",
+            "name = \"T\"\nscreen = [0, 0, 160, 90]\nbars_lamps = 1",
             "name = \"T\"\nscreen = [0, 0, 160, 90]\nchannel_dial = [9, 9, 0]",
         ] {
             assert!(parse(text, &picture).is_err(), "{text}");

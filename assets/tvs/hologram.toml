@@ -8,3 +8,7 @@ controls = [126, 672, 948, 54]
 channel_dial = [1269, 180, 75]
 volume_dial = [1269, 426, 75]
 pointer = "#E6FEFF"
+power = [750, 1077, 24]
+bars = [1167, 582, 204, 81]
+bars_color = "#5FF4FF"
+folds_into = 996

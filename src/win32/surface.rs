@@ -55,15 +55,19 @@ pub struct Surface {
 
 impl Surface {
     /// Whether a full-screen window covering `window` (desktop pixels)
-    /// hides this monitor's visualizer.
-    pub fn visualizer_hidden_by(&self, window: crate::geometry::Rect) -> bool {
-        self.painter.shows(crate::widgets::Widget::Visualizer)
-            && window.covers(self.monitor)
+    /// hides something on this monitor that moves with the sound.
+    pub fn sound_hidden_by(
+        &self,
+        dashboard: &Dashboard,
+        window: crate::geometry::Rect,
+    ) -> bool {
+        self.shows_sound(dashboard) && window.covers(self.monitor)
     }
 
-    /// Whether this monitor shows the visualizer.
-    pub fn shows_visualizer(&self) -> bool {
-        self.painter.shows(crate::widgets::Widget::Visualizer)
+    /// Whether this monitor shows anything that moves with the sound:
+    /// the visualizer or a TV with bars.
+    pub fn shows_sound(&self, dashboard: &Dashboard) -> bool {
+        self.painter.shows_sound(dashboard)
     }
 
     /// The monitor it covers, in desktop pixels.
@@ -198,6 +202,11 @@ impl Surface {
         self.invalidate_rects(&self.painter.youtube_highlight_rects(dashboard));
     }
 
+    /// Asks Windows to repaint what changes while the TV turns on or off.
+    pub fn invalidate_youtube_power(&self, dashboard: &Dashboard) {
+        self.invalidate_rects(&self.painter.youtube_power_rects(dashboard));
+    }
+
     /// Asks Windows to repaint the widgets new data can change: all but
     /// the `YouTube` one, which is repainted when it changes itself, as
     /// its TV is a big picture to draw.
@@ -264,7 +273,7 @@ impl Surface {
             .collect()
     }
 
-    /// Asks Windows to repaint the visualizer.
+    /// Asks Windows to repaint the visualizer and a TV's bars.
     pub fn invalidate_visualizer(&self, dashboard: &Dashboard) {
         self.invalidate_rects(&self.painter.visualizer_rects(dashboard));
     }

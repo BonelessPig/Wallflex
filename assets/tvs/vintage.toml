@@ -7,3 +7,6 @@ bulge = 5
 controls = [99, 888, 996, 60]
 channel_dial = [1277, 375, 63]
 volume_dial = [1277, 558, 63]
+power = [1277, 849, 24]
+bars = [1176, 687, 201, 102]
+bars_lamps = 9

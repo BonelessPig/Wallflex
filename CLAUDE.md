@@ -301,9 +301,10 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
 - `src/tv.rs`: the TV round the `YouTube` video (`[youtube] tv`,
   "vintage" by default, or "hologram"; "none" for off). A TV is data: a PNG,
   see-through where the screen is, plus a TOML (`screen`, `controls`,
-  `corner`, `bulge`, `channel_dial`, `volume_dial`, in PNG pixels;
-  `backing`, `pointer`; the
-  widget draws the dials' pointers). Built-in ones are in `assets/tvs/`
+  `corner`, `bulge`, `channel_dial`, `volume_dial`, `power`, `bars`,
+  `folds_into`, in PNG pixels; `backing`, `pointer`, `bars_color`, `bars_lamps`
+  (bars as stacks of lamps, the vintage meter); the
+  widget draws the dials' pointers, the power sign and the bars). Built-in ones are in `assets/tvs/`
   and listed in `BUILT_IN`; the user's are in `TVs\` next to the config
   (`--base` tells `--check`, `--info` and `--preview` where that is when
   the config is a settings-app draft). To add one: draw
@@ -316,6 +317,14 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   a CSS `clip-path` smooths the video's edge against black. Readings
   don't repaint this widget (`invalidate_data`), and hovering repaints
   only its buttons. Only straight-on screens work.
+  Power (`src/widgets/youtube/power.rs`; `switch_power` in `app.rs`; `off`
+  in `youtube.json`): off drops the player, and the animation (0.7 s, its
+  own timer; none in Light) starts at `WM_PLAYER`, since the player's
+  window covers the screen until then. On resumes what was playing. A TV
+  with `folds_into` (the hologram) squashes the PNG's rows above it into
+  it; others collapse like a picture tube. Bars use the visualizer's
+  levels: `Dashboard::visualizer_areas` says what moves with the sound,
+  and the capture runs only while that's something (`set_audio`).
 - `src/backdrop.rs`: what's behind the widgets: `Background` (a colour
   or `Transparent`), an optional picture (`Wallpaper`: path, `Fit`
   (fill, fit, stretch, center, span), zoom, offset), and the placing:

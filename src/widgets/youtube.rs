@@ -6,13 +6,19 @@
 //! ever drawn over the video. The app acts on the clicks; this only
 //! draws.
 
-use super::{Action, Align, HEAD_SIZE, INK, Pen, QUIET};
+/// Turning the TV on and off.
+mod power;
+
+use std::time::Duration;
+
+use self::power::Power;
+use super::{Action, Align, HEAD_SIZE, INK, Pen, QUIET, visualizer};
 use crate::canvas::{Area, Paint};
 use crate::color::Rgb;
 use crate::image::Image;
 use crate::player::{Shape, VOLUME_MAX};
 use crate::source::{Channel, Source, Tuned};
-use crate::tv::{Dial, Tv};
+use crate::tv::{Dial, Spec, Tv};
 
 /// The video's width, in units, unless the config says otherwise.
 pub const DEFAULT_WIDTH: u16 = 400;
@@ -83,6 +89,20 @@ const POINTER_COLOR: (Rgb, Rgb) = (
         b: 0x18,
     },
 );
+/// How bright a hologram's projector is while it's off.
+const PROJECTOR_OFF: f64 = 0.45;
+/// Bars that move with the sound.
+const BARS: usize = 12;
+/// A bar's width as a share of the distance from one to the next.
+const BAR_SHARE: f64 = 0.6;
+/// The lowest a bar gets, as a share of the tallest.
+const BAR_LOW: f64 = 0.06;
+/// A one-coloured bar's opacity at its lowest and tallest.
+const BAR_ALPHA: (f64, f64) = (0.4, 1.0);
+/// A lamp's height as a share of the distance from one to the next.
+const LAMP_SHARE: f64 = 0.7;
+/// Opacity of a lamp that's off.
+const LAMP_OFF: f64 = 0.16;
 /// How far below the play button the channel's name is.
 const NAME_DROP: f64 = 28.0;
 /// The channel name's size on the screen.
@@ -127,6 +147,8 @@ pub struct YoutubeUi {
     hover: Option<Action>,
     /// The TV round the video.
     tv: Option<Tv>,
+    /// Whether the TV is on, if it has a power button.
+    power: Power,
 }
 
 impl YoutubeUi {
@@ -144,6 +166,7 @@ impl YoutubeUi {
     /// Sets what plays and the volume.
     pub fn set_tuned(&mut self, tuned: Tuned) {
         self.volume = tuned.volume;
+        self.power = Power::settled(tuned.off);
         self.set_source(tuned.source);
     }
 
@@ -152,7 +175,47 @@ impl YoutubeUi {
         Tuned {
             source: self.source.clone(),
             volume: self.volume,
+            off: self.power.is_off(),
         }
+    }
+
+    /// The TV's power; one without a power button is always on.
+    fn power(&self) -> Power {
+        let button = self.tv.as_ref().is_some_and(|tv| tv.spec.has_power());
+        if button { self.power } else { Power::default() }
+    }
+
+    /// Whether the TV is off, or on its way there.
+    pub fn is_off(&self) -> bool {
+        self.power().is_off()
+    }
+
+    /// Starts turning the TV on or off.
+    pub fn switch_power(&mut self) {
+        self.power.switch();
+        self.note = None;
+    }
+
+    /// Moves the TV's turning on or off along by `elapsed`. Returns
+    /// whether there's more.
+    pub fn advance_power(&mut self, elapsed: Duration) -> bool {
+        self.power.advance(elapsed)
+    }
+
+    /// The part that changes while the TV turns on or off, in the
+    /// widget's units.
+    pub fn power_area(&self, width: u16) -> Area {
+        let frame = self.frame(width);
+        frame.line.map_or(frame.video, |line| Area {
+            y1: line,
+            ..frame.set
+        })
+    }
+
+    /// Where bars move with the sound now, in the widget's units.
+    pub fn bars_area(&self, width: u16) -> Option<Area> {
+        let tv = self.tv.as_ref()?;
+        tv.spec.bars(width).filter(|_| self.power().is_ready())
     }
 
     /// Whether a video is open.
@@ -242,6 +305,7 @@ impl YoutubeUi {
                         | Action::YoutubePaste
                         | Action::YoutubeClose
                         | Action::YoutubeSignIn
+                        | Action::YoutubePower
                         | Action::YoutubeTurn(..)
                 )
             })
@@ -301,7 +365,8 @@ impl YoutubeUi {
     }
 
     /// The parts that change with the button under the pointer: the
-    /// play button, the row and the dials, in the widget's units.
+    /// play button, the row, the dials and the power button, in the
+    /// widget's units.
     pub fn highlight_areas(&self, width: u16) -> Vec<Area> {
         let frame = self.frame(width);
         let (x, y) = middle(frame.video);
@@ -311,7 +376,7 @@ impl YoutubeUi {
             x1: x + DISC,
             y1: y + DISC,
         };
-        let dials = [frame.dials.0, frame.dials.1];
+        let dials = [frame.dials.0, frame.dials.1, frame.power];
         let dials = dials.into_iter().flatten().map(square);
         [play, frame.row].into_iter().chain(dials).collect()
     }
@@ -345,28 +410,110 @@ impl YoutubeUi {
                 .tv
                 .as_ref()
                 .map_or((None, None), |tv| tv.spec.dials(width)),
+            power: self.tv.as_ref().and_then(|tv| tv.spec.power(width)),
+            line: self.tv.as_ref().and_then(|tv| tv.spec.folds_into(width)),
         }
     }
 
-    /// Draws the widget, for a video `width` units wide.
-    pub(super) fn draw(&self, pen: &mut Pen<'_, '_>, width: u16) {
+    /// Draws the widget, for a video `width` units wide. `levels` is how
+    /// loud each band of the sound is, for a TV with bars.
+    pub(super) fn draw(
+        &self,
+        pen: &mut Pen<'_, '_>,
+        width: u16,
+        levels: &[f64],
+    ) {
         let frame = self.frame(width);
+        let power = self.power();
+        if let Some(tv) = &self.tv {
+            self.draw_tv(pen, tv, &frame);
+        } else {
+            // An empty area shows as a faint box.
+            let (color, alpha) = (INK, EMPTY);
+            pen.fill(frame.video, Paint { color, alpha });
+            if let Some(image) = self.still() {
+                pen.image_area(widescreen(frame.video), image);
+            }
+        }
+        if power.is_ready() {
+            self.draw_buttons(pen, &frame);
+        }
+        if let Some(tv) = &self.tv
+            && let Some(area) = self.bars_area(width)
+        {
+            draw_bars(pen, area, &tv.spec, levels);
+        }
+        // A hologram's dials are gone while it's off.
+        if power.is_ready() || frame.line.is_none() {
+            let dials = [
+                (frame.dials.0, Knob::Channel),
+                (frame.dials.1, Knob::Volume),
+            ];
+            for (dial, knob) in dials {
+                if let Some(dial) = dial {
+                    self.draw_dial(pen, dial, knob);
+                }
+            }
+        }
+        if let Some(button) = frame.power {
+            let color = self.pointer(self.hover == Some(Action::YoutubePower));
+            power::draw_sign(pen, button, Paint { color, alpha: 1.0 });
+            pen.hit(square(button), Action::YoutubePower);
+        }
+    }
+
+    /// Draws the TV and what's on its screen, however far off it is.
+    fn draw_tv(&self, pen: &mut Pen<'_, '_>, tv: &Tv, frame: &Frame) {
+        let (set, power) = (frame.set, self.power());
+        let gone = power.gone();
+        // The screen is black behind the picture (or partly, for a
+        // hologram).
+        let backing = Paint {
+            color: Rgb::BLACK,
+            alpha: tv.spec.backing,
+        };
+        let picture = widescreen(frame.video);
+        let Some(line) = frame.line else {
+            pen.fill(frame.video, backing);
+            power::draw_tube(pen, picture, self.still(), gone);
+            pen.image_area(set, &tv.image);
+            return;
+        };
+        let at = |area| power::folded(area, set, line, gone);
+        if gone < 1.0 {
+            pen.fill(at(frame.video), backing);
+            if let Some(image) = self.still() {
+                pen.image_area(at(picture), image);
+            }
+        }
+        if power.is_ready() {
+            pen.image_area(set, &tv.image);
+            return;
+        }
+        let share = line / set.y1;
+        if gone < 1.0 {
+            let pane = Area { y1: line, ..set };
+            pen.image_rows(at(pane), &tv.image, (0.0, share), 1.0);
+        }
+        let base = Area { y0: line, ..set };
+        // It stays lit until the hologram is gone; the frames in between
+        // don't repaint it.
+        let dark = power.is_off() && !power.is_moving();
+        let light = if dark { PROJECTOR_OFF } else { 1.0 };
+        pen.image_rows(base, &tv.image, (share, 1.0), light);
+    }
+
+    /// The colour of the dials' pointers and the power sign.
+    fn pointer(&self, hovered: bool) -> Rgb {
+        let own = self.tv.as_ref().and_then(|tv| tv.spec.pointer);
+        let (rest, lit) = own.map_or(POINTER_COLOR, |own| (own, INK));
+        if hovered { lit } else { rest }
+    }
+
+    /// Draws the play button and the row, while the TV is on.
+    fn draw_buttons(&self, pen: &mut Pen<'_, '_>, frame: &Frame) {
         let video = frame.video;
         let middle = middle(video);
-        // A TV that's off is black (or partly, for a hologram); without
-        // one, an empty area shows as a faint box.
-        let (color, alpha) = if let Some(tv) = &self.tv {
-            (Rgb::BLACK, tv.spec.backing)
-        } else {
-            (INK, EMPTY)
-        };
-        pen.fill(video, Paint { color, alpha });
-        if let Some(image) = self.still() {
-            pen.image_area(widescreen(video), image);
-        }
-        if let Some(tv) = &self.tv {
-            pen.image_area(frame.set, &tv.image);
-        }
         if self.source.is_some() {
             let hovered = self.hover == Some(Action::YoutubePlay);
             let alpha = if hovered { DISC_ALPHA.1 } else { DISC_ALPHA.0 };
@@ -392,13 +539,7 @@ impl YoutubeUi {
                 },
             );
         }
-        self.draw_row(pen, &frame);
-        if let Some(dial) = frame.dials.0 {
-            self.draw_dial(pen, dial, Knob::Channel);
-        }
-        if let Some(dial) = frame.dials.1 {
-            self.draw_dial(pen, dial, Knob::Volume);
-        }
+        self.draw_row(pen, frame);
     }
 
     /// How far a dial is turned, in degrees clockwise from straight up.
@@ -417,7 +558,7 @@ impl YoutubeUi {
     }
 
     /// A dial's pointer (the TV's picture has the rest), and its halves
-    /// to click: left for down, right for up.
+    /// to click while the TV is on: left for down, right for up.
     fn draw_dial(&self, pen: &mut Pen<'_, '_>, dial: Dial, knob: Knob) {
         let (x, y) = dial.centre;
         let (sin, cos) = self.angle(knob).to_radians().sin_cos();
@@ -429,14 +570,15 @@ impl YoutubeUi {
             self.hover,
             Some(Action::YoutubeTurn(over, _)) if over == knob
         );
-        let own = self.tv.as_ref().and_then(|tv| tv.spec.pointer);
-        let (rest, lit) = own.map_or(POINTER_COLOR, |own| (own, INK));
-        let color = if hovered { lit } else { rest };
+        let color = self.pointer(hovered);
         pen.line_width(
             &[at(POINTER.0), at(POINTER.1)],
             dial.radius * POINTER_WIDTH,
             Paint { color, alpha: 1.0 },
         );
+        if !self.power().is_ready() {
+            return;
+        }
         let whole = square(dial);
         let left = Area { x1: x, ..whole };
         let right = Area { x0: x, ..whole };
@@ -550,6 +692,77 @@ struct Frame {
     strip: bool,
     /// The channel and volume dials, if the TV has them.
     dials: (Option<Dial>, Option<Dial>),
+    /// The power button, if the TV has one.
+    power: Option<Dial>,
+    /// The height a hologram folds into.
+    line: Option<f64>,
+}
+
+/// Draws bars as tall as the sound is loud in `area`, low sounds on the
+/// left, in the TV's style: in one colour or shaded like the
+/// visualizer's, and plain or stacks of lamps.
+fn draw_bars(pen: &mut Pen<'_, '_>, area: Area, spec: &Spec, levels: &[f64]) {
+    let count = super::count_to_f64(BARS);
+    let pitch = (area.x1 - area.x0) / (count - 1.0 + BAR_SHARE);
+    let tall = area.y1 - area.y0;
+    // Several bands share a bar; it follows the loudest.
+    let band = |bar: usize| {
+        let bands = bar.saturating_mul(levels.len());
+        bands.checked_div(BARS).unwrap_or(0)
+    };
+    for bar in 0..BARS {
+        let bands = levels.get(band(bar)..band(bar.saturating_add(1)));
+        let bands = bands.unwrap_or_default().iter().copied();
+        let level = bands.fold(0.0, f64::max);
+        let x0 = area.x0 + super::count_to_f64(bar) * pitch;
+        let whole = Area {
+            x0,
+            x1: x0 + pitch * BAR_SHARE,
+            ..area
+        };
+        if let Some(lamps) = spec.bars_lamps {
+            draw_lamps(pen, whole, (lamps, spec.bars_color), level);
+            continue;
+        }
+        let level = level.max(BAR_LOW);
+        let bar = Area {
+            y0: area.y1 - tall * level,
+            ..whole
+        };
+        if let Some(color) = spec.bars_color {
+            let (low, high) = BAR_ALPHA;
+            let alpha = low + (high - low) * level;
+            pen.fill(bar, Paint { color, alpha });
+        } else {
+            pen.fill_shaded(bar, |y| visualizer::shade((area.y1 - y) / tall));
+        }
+    }
+}
+
+/// Draws one bar as a stack of `lamps`, like an old level meter's: lit
+/// from the bottom up to `level`, the rest faint.
+fn draw_lamps(
+    pen: &mut Pen<'_, '_>,
+    bar: Area,
+    (lamps, color): (u8, Option<Rgb>),
+    level: f64,
+) {
+    let count = f64::from(lamps);
+    let pitch = (bar.y1 - bar.y0) / (count - 1.0 + LAMP_SHARE);
+    for lamp in (0..lamps).map(f64::from) {
+        let y1 = bar.y1 - lamp * pitch;
+        let area = Area {
+            y0: y1 - pitch * LAMP_SHARE,
+            y1,
+            ..bar
+        };
+        // A lamp comes on once the sound is halfway up it.
+        let lit = level * count > lamp + 0.5;
+        let alpha = if lit { 1.0 } else { LAMP_OFF };
+        let shade = || visualizer::shade(lamp / (count - 1.0));
+        let color = color.unwrap_or_else(shade);
+        pen.fill(area, Paint { color, alpha });
+    }
 }
 
 /// Where the video goes when there's no TV round it.
@@ -626,13 +839,13 @@ fn square(dial: Dial) -> Area {
 
 #[cfg(test)]
 mod tests {
-    use crate::canvas::Canvas;
+    use crate::canvas::{Area, Canvas};
     use crate::color::Rgb;
     use crate::image::Image;
     use crate::player::Shape;
     use crate::source::{Channel, Source};
     use crate::tv::{Choice, Tv};
-    use crate::widgets::{Action, Dashboard, Drawing, Knob, Turn, Widget};
+    use crate::widgets::{Action, Dashboard, Drawing, Knob, Pen, Turn, Widget};
 
     /// The widget drawn at one pixel a unit.
     const WIDGET: Widget = Widget::Youtube(400);
@@ -734,6 +947,83 @@ mod tests {
         assert_eq!(turns.len(), 4, "two halves each");
     }
 
+    /// Turns the TV on or off and waits until it has.
+    fn switch(dashboard: &mut Dashboard) {
+        dashboard.youtube.switch_power();
+        let time = std::time::Duration::from_secs(5);
+        assert!(!dashboard.youtube.advance_power(time));
+    }
+
+    #[test]
+    fn only_the_power_button_works_while_off() {
+        let mut dashboard = in_a_tv(0);
+        dashboard.youtube.set_source(Source::parse("youtu.be/abc"));
+        assert!(actions(&dashboard).len() > 1);
+        dashboard.youtube.switch_power();
+        assert_eq!(actions(&dashboard), [Action::YoutubePower], "at once");
+        switch(&mut dashboard);
+        assert!(!dashboard.youtube.is_off());
+        switch(&mut dashboard);
+        assert_eq!(actions(&dashboard), [Action::YoutubePower]);
+        assert!(dashboard.youtube.tuned().off);
+        // Without a power button there'd be no way back on.
+        dashboard.youtube.set_tv(None);
+        assert!(!dashboard.youtube.is_off());
+        assert!(actions(&dashboard).contains(&Action::YoutubePlay));
+    }
+
+    #[test]
+    fn a_hologram_has_bars_and_only_its_base_when_off() {
+        let mut dashboard = in_a_tv(0);
+        dashboard.youtube.set_tv(Some(Tv {
+            spec: Choice::new("hologram").unwrap().load().unwrap().spec,
+            image: Image {
+                width: 1,
+                height: 1,
+                pixels: vec![0xFF00_FF00],
+            },
+        }));
+        assert_eq!(dashboard.visualizer_areas(WIDGET).len(), 1);
+        switch(&mut dashboard);
+        assert_eq!(dashboard.visualizer_areas(WIDGET).len(), 0);
+        let mut pixels = vec![0_u32; 625 * 475];
+        let mut canvas = Canvas::new(625, 475, &mut pixels).unwrap();
+        canvas.fill(Rgb::BLACK);
+        dashboard.draw(WIDGET, &mut canvas, 1.0, Rgb::BLACK);
+        let green = |row: usize| (pixels[625 * row + 5] >> 8) & 0xFF;
+        assert_eq!(green(400), 0, "folded away");
+        assert_eq!(green(450), 115, "dimmed");
+    }
+
+    #[test]
+    fn lamps_light_from_the_bottom() {
+        let mut pixels = vec![0_u32; 10 * 90];
+        let mut lit = |level: f64| {
+            let mut canvas = Canvas::new(10, 90, &mut pixels).unwrap();
+            canvas.fill(Rgb::BLACK);
+            let area = Area {
+                x0: 0.0,
+                y0: 0.0,
+                x1: 10.0,
+                y1: 90.0,
+            };
+            let mut pen = Pen {
+                canvas: &mut canvas,
+                scale: 1.0,
+                background: Rgb::BLACK,
+                origin: (0.0, 0.0),
+                labels: Vec::new(),
+                hits: Vec::new(),
+            };
+            super::draw_lamps(&mut pen, area, (3, Some(super::INK)), level);
+            // The middles of the lamps, bottom first.
+            [77, 44, 12].map(|row| pixels[row * 10 + 5] & 0xFF > 0x80)
+        };
+        assert_eq!(lit(0.0), [false; 3]);
+        assert_eq!(lit(0.5), [true, false, false]);
+        assert_eq!(lit(1.0), [true; 3]);
+    }
+
     #[test]
     fn long_names_are_cut_off() {
         assert_eq!(super::fit("ABC", 10.0, 100.0), "ABC");
@@ -805,8 +1095,8 @@ mod tests {
         let mut pixels = vec![0_u32; 625 * 475];
         let mut canvas = Canvas::new(625, 475, &mut pixels).unwrap();
         green.draw(WIDGET, &mut canvas, 1.0, Rgb::BLACK);
-        // All but the dials' pointers.
+        // All but the dials' pointers and the level meter.
         let other = pixels.iter().filter(|p| **p & 0xFF_FFFF != 0xFF00);
-        assert!(other.count() < 200);
+        assert!(other.count() < 3_000);
     }
 }

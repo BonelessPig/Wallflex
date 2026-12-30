@@ -119,7 +119,10 @@ watch videos on the desktop. It plays on a vintage TV. Copy a link, then
 click **PASTE LINK** under the screen. Point at the video for the site's
 own controls (pause, captions, quality); click the progress bar to skip
 (dragging it doesn't work). **CLOSE** ends the video and frees its
-memory.
+memory. The **power button** does too, and turns the TV itself off: the
+vintage one's screen goes black, and the hologram folds away until only
+its projector is left. Click it again to turn the TV on and carry on with
+what was playing. If it's off when Wallflex closes, it stays off.
 
 #### Channels
 
@@ -205,6 +208,11 @@ channel_dial = [1200, 200, 60]  # optional: across, down, radius
 volume_dial = [1200, 400, 60]   # optional
 pointer = "#E6FEFF"             # optional: colour of the dials' pointers
 backing = 45                    # optional: how black the screen is when off
+power = [1200, 600, 24]         # optional: the power button
+bars = [1120, 480, 160, 80]     # optional: bars that move with the sound
+bars_color = "#5FF4FF"          # optional: green to red if left out
+bars_lamps = 9                  # optional: bars made of this many lamps
+folds_into = 996                # optional: for a hologram, see below
 ```
 
 `corner` (0 to 50) and `bulge` (0 to 20, for a picture tube's curved
@@ -214,8 +222,12 @@ Best is a screen 16 wide by 9 tall; a taller one, up to square, shows
 black above and below. Without `controls`, PASTE LINK and CLOSE go in a
 strip under the TV. Draw the dials without a pointer: Wallflex draws it,
 and turns it. Without a dial, its buttons (CH- CH+ or VOL- VOL+) go with
-the others. If something's wrong with a TV, the video shows
-without one and `wallflex.log` says why. After changing the files, save
+the others. Wallflex also draws the sign on the power button; without
+`power`, the TV is always on. Turning it off collapses the picture to a
+dot, like an old picture tube. With `folds_into`, everything above that
+height (pixels from the top) folds down to it instead, and only what's
+below stays: for a hologram, where its projector starts. If something's
+wrong with a TV, the video shows without one and `wallflex.log` says why. After changing the files, save
 the config again to load them.
 
 ### Guides

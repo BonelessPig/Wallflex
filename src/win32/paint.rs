@@ -255,6 +255,22 @@ impl Painter {
         self.rects_of(|widget| dashboard.visualizer_areas(widget))
     }
 
+    /// Whether this monitor shows anything that moves with the sound.
+    pub fn shows_sound(&self, dashboard: &Dashboard) -> bool {
+        self.slots
+            .iter()
+            .any(|s| !dashboard.visualizer_areas(s.placement.widget).is_empty())
+    }
+
+    /// The areas of the `YouTube` widgets that change while the TV turns
+    /// on or off, in client pixels.
+    pub fn youtube_power_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
+        self.rects_of(|widget| match widget {
+            Widget::Youtube(width) => vec![dashboard.youtube.power_area(width)],
+            _ => Vec::new(),
+        })
+    }
+
     /// The areas of the `YouTube` widgets that change with the button
     /// under the pointer, in client pixels.
     pub fn youtube_highlight_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
@@ -268,13 +284,6 @@ impl Painter {
     /// pixels.
     pub fn quick_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
         self.rects_of(|widget| dashboard.quick_areas(widget))
-    }
-
-    /// Whether this monitor shows `widget`.
-    pub fn shows(&self, widget: Widget) -> bool {
-        self.slots
-            .iter()
-            .any(|slot| slot.placement.widget == widget)
     }
 
     /// Where widgets with hover highlights (Discord, guides,

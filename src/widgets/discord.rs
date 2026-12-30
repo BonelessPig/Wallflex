@@ -211,6 +211,8 @@ pub enum Action {
     YoutubeSignIn,
     /// The `YouTube` widget: turn a dial, up or down.
     YoutubeTurn(super::youtube::Knob, super::youtube::Turn),
+    /// Turn the TV on or off.
+    YoutubePower,
 }
 
 /// The widget's state: the session's view plus what the wallpaper kept
@@ -583,6 +585,7 @@ impl DiscordUi {
             | Action::YoutubePaste
             | Action::YoutubeClose
             | Action::YoutubeSignIn
+            | Action::YoutubePower
             | Action::YoutubeTurn(..) => {}
         }
         if self.is_open() && self.page() == Page::Inbox {

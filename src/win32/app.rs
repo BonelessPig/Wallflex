@@ -8,7 +8,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use windows::Win32::Foundation::{
     HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM,
@@ -93,6 +93,8 @@ const VISUALIZER_TIMER: usize = 5;
 const WAKE_TIMER: usize = 6;
 /// How often to check that, in milliseconds.
 const WAKE_CHECK_MS: u32 = 1_000;
+/// Timer for the frames of the TV turning on or off.
+const POWER_TIMER: usize = 7;
 
 /// Health checks to skip after a failed attempt, so a desktop that won't
 /// split is asked again every 30 seconds rather than every 5.
@@ -191,7 +193,7 @@ struct State {
     last_frame: Option<Instant>,
     /// Sensor ticks so far, to know which are full readings.
     sensor_ticks: u32,
-    /// The audio capture, while a layout has a visualizer.
+    /// The audio capture, while something shown moves with the sound.
     audio: Option<AudioTap>,
     /// What's playing, watched while a layout has a visualizer.
     media: Option<MediaWatcher>,
@@ -212,8 +214,22 @@ struct State {
     cpu_meter: CpuMeter,
     /// The video player, while a video is open.
     player: Option<Player>,
+    /// The TV being turned on or off.
+    power: PowerSwitch,
     /// The config's link and channels last applied; `None`: not yet.
     lineup_applied: Option<Lineup>,
+}
+
+/// The TV being turned on or off.
+#[derive(Default)]
+struct PowerSwitch {
+    /// It goes off once the player, which covers the screen, has closed.
+    waits: bool,
+    /// The last frame of it turning on or off.
+    frame: Option<Instant>,
+    /// Which `YouTube` widget was playing when it was turned off, to
+    /// carry on when it's turned on.
+    resume: Option<usize>,
 }
 
 /// The config file and when it was last loaded.
@@ -591,13 +607,16 @@ unsafe extern "system" fn controller_proc(
         WM_DESTROY => {
             drop(take_surfaces());
             stop_discord();
-            STATE.with(|state| {
-                if let Ok(mut state) = state.try_borrow_mut() {
-                    state.tray = None;
-                    state.mouse_hook = None;
-                    state.player = None;
-                }
+            let threads = STATE.with(|state| {
+                let mut state = state.try_borrow_mut().ok()?;
+                state.tray = None;
+                state.mouse_hook = None;
+                state.player = None;
+                Some((state.audio.take(), state.media.take()))
             });
+            // Left to the thread-local's own drop, they'd be waited for
+            // after Windows has killed them, which panics.
+            drop(threads);
             // SAFETY: plain value; ends the message loop.
             unsafe { PostQuitMessage(0) };
             return LRESULT(0);
@@ -642,6 +661,7 @@ fn on_timer(hwnd: HWND, timer: usize) {
         FRAME_TIMER => on_frame(hwnd),
         VISUALIZER_TIMER => on_visualizer_frame(hwnd),
         WAKE_TIMER => check_cover(hwnd),
+        POWER_TIMER => on_power_frame(hwnd),
         _ => {}
     }
 }
@@ -746,31 +766,41 @@ fn on_health_tick(hwnd: HWND) {
     }
 }
 
-/// Starts or stops the audio capture: it runs only while a layout has a
-/// visualizer.
+/// Starts or stops listening to the sound to suit the settings.
 fn apply_audio_settings() {
-    let controller = CONTROLLER.load(Ordering::Acquire);
     STATE.with(|state| {
-        let Ok(mut state) = state.try_borrow_mut() else {
-            return;
-        };
-        let wanted = state.sleep == Sleep::Awake
-            && state.settings.layouts.iter().any(|layout| {
-                layout
-                    .widgets
-                    .iter()
-                    .any(|p| p.widget == Widget::Visualizer)
-            });
-        if wanted && state.audio.is_none() {
-            let notify =
-                HWND(std::ptr::with_exposed_provenance_mut(controller));
-            state.audio = Some(AudioTap::start(notify, WM_AUDIO));
-            state.media = Some(MediaWatcher::start(notify, WM_MEDIA));
-        } else if !wanted {
-            state.audio = None;
-            state.media = None;
+        if let Ok(mut state) = state.try_borrow_mut() {
+            set_audio(&mut state);
         }
     });
+}
+
+/// Listens to the sound while a layout has something that moves with it
+/// (the visualizer, or a TV with bars that's on), and watches what's
+/// playing while one has the visualizer.
+fn set_audio(state: &mut State) {
+    let controller = CONTROLLER.load(Ordering::Acquire);
+    let notify = HWND(std::ptr::with_exposed_provenance_mut(controller));
+    let awake = state.sleep == Sleep::Awake;
+    let shown = |wanted: &dyn Fn(Widget) -> bool| {
+        let layouts = state.settings.layouts.iter();
+        let mut widgets = layouts.flat_map(|layout| &layout.widgets);
+        awake && widgets.any(|placement| wanted(placement.widget))
+    };
+    let dashboard = &state.dashboard;
+    let sound = shown(&|w| !dashboard.visualizer_areas(w).is_empty());
+    let media = shown(&|w| w == Widget::Visualizer);
+    if !sound {
+        state.audio = None;
+        state.dashboard.rest_visualizer();
+    } else if state.audio.is_none() {
+        state.audio = Some(AudioTap::start(notify, WM_AUDIO));
+    }
+    if !media {
+        state.media = None;
+    } else if state.media.is_none() {
+        state.media = Some(MediaWatcher::start(notify, WM_MEDIA));
+    }
 }
 
 /// What's playing changed: shows it under the visualizer.
@@ -866,15 +896,16 @@ fn check_fullscreen(hwnd: HWND) {
         let Ok(mut state) = state.try_borrow_mut() else {
             return (false, false);
         };
-        // Only a window covering a monitor that shows the visualizer
-        // hides it; a full-screen video on another monitor doesn't.
-        let fullscreen =
-            front.is_some_and(|window| {
-                state
-                    .surfaces
-                    .iter()
-                    .any(|s| s.visualizer_hidden_by(window))
-            }) || all_resting(&state.surfaces, Surface::shows_visualizer);
+        // Only a window covering a monitor that shows the visualizer (or
+        // a TV's bars) hides it; a full-screen video on another monitor doesn't.
+        let fullscreen = front.is_some_and(|window| {
+            state
+                .surfaces
+                .iter()
+                .any(|s| s.sound_hidden_by(&state.dashboard, window))
+        }) || all_resting(&state.surfaces, |s| {
+            s.shows_sound(&state.dashboard)
+        });
         let was = state.fullscreen;
         state.fullscreen = fullscreen;
         let stop = fullscreen && state.visualizer_running;
@@ -1042,7 +1073,7 @@ fn covered(monitor: Rect) -> bool {
 
 /// Whether there are surfaces that `pick` chooses and all of them are
 /// resting.
-fn all_resting(surfaces: &[Surface], pick: fn(&Surface) -> bool) -> bool {
+fn all_resting(surfaces: &[Surface], pick: impl Fn(&Surface) -> bool) -> bool {
     let mut picked = surfaces.iter().filter(|s| pick(s)).peekable();
     picked.peek().is_some() && picked.all(Surface::is_resting)
 }
@@ -1306,9 +1337,10 @@ fn take_surfaces() -> Vec<Surface> {
 fn rebuild() {
     drop(take_surfaces());
     apply_discord_settings();
-    apply_audio_settings();
     apply_performance_settings();
     apply_youtube_settings();
+    // After the TV is known, as it may have bars.
+    apply_audio_settings();
     STATE.with(|state| {
         if let Ok(mut state) = state.try_borrow_mut() {
             let kbps = state.settings.net_max_mbps.map(|mbps| mbps * 1_000.0);
@@ -1661,6 +1693,7 @@ fn on_youtube_click(state: &mut State, action: &Action, point: POINT) -> bool {
             state.player = None;
             state.dashboard.youtube.set_playing(false);
         }
+        Action::YoutubePower => switch_power(state),
         Action::YoutubeSignIn => {
             let source = state.dashboard.youtube.source();
             if let Some(Err(error)) = source.map(open_window) {
@@ -1708,16 +1741,23 @@ fn youtube_spots(state: &State) -> Vec<(Rect, Rect)> {
         .collect()
 }
 
-/// Plays the current link on the `YouTube` widget at `point`, starting
-/// the player if it isn't running.
+/// Plays the current link on the `YouTube` widget at `point`.
 fn play_video(state: &mut State, point: POINT) {
     let spot = youtube_spots(state)
-        .into_iter()
-        .enumerate()
-        .find(|(_, (whole, _))| whole.contains(point.x, point.y))
-        .map(|(spot, (_, video))| {
-            (spot, video, state.dashboard.youtube.shape())
-        });
+        .iter()
+        .position(|(whole, _)| whole.contains(point.x, point.y));
+    if let Some(spot) = spot {
+        play_on(state, spot);
+    }
+}
+
+/// Plays the current link on `YouTube` widget number `spot`, starting
+/// the player if it isn't running.
+fn play_on(state: &mut State, spot: usize) {
+    let shape = state.dashboard.youtube.shape();
+    let spot = youtube_spots(state)
+        .get(spot)
+        .map(|&(_, video)| (spot, video, shape));
     let tuned = state.dashboard.youtube.tuned();
     let url = tuned.source.map(|source| source.play_url());
     let (Some(spot), Some(url), Some(host)) = (spot, url, state.host) else {
@@ -1746,6 +1786,86 @@ fn play_video(state: &mut State, point: POINT) {
     }
     state.dashboard.youtube.set_note(None);
     state.dashboard.youtube.set_playing(true);
+}
+
+/// Turns the TV on or off. Turning it off closes the player; turning it
+/// on again carries on with what was playing.
+fn switch_power(state: &mut State) {
+    state.dashboard.youtube.switch_power();
+    state.power.waits = false;
+    if state.dashboard.youtube.is_off()
+        && let Some(player) = state.player.take()
+    {
+        state.power.resume = Some(player.spot());
+        // The screen is under the player's window until it has closed.
+        state.power.waits = true;
+        state.dashboard.youtube.set_playing(false);
+    }
+    remember_tuned(state);
+    set_audio(state);
+    if !state.power.waits {
+        start_power_frames(state);
+    }
+}
+
+/// Starts the frames of the TV turning on or off, or in Light jumps to
+/// the end.
+fn start_power_frames(state: &mut State) {
+    state.power.waits = false;
+    state.power.frame = Some(Instant::now());
+    let level = current_level_of(state.governor.as_ref());
+    if level == Level::Light {
+        state.dashboard.youtube.advance_power(Duration::MAX);
+        finish_power(state);
+        return;
+    }
+    repaint_youtube(state);
+    let address = CONTROLLER.load(Ordering::Acquire);
+    let hwnd = HWND(std::ptr::with_exposed_provenance_mut(address));
+    // SAFETY: our own window; no callback, so WM_TIMER is posted.
+    let timer =
+        unsafe { SetTimer(Some(hwnd), POWER_TIMER, level.frame_ms(), None) };
+    if timer == 0 {
+        state.dashboard.youtube.advance_power(Duration::MAX);
+        finish_power(state);
+    }
+}
+
+/// One frame of the TV turning on or off.
+fn on_power_frame(hwnd: HWND) {
+    let moving = STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return true;
+        };
+        let now = Instant::now();
+        let last = state.power.frame.replace(now).unwrap_or(now);
+        let elapsed = now.duration_since(last);
+        let moving = state.dashboard.youtube.advance_power(elapsed);
+        if moving {
+            for surface in &state.surfaces {
+                surface.invalidate_youtube_power(&state.dashboard);
+            }
+        } else {
+            finish_power(&mut state);
+        }
+        moving
+    });
+    if !moving {
+        // SAFETY: our own timer; failure only means it was already gone.
+        let _ = unsafe { KillTimer(Some(hwnd), POWER_TIMER) };
+    }
+}
+
+/// The TV has finished turning on or off: brings back the buttons and
+/// what was playing if it's on.
+fn finish_power(state: &mut State) {
+    if !state.dashboard.youtube.is_off() {
+        set_audio(state);
+        if let Some(spot) = state.power.resume.take() {
+            play_on(state, spot);
+        }
+    }
+    repaint_youtube(state);
 }
 
 /// Puts the player back over its widget after the widgets moved, or
@@ -1781,6 +1901,9 @@ fn on_player_end(id: usize) {
         }
         state.player = None;
         state.dashboard.youtube.set_playing(false);
+        if state.power.waits {
+            start_power_frames(&mut state);
+        }
         repaint_youtube(&state);
     });
 }
