@@ -257,8 +257,9 @@ pub enum Widget {
     Info,
     /// Discord: your call, notifications and more.
     Discord,
-    /// Music visualizer: bars for what's playing.
-    Visualizer,
+    /// Music visualizer: bars for what's playing. 0 is plain bars, 1 the
+    /// first of the record and tape players in use, and so on.
+    Visualizer(u8),
     /// A book icon that opens the guides reader.
     Guides,
     /// A `YouTube` video this many units wide, and any TV round it.
@@ -698,9 +699,10 @@ impl Dashboard {
         self.visualizer.advance(elapsed);
     }
 
-    /// Makes the visualizer a record or tape player, or plain (`None`).
-    pub fn set_player(&mut self, player: Option<crate::deck::Deck>) {
-        self.visualizer.set_deck(player);
+    /// Takes the record and tape players in use, in the order of
+    /// [`Widget::Visualizer`]'s numbers; `None` shows plain bars.
+    pub fn set_players(&mut self, players: Vec<Option<crate::deck::Deck>>) {
+        self.visualizer.set_decks(players);
     }
 
     /// Puts the panel on a computer monitor, or not (`None`).
@@ -739,7 +741,7 @@ impl Dashboard {
     /// bars; nothing elsewhere.
     pub fn visualizer_areas(&self, widget: Widget) -> Vec<Area> {
         match widget {
-            Widget::Visualizer => self.visualizer.moving_areas(),
+            Widget::Visualizer(look) => self.visualizer.moving_areas(look),
             Widget::Youtube(width) => {
                 self.youtube.bars_area(width).into_iter().collect()
             }
@@ -806,7 +808,7 @@ impl Dashboard {
             | Widget::Gpu(_)
             | Widget::Info
             | Widget::Discord
-            | Widget::Visualizer
+            | Widget::Visualizer(_)
             | Widget::Guides
             | Widget::Youtube(_) => Vec::new(),
         }
@@ -887,7 +889,7 @@ impl Dashboard {
                 }
             }
             Widget::Info => (PANEL_W, INFO_H),
-            Widget::Visualizer => self.visualizer.size(),
+            Widget::Visualizer(look) => self.visualizer.size(look),
             Widget::Discord => self.discord.size(),
             Widget::Guides => guides::size(),
             Widget::Youtube(width) => self.youtube.size(width),
@@ -930,7 +932,7 @@ impl Dashboard {
                 }
             }
             Widget::Info => self.draw_info(&mut pen),
-            Widget::Visualizer => self.visualizer.draw(&mut pen),
+            Widget::Visualizer(look) => self.visualizer.draw(&mut pen, look),
             Widget::Discord => self.discord.draw(&mut pen),
             Widget::Guides => guides::draw(&mut pen, self.guides_hover),
             Widget::Youtube(width) => {

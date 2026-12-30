@@ -113,12 +113,15 @@ music apps, then browsers). It uses no CPU while it's quiet, and rests
 while a full-screen window covers its monitor.
 
 It can also be an old music player. Pick its **look** in the settings
-app, or add this to the config:
+app, or give the widget a `style` in the config:
 
 ```toml
-[visualizer]
+[[layout.widget]]
+kind = "visualizer"
 style = "turntable"
 ```
+
+Each visualizer has its own.
 
 - `turntable`: a record player. The album art turns as the record's
   label, and the arm swings over the record while there's sound.
@@ -126,6 +129,9 @@ style = "turntable"
 - `cassette`: a cassette deck.
 - `eight-track`: an 8-track player, whose lamp moves on with each song.
 - `none`: plain bars.
+
+`style` in a `[visualizer]` section is for the ones that don't have
+their own.
 
 #### Your own players
 
@@ -164,7 +170,10 @@ Add a widget with `kind = "youtube"` (**TV** in the settings app) to
 watch videos on the desktop. It plays on a vintage TV. Copy a link, then
 click **PASTE LINK** under the screen. Point at the video for the site's
 own controls (pause, captions, quality); click the progress bar to skip
-(dragging it doesn't work). **CLOSE** ends the video and frees its
+(dragging it doesn't work). Click a suggested video and it plays on the
+TV too; clicking the title of the one that's on shows its own page on
+the TV, which also helps when a video says it can only be watched on
+YouTube. Links to other websites open in your browser. **CLOSE** ends the video and frees its
 memory. The **power button** does too, and turns the TV itself off: the
 vintage one's screen goes black, and the hologram folds away until only
 its projector is left. Click it again to turn the TV on and carry on with

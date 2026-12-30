@@ -28,12 +28,11 @@ use webview2_com::{
     WebResourceRequestedEventHandler, take_pwstr,
 };
 use windows::Win32::Foundation::{E_OUTOFMEMORY, E_POINTER, HWND, RECT};
-use windows::Win32::UI::Shell::{SHCreateMemStream, ShellExecuteW};
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 use crate::outline;
-use crate::player::{Shape, VOLUME_MAX};
+use crate::player::{LINK, Shape, VOLUME_MAX};
 
 /// The page's address. Only this program ever sees it, apart from
 /// the embedded player, which gets the host as the page the video is on.
@@ -133,7 +132,7 @@ impl WebView {
     }
 
     /// Hooks up the browser's events: serves the page, keeps the browser
-    /// on it, sends links to the default browser and refuses permissions
+    /// on it, passes links on to Wallflex and refuses permissions
     /// (nobody could see the question).
     fn listen(
         &self,
@@ -192,7 +191,8 @@ impl WebView {
                     args.SetHandled(true)?;
                     let mut uri = PWSTR::null();
                     args.Uri(&raw mut uri)?;
-                    open_in_browser(&take_pwstr(uri));
+                    // Wallflex decides, as it keeps what's on.
+                    println!("{LINK}{}", take_pwstr(uri));
                     Ok(())
                 })),
                 &raw mut token,
@@ -469,26 +469,6 @@ fn navigation_handler(
         }
         Ok(())
     }))
-}
-
-/// Opens a link from the player ("Watch on `YouTube`") in the default
-/// browser. Only web links: anything else could start a program.
-fn open_in_browser(url: &str) {
-    if !url.starts_with("https://") {
-        return;
-    }
-    // SAFETY: the strings outlive the call; the result only says whether
-    // it worked, and there's nothing to do if it didn't.
-    let _ = unsafe {
-        ShellExecuteW(
-            None,
-            w!("open"),
-            &HSTRING::from(url),
-            PCWSTR::null(),
-            PCWSTR::null(),
-            SW_SHOWNORMAL,
-        )
-    };
 }
 
 /// Starts `WebView2`'s browser, keeping its data in `data_dir`.

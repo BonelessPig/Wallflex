@@ -39,15 +39,17 @@ patch number (0.x.**y**) for fixes only.
   goes through them, and the bottom one is the volume: click a dial's
   right or left side, or turn the mouse wheel over it. TVs without dials
   get buttons instead. **PASTE LINK** takes all these links too.
+- Suggested videos you click play on the TV, and it remembers them.
+  Clicking a video's title shows its page on the TV. Only links to other
+  websites open in your browser.
 - **SIGN IN** on the TV (and **Open / sign in** on the Channels tab) opens
   a site in an ordinary window, for the ones that need an account.
-
 - Retro looks for the music visualizer: a record player (the album art
   turns as the record's label and the arm swings over when music
   plays), a pocket cassette player, a cassette deck and an 8-track
-  player. Pick one in the settings app or with `[visualizer] style`;
-  plain bars stay the default. You can add your own (see "Your own
-  players" in `SETUP.md`).
+  player. Pick one in the settings app or with `style` in the widget, so
+  each visualizer can have its own; plain bars stay the default. You can
+  add your own (see "Your own players" in `SETUP.md`).
 - The panel can be shown on an old computer monitor, `style = "crt"` in
   `[panel]` or in the settings app. It grows with the panel, and you can
   add your own (see "Your own monitors" in `SETUP.md`).

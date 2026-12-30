@@ -8,6 +8,9 @@ use std::str::FromStr;
 /// The player's window class, so Wallflex knows its window when checking
 /// what's just below the icons.
 pub const CLASS: &str = "WallflexPlayer";
+/// What the player writes before the address of a link that was clicked,
+/// on a line of its standard output; other lines are for the log.
+pub const LINK: &str = "link ";
 /// Longest address the player will open.
 const ADDRESS_MAX: usize = 2_000;
 /// Loudest volume.

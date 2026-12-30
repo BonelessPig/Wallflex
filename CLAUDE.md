@@ -267,7 +267,9 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   command per line on its stdin (`src/player.rs`, which both programs
   include, the player by `#[path]`). Closing that pipe ends it, so it
   can't outlive Wallflex; its stdout goes to the log, and its end posts
-  `WM_PLAYER` with its process id. It puts a layered child window with
+  `WM_PLAYER` with its process id. A link that wants a new window is
+  written there as `link <address>` (`WM_PLAYER_LINK`), and
+  `Source::follow` decides: on the TV, or in the browser. It puts a layered child window with
   a WebView2 control in the desktop host, just below the icons, over
   only the video (the button row is Wallflex's, so nothing covers
   YouTube's player); `check` in `app.rs` expects it in front of the
@@ -328,7 +330,9 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
 - `src/skin.rs`: what every look shares (a PNG plus a TOML, built in or
   from a folder next to the config): `Kind`, `Choice`, loading, listing
   and checking places. `src/tv.rs` is the TVs; `src/deck.rs` the
-  visualizer's players (`[visualizer] style`, `assets/players/`,
+  visualizer's players (each widget's `style`, `[visualizer] style` for
+  those without; `Widget::Visualizer(n)` is `Settings::players[n - 1]`,
+  0 plain; `assets/players/`,
   `Players\`); `src/crt.rs` the panel's monitors (`[panel] style`,
   `assets/monitors/`, `Monitors\`). Draw one with `tools\render-tv.ps1
   <name> <tvs|players|monitors>`; the settings app lists them from

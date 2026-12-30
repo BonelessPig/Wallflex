@@ -149,14 +149,78 @@ pub struct Visualizer {
     spectrum: Spectrum,
     /// What's playing, if anything.
     now: Option<NowPlaying>,
+    /// The looks it's shown in: plain bars first, then the players the
+    /// config's widgets use, in the order of [`Widget::Visualizer`]'s
+    /// numbers.
+    ///
+    /// [`Widget::Visualizer`]: super::Widget::Visualizer
+    looks: Vec<Look>,
+}
+
+/// One look, and what moves in it by itself.
+#[derive(Default)]
+struct Look {
+    /// The record or tape player it is; `None`: plain bars.
+    deck: Option<Deck>,
+    /// The player's moving parts.
+    turning: Turning,
     /// How far a long title has scrolled (units).
     scrolled: f64,
     /// How long it has rested at its start.
     rested: Duration,
-    /// The record or tape player it is.
-    deck: Option<Deck>,
-    /// The player's moving parts.
-    turning: Turning,
+}
+
+impl Look {
+    /// The title is back at its start.
+    fn rewind(&mut self) {
+        self.scrolled = 0.0;
+        self.rested = Duration::ZERO;
+    }
+
+    /// Moves a long title along by `elapsed`, resting at its start each
+    /// time round; `trip` is how far that is, `None` if it fits.
+    fn scroll(&mut self, trip: Option<f64>, elapsed: Duration) {
+        let Some(trip) = trip else {
+            return;
+        };
+        if self.rested < SCROLL_PAUSE {
+            self.rested = self.rested.saturating_add(elapsed);
+            return;
+        }
+        self.scrolled += SCROLL_SPEED * elapsed.as_secs_f64();
+        if self.scrolled >= trip {
+            self.rewind();
+        }
+    }
+
+    /// The title in its box, scrolling if it's too long.
+    fn draw_title(
+        &self,
+        pen: &mut Pen<'_, '_>,
+        line: Line,
+        ink: (Rgb, f64),
+        title: &str,
+    ) {
+        let Line { area, size } = line;
+        let at = (area.x0 - self.scrolled, area.y0 + size);
+        pen.text_clipped(at, size, ink, area, title);
+        if let Some(trip) = line.trip(title) {
+            // The next time round, following on.
+            pen.text_clipped((at.0 + trip, at.1), size, ink, area, title);
+        }
+    }
+}
+
+/// Where `look`'s title goes, if it's shown; `plain` is the box under
+/// the plain bars.
+fn title_line(look: &Look, plain: Area) -> Option<Line> {
+    if let Some(deck) = &look.deck {
+        return deck.spec.title.map(Line::filling);
+    }
+    Some(Line {
+        area: plain,
+        size: TITLE_SIZE,
+    })
 }
 
 /// A line of text in a box: where the box is and the text's size.
@@ -189,10 +253,7 @@ impl Default for Visualizer {
             levels: [0.0; BANDS],
             spectrum: Spectrum::default(),
             now: None,
-            scrolled: 0.0,
-            rested: Duration::ZERO,
-            deck: None,
-            turning: Turning::default(),
+            looks: vec![Look::default()],
         }
     }
 }
@@ -211,18 +272,34 @@ impl Visualizer {
         }
     }
 
-    /// Becomes a record or tape player, or plain (`None`).
-    pub fn set_deck(&mut self, deck: Option<Deck>) {
-        self.deck = deck;
+    /// Takes the players the config's widgets use. One that couldn't be
+    /// loaded (`None`) shows plain bars.
+    pub fn set_decks(&mut self, decks: Vec<Option<Deck>>) {
+        let with = |deck| Look {
+            deck,
+            ..Look::default()
+        };
+        self.looks = std::iter::once(None).chain(decks).map(with).collect();
+    }
+
+    /// Look number `number`.
+    fn look(&self, number: u8) -> Option<&Look> {
+        self.looks.get(usize::from(number))
     }
 
     /// Moves what isn't the bars on by `elapsed`: a long title and the
-    /// player's parts.
+    /// players' parts.
     pub fn advance(&mut self, elapsed: Duration) {
-        self.scroll(elapsed);
-        if let Some(deck) = &self.deck {
-            let sound = self.levels.iter().any(|l| *l >= RESTING);
-            self.turning.advance(&deck.spec, sound, elapsed);
+        let sound = self.levels.iter().any(|l| *l >= RESTING);
+        let plain = self.title_box();
+        let title = self.now.as_ref().map(|now| now.title.as_str());
+        for look in &mut self.looks {
+            let line = title_line(look, plain);
+            let trip = title.and_then(|title| line?.trip(title));
+            look.scroll(trip, elapsed);
+            if let Some(deck) = &look.deck {
+                look.turning.advance(&deck.spec, sound, elapsed);
+            }
         }
     }
 
@@ -232,9 +309,10 @@ impl Visualizer {
             MediaChange::Nothing => self.now = None,
             MediaChange::Song(song) => {
                 self.now = Some(song);
-                self.turning.next_song();
-                self.scrolled = 0.0;
-                self.rested = Duration::ZERO;
+                for look in &mut self.looks {
+                    look.turning.next_song();
+                    look.rewind();
+                }
             }
             MediaChange::Playing(playing) => {
                 if let Some(now) = self.now.as_mut() {
@@ -242,30 +320,6 @@ impl Visualizer {
                 }
             }
         }
-    }
-
-    /// Moves a long title along by `elapsed`, resting at its start each
-    /// time round.
-    fn scroll(&mut self, elapsed: Duration) {
-        let Some(loop_length) = self.scroll_length() else {
-            return;
-        };
-        if self.rested < SCROLL_PAUSE {
-            self.rested = self.rested.saturating_add(elapsed);
-            return;
-        }
-        self.scrolled += SCROLL_SPEED * elapsed.as_secs_f64();
-        if self.scrolled >= loop_length {
-            self.scrolled = 0.0;
-            self.rested = Duration::ZERO;
-        }
-    }
-
-    /// One trip round a scrolling title (its width plus the gap), or
-    /// `None` if it fits.
-    fn scroll_length(&self) -> Option<f64> {
-        let now = self.now.as_ref()?;
-        self.title_line()?.trip(&now.title)
     }
 
     /// Where the bars start: right of the thumbnail when there is one.
@@ -279,21 +333,27 @@ impl Visualizer {
         }
     }
 
-    /// The widget's size, now-playing lines and thumbnail included.
-    pub fn size(&self) -> (f64, f64) {
-        if let Some(deck) = &self.deck {
+    /// Look `number`'s size, now-playing lines and thumbnail included.
+    pub fn size(&self, number: u8) -> (f64, f64) {
+        if let Some(deck) = self.look(number).and_then(|l| l.deck.as_ref()) {
             return deck.spec.size;
         }
         let lines = if self.now.is_some() { NOW_H } else { 0.0 };
         (self.bars_left() + width(), total_height() + lines)
     }
 
-    /// The areas frames change: the bars, and a scrolling title.
-    pub fn moving_areas(&self) -> Vec<Area> {
-        let title = self.scroll_length().and(self.title_line());
-        let title = title.map(|line| line.area);
-        if let Some(deck) = &self.deck {
-            let mut areas = self.turning.moving_areas(&deck.spec);
+    /// The areas of look `number` that frames change: the bars, and a
+    /// scrolling title.
+    pub fn moving_areas(&self, number: u8) -> Vec<Area> {
+        let Some(look) = self.look(number) else {
+            return Vec::new();
+        };
+        let title = self.now.as_ref().and_then(|now| {
+            let line = title_line(look, self.title_box())?;
+            line.trip(&now.title).map(|_| line.area)
+        });
+        if let Some(deck) = &look.deck {
+            let mut areas = look.turning.moving_areas(&deck.spec);
             areas.extend(deck.spec.bars);
             areas.extend(title);
             return areas;
@@ -307,17 +367,6 @@ impl Visualizer {
         }];
         areas.extend(title);
         areas
-    }
-
-    /// Where the title goes, if it's shown.
-    fn title_line(&self) -> Option<Line> {
-        if let Some(deck) = &self.deck {
-            return deck.spec.title.map(Line::filling);
-        }
-        Some(Line {
-            area: self.title_box(),
-            size: TITLE_SIZE,
-        })
     }
 
     /// The box the title shows in under the plain bars.
@@ -339,14 +388,18 @@ impl Visualizer {
 
     /// Whether every bar has come to rest (no need for more frames).
     pub fn is_resting(&self) -> bool {
-        let settled = self.deck.is_none() || self.turning.is_resting();
-        settled && self.levels.iter().all(|l| *l < RESTING)
+        let settled =
+            |look: &Look| look.deck.is_none() || look.turning.is_resting();
+        self.looks.iter().all(settled)
+            && self.levels.iter().all(|l| *l < RESTING)
     }
 
     /// Drops every bar (when the music is paused for a game, say).
     pub fn rest(&mut self) {
         self.levels = [0.0; BANDS];
-        self.turning.rest();
+        for look in &mut self.looks {
+            look.turning.rest();
+        }
     }
 
     /// Sample bars for `--preview`: a gentle hill, with a sample song
@@ -370,7 +423,9 @@ impl Visualizer {
             playing: true,
             thumbnail: crate::image::Image::from_pbgra(edge, edge, &bytes),
         });
-        self.turning.show_demo();
+        for look in &mut self.looks {
+            look.turning.show_demo();
+        }
         for (index, level) in (0_u32..).zip(self.levels.iter_mut()) {
             let x = f64::from(index) / 31.0;
             *level = 0.25
@@ -378,11 +433,14 @@ impl Visualizer {
         }
     }
 
-    /// Draws the thumbnail, the bars from the bottom up, the frequency
+    /// Draws look `number`: the thumbnail, the bars from the bottom up, the frequency
     /// labels and what's playing.
-    pub fn draw(&self, pen: &mut Pen<'_, '_>) {
-        if let Some(deck) = &self.deck {
-            self.draw_deck(pen, deck);
+    pub fn draw(&self, pen: &mut Pen<'_, '_>, number: u8) {
+        let Some(look) = self.look(number) else {
+            return;
+        };
+        if let Some(deck) = &look.deck {
+            self.draw_deck(pen, look, deck);
             return;
         }
         if let Some(image) =
@@ -397,12 +455,12 @@ impl Visualizer {
         self.draw_bars(pen);
         draw_labels(pen);
         pen.origin = origin;
-        self.draw_now_playing(pen);
+        self.draw_now_playing(pen, look);
     }
 
     /// Draws the record or tape player it is, with the bars, album art,
     /// title and artist on it.
-    fn draw_deck(&self, pen: &mut Pen<'_, '_>, deck: &Deck) {
+    fn draw_deck(&self, pen: &mut Pen<'_, '_>, look: &Look, deck: &Deck) {
         let Deck { spec, image } = deck;
         let (x1, y1) = spec.size;
         let all = Area {
@@ -416,42 +474,25 @@ impl Visualizer {
             draw_bars(pen, area, spec.meter, &self.levels);
         }
         let art = self.now.as_ref().and_then(|now| now.thumbnail.as_ref());
-        self.turning.draw(pen, spec, art);
+        look.turning.draw(pen, spec, art);
         let Some(now) = &self.now else {
             return;
         };
         let color = spec.text.unwrap_or(INK);
         let alpha = if now.playing { 1.0 } else { QUIET };
         if let Some(line) = spec.title.map(Line::filling) {
-            self.draw_title(pen, line, (color, alpha), &now.title);
+            look.draw_title(pen, line, (color, alpha), &now.title);
         }
         if let Some(Line { area, size }) = spec.artist.map(Line::filling) {
             let at = (area.x0, area.y0 + size);
-            let look = (color, alpha * ARTIST_ALPHA);
-            pen.text_clipped(at, size, look, area, &now.artist);
-        }
-    }
-
-    /// The title in its box, scrolling if it's too long.
-    fn draw_title(
-        &self,
-        pen: &mut Pen<'_, '_>,
-        line: Line,
-        look: (Rgb, f64),
-        title: &str,
-    ) {
-        let Line { area, size } = line;
-        let at = (area.x0 - self.scrolled, area.y0 + size);
-        pen.text_clipped(at, size, look, area, title);
-        if let Some(trip) = line.trip(title) {
-            // The next time round, following on.
-            pen.text_clipped((at.0 + trip, at.1), size, look, area, title);
+            let ink = (color, alpha * ARTIST_ALPHA);
+            pen.text_clipped(at, size, ink, area, &now.artist);
         }
     }
 
     /// The title (scrolling if it's too long) and artist under the
     /// labels; dimmed while paused.
-    fn draw_now_playing(&self, pen: &mut Pen<'_, '_>) {
+    fn draw_now_playing(&self, pen: &mut Pen<'_, '_>, look: &Look) {
         let Some(now) = &self.now else {
             return;
         };
@@ -461,7 +502,7 @@ impl Visualizer {
             area: clip,
             size: TITLE_SIZE,
         };
-        self.draw_title(pen, line, (INK, alpha), &now.title);
+        look.draw_title(pen, line, (INK, alpha), &now.title);
         let artist_box = Area {
             y0: clip.y1,
             y1: clip.y1 + ARTIST_LINE,
@@ -564,5 +605,25 @@ mod tests {
             bars.feed(&[0.0; 64], 48_000);
         }
         assert!(bars.is_resting());
+    }
+
+    #[test]
+    fn looks_are_their_own() {
+        let mut bars = Visualizer::default();
+        let deck = |name| {
+            let choice = crate::skin::Choice::named(name);
+            let spec = crate::deck::load(&choice).unwrap().spec;
+            let image = crate::image::Image::from_pbgra(1, 1, &[0; 4]);
+            crate::deck::Deck {
+                spec,
+                image: image.unwrap(),
+            }
+        };
+        let decks = [Some("turntable"), None, Some("portable")];
+        bars.set_decks(decks.map(|name| name.map(deck)).into());
+        let plain = bars.size(0);
+        assert_eq!(bars.size(1).0, 400.0);
+        assert_eq!(bars.size(2), plain, "one that didn't load");
+        assert_eq!(bars.size(3).0, 215.0);
     }
 }

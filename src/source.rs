@@ -42,6 +42,21 @@ const KICK_PAGES: [&str; 8] = [
     "settings",
 ];
 
+/// Where `YouTube` sends links to other websites through.
+const REDIRECT: &str = "https://www.youtube.com/redirect?";
+
+/// What to do with a link that was clicked on the TV.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Follow {
+    /// Show this instead.
+    Watch(Source),
+    /// Show the page of what's on, at this address: the video on its own
+    /// website, say, if its owner doesn't let it play elsewhere.
+    Page(String),
+    /// Leave it to the browser: it's another website's.
+    Browser,
+}
+
 /// Something to watch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -83,6 +98,28 @@ impl Source {
         scheme?;
         let address = format!("https://{rest}");
         is_address(&address).then_some(Self::Site(address))
+    }
+
+    /// What to do with the link to `url`, clicked while this is on.
+    pub fn follow(&self, url: &str) -> Follow {
+        let Some(next) = Self::parse(url) else {
+            return Follow::Browser;
+        };
+        let same = match (self, &next) {
+            (Self::Youtube(on), Self::Youtube(next)) => on.is_same_video(next),
+            // Sites open adverts this way.
+            (Self::Site(_), Self::Site(_)) if self.label() != next.label() => {
+                return Follow::Browser;
+            }
+            _ => *self == next,
+        };
+        if url.starts_with(REDIRECT) {
+            Follow::Browser
+        } else if same && is_address(url) {
+            Follow::Page(url.to_owned())
+        } else {
+            Follow::Watch(next)
+        }
     }
 
     /// The address the player opens.
@@ -301,12 +338,32 @@ fn written(source: Option<&Source>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Channel, DEFAULT_VOLUME, Lineup, Source, Tuned};
+    use super::{Channel, DEFAULT_VOLUME, Follow, Lineup, Source, Tuned};
     use crate::player::is_address;
 
     /// The source `text` is read as.
     fn read(text: &str) -> Source {
         Source::parse(text).unwrap()
+    }
+
+    #[test]
+    fn links_stay_on_the_tv() {
+        let on = read("https://youtu.be/abc?t=5");
+        let other = "https://www.youtube.com/watch?v=def&feature=x";
+        assert_eq!(on.follow(other), Follow::Watch(read(other)));
+        let same = "https://www.youtube.com/watch?v=abc&t=9";
+        assert_eq!(on.follow(same), Follow::Page(same.to_owned()));
+        let channel = "https://www.youtube.com/@someone";
+        assert_eq!(on.follow(channel), Follow::Watch(read(channel)));
+        let away = "https://www.youtube.com/redirect?q=https%3A%2F%2Fa.com";
+        assert_eq!(on.follow(away), Follow::Browser);
+        assert_eq!(on.follow("mailto:a@b.com"), Follow::Browser);
+
+        let site = read("https://vimeo.com/1");
+        let next = "https://vimeo.com/2";
+        assert_eq!(site.follow(next), Follow::Watch(read(next)));
+        assert_eq!(site.follow("https://ads.example/"), Follow::Browser);
+        assert_eq!(site.follow(other), Follow::Watch(read(other)));
     }
 
     #[test]

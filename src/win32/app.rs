@@ -51,7 +51,7 @@ use crate::geometry::Rect;
 use crate::log;
 use crate::pace::{Governor, Level};
 use crate::player::{self, Command};
-use crate::source::{Lineup, Source};
+use crate::source::{Follow, Lineup, Source};
 use crate::tv::Spec;
 use crate::widgets::{Action, Dashboard, Knob, Turn, Widget};
 
@@ -119,6 +119,8 @@ const WM_MEDIA: u32 = WM_APP + 7;
 const WM_PLAYER: u32 = WM_APP + 8;
 /// Posted by the mouse hook when the wheel turns over a widget.
 const WM_DESKTOP_WHEEL: u32 = WM_APP + 9;
+/// Posted when a link was clicked on the video player.
+const WM_PLAYER_LINK: u32 = WM_APP + 10;
 /// The log's file name, next to the config.
 const LOG_FILE: &str = "wallflex.log";
 /// The optional settings app, installed next to this exe.
@@ -592,6 +594,10 @@ unsafe extern "system" fn controller_proc(
             on_player_end(wparam.0);
             return LRESULT(0);
         }
+        WM_PLAYER_LINK => {
+            on_player_link(wparam.0);
+            return LRESULT(0);
+        }
         WM_DESKTOP_HOVER => {
             if let Some(point) = mouse::take_hover() {
                 on_desktop_hover(point);
@@ -789,7 +795,7 @@ fn set_audio(state: &mut State) {
     };
     let dashboard = &state.dashboard;
     let sound = shown(&|w| !dashboard.visualizer_areas(w).is_empty());
-    let media = shown(&|w| w == Widget::Visualizer);
+    let media = shown(&|w| matches!(w, Widget::Visualizer(_)));
     if !sound {
         state.audio = None;
         state.dashboard.rest_visualizer();
@@ -814,9 +820,7 @@ fn on_media_change() {
             return;
         };
         state.dashboard.set_now_playing(change);
-        for surface in &state.surfaces {
-            surface.invalidate_widget(&state.dashboard, Widget::Visualizer);
-        }
+        repaint_all(&state, |w| matches!(w, Widget::Visualizer(_)));
     });
 }
 
@@ -1773,7 +1777,8 @@ fn play_on(state: &mut State, spot: usize) {
     } else {
         let address = CONTROLLER.load(Ordering::Acquire);
         let notify = HWND(std::ptr::with_exposed_provenance_mut(address));
-        match Player::start(&host, spot, (notify, WM_PLAYER)) {
+        let messages = (notify, WM_PLAYER, WM_PLAYER_LINK);
+        match Player::start(&host, spot, messages) {
             Ok(player) => state.player = Some(player),
             Err(error) => {
                 log!("can't start the video player: {error}");
@@ -1910,11 +1915,69 @@ fn on_player_end(id: usize) {
     });
 }
 
+/// A link was clicked on the player with process id `id`: another video
+/// takes over the TV; a link to another website opens in the browser.
+fn on_player_link(id: usize) {
+    STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        let player = state.player.as_ref().filter(|p| p.id() == id);
+        let Some(url) = player.and_then(Player::link) else {
+            return;
+        };
+        let on = state.dashboard.youtube.source();
+        let address = match on.map_or(Follow::Browser, |on| on.follow(&url)) {
+            Follow::Watch(source) => {
+                let address = source.play_url();
+                state.dashboard.youtube.set_source(Some(source));
+                remember_tuned(&state);
+                fetch_thumbnail(&mut state);
+                repaint_youtube(&state);
+                address
+            }
+            Follow::Page(address) => address,
+            Follow::Browser => {
+                open_in_browser(&url);
+                return;
+            }
+        };
+        if let Some(player) = &mut state.player {
+            player.send(&Command::Play(address));
+        }
+    });
+}
+
+/// Opens a link in the default browser. Only web links: anything else
+/// could start a program.
+fn open_in_browser(url: &str) {
+    if !url.starts_with("https://") {
+        return;
+    }
+    // SAFETY: the strings outlive the call; the result only says whether
+    // it worked, and there's nothing to do if it didn't.
+    let _ = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &windows::core::HSTRING::from(url),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+}
+
 /// Repaints the `YouTube` widgets.
 fn repaint_youtube(state: &State) {
+    repaint_all(state, |widget| matches!(widget, Widget::Youtube(_)));
+}
+
+/// Repaints the widgets that are `wanted`.
+fn repaint_all(state: &State, wanted: impl Fn(Widget) -> bool) {
     let widgets = state.settings.layouts.iter().flat_map(|l| &l.widgets);
     for placement in widgets {
-        if matches!(placement.widget, Widget::Youtube(_)) {
+        if wanted(placement.widget) {
             for surface in &state.surfaces {
                 surface.invalidate_widget(&state.dashboard, placement.widget);
             }
@@ -1972,25 +2035,25 @@ fn apply_youtube_settings() {
     });
 }
 
-/// Gives the visualizer the record or tape player the settings ask for.
+/// Gives the visualizers the record and tape players the settings ask
+/// for.
 fn apply_visualizer_settings() {
     STATE.with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else {
             return;
         };
-        let widget = Widget::Visualizer;
         let settings = &state.settings;
-        let mut placed = settings.layouts.iter().flat_map(|l| &l.widgets);
-        let shown = placed.any(|p| p.widget == widget);
-        let choice = settings.player.as_ref().filter(|_| shown);
-        let player = choice.and_then(|choice| {
+        let players = (1_u8..).zip(&settings.players);
+        let players = players.map(|(number, choice)| {
+            let widget = Widget::Visualizer(number);
             super::images::load_deck(choice, |spec| {
                 widest(settings, |w| (w == widget).then_some(spec.size.0))
             })
             .inspect_err(|error| log!("{error}; showing plain bars"))
             .ok()
         });
-        state.dashboard.set_player(player);
+        let players = players.collect();
+        state.dashboard.set_players(players);
     });
 }
 

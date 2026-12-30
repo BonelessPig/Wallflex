@@ -215,7 +215,7 @@ impl Painter {
     /// visualizer widgets, which no reading changes.
     pub fn data_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
         self.changed_rects(dashboard, |w| {
-            !matches!(w, Widget::Youtube(_) | Widget::Visualizer)
+            !matches!(w, Widget::Youtube(_) | Widget::Visualizer(_))
         })
     }
 

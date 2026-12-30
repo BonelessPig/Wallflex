@@ -70,6 +70,11 @@ impl Link {
         })
     }
 
+    /// Whether it's the same video as `other`, wherever each starts.
+    pub fn is_same_video(&self, other: &Self) -> bool {
+        self.video.is_some() && self.video == other.video
+    }
+
     /// The address of the embedded player, playing as soon as it loads.
     pub fn embed_url(&self) -> String {
         let video = self.video.as_deref().unwrap_or("videoseries");

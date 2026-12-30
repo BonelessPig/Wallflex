@@ -64,8 +64,9 @@ pub struct Settings {
     pub lineup: Lineup,
     /// The TV round the `YouTube` widget's video, if any.
     pub tv: Option<skin::Choice>,
-    /// The record or tape player the visualizer is, if any.
-    pub player: Option<skin::Choice>,
+    /// The record and tape players the visualizers are, in the order of
+    /// [`Widget::Visualizer`]'s numbers, from 1.
+    pub players: Vec<skin::Choice>,
     /// The computer monitor the panel is shown on, if any.
     pub monitor: Option<skin::Choice>,
 }
@@ -326,7 +327,7 @@ impl Settings {
         if let Some(tv) = &mut self.tv {
             tv.set_base_dir(dir);
         }
-        if let Some(player) = &mut self.player {
+        for player in &mut self.players {
             player.set_base_dir(dir);
         }
         if let Some(monitor) = &mut self.monitor {
@@ -369,7 +370,7 @@ impl Default for Settings {
             parts: Parts::default(),
             lineup: Lineup::default(),
             tv: Some(tv::default_choice()),
-            player: None,
+            players: Vec::new(),
             monitor: None,
         }
     }
@@ -421,7 +422,8 @@ struct RawConfig {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawVisualizer {
-    /// The record or tape player it looks like, or `"none"`.
+    /// The record or tape player visualizers look like unless they have
+    /// a `style` of their own, or `"none"`.
     style: Option<String>,
 }
 
@@ -529,6 +531,38 @@ struct RawWidget {
     gpu: Option<u32>,
     /// Width in design units for `kind = "youtube"`.
     width: Option<u16>,
+    /// The record or tape player `kind = "visualizer"` looks like.
+    style: Option<String>,
+}
+
+/// The visualizers' looks, collected while reading their widgets.
+struct Looks {
+    /// The one for widgets that don't say.
+    usual: Option<skin::Choice>,
+    /// The players in use so far.
+    players: Vec<skin::Choice>,
+}
+
+impl Looks {
+    /// The number [`Widget::Visualizer`] has for `style`.
+    fn number(&mut self, style: Option<&str>) -> Result<u8, String> {
+        let look = match style {
+            None => self.usual.clone(),
+            Some(_) => parse_look(style).map_err(|e| format!("style: {e}"))?,
+        };
+        let Some(look) = look else {
+            return Ok(0);
+        };
+        let known = self.players.iter().position(|player| *player == look);
+        let index = known.unwrap_or(self.players.len());
+        if known.is_none() {
+            self.players.push(look);
+        }
+        index
+            .checked_add(1)
+            .and_then(|number| u8::try_from(number).ok())
+            .ok_or_else(|| "too many different looks".to_owned())
+    }
 }
 
 /// Parses and validates a config file's text.
@@ -557,10 +591,16 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
         .transpose()
         .map_err(ConfigError)?
         .unwrap_or_default();
+    let style = raw.visualizer.and_then(|v| v.style);
+    let mut looks = Looks {
+        usual: parse_look(style.as_deref())
+            .map_err(|e| ConfigError(format!("visualizer: style: {e}")))?,
+        players: Vec::new(),
+    };
     let layouts = (1_u32..)
         .zip(raw.layout)
         .map(|(number, layout)| {
-            parse_layout(layout)
+            parse_layout(layout, &mut looks)
                 .map_err(|e| ConfigError(format!("layout {number}: {e}")))
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -600,9 +640,6 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
     };
     let (link, tv) = parse_youtube(raw.youtube.as_ref())
         .map_err(|e| ConfigError(format!("youtube: {e}")))?;
-    let style = raw.visualizer.and_then(|v| v.style);
-    let player = parse_look(style.as_deref())
-        .map_err(|e| ConfigError(format!("visualizer: style: {e}")))?;
     let channels = (1_u32..)
         .zip(raw.channel)
         .map(|(number, channel)| {
@@ -622,7 +659,7 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
         parts,
         lineup: Lineup { link, channels },
         tv,
-        player,
+        players: looks.players,
         monitor,
     })
 }
@@ -757,7 +794,7 @@ fn parse_discord(raw: RawDiscord) -> Result<DiscordSettings, String> {
 }
 
 /// Validates one layout.
-fn parse_layout(raw: RawLayout) -> Result<Layout, String> {
+fn parse_layout(raw: RawLayout, looks: &mut Looks) -> Result<Layout, String> {
     let monitor = parse_monitor(raw.monitor.as_deref().unwrap_or("*"))?;
     let size = raw.size.unwrap_or(1.0);
     if !(SIZE_RANGE.0..=SIZE_RANGE.1).contains(&size) {
@@ -769,7 +806,8 @@ fn parse_layout(raw: RawLayout) -> Result<Layout, String> {
     let widgets = (1_u32..)
         .zip(raw.widget)
         .map(|(number, widget)| {
-            parse_widget(&widget).map_err(|e| format!("widget {number}: {e}"))
+            parse_widget(&widget, looks)
+                .map_err(|e| format!("widget {number}: {e}"))
         })
         .collect::<Result<Vec<_>, _>>()?;
     let background = raw
@@ -843,7 +881,10 @@ fn parse_fit(text: &str) -> Result<Fit, String> {
 }
 
 /// Validates one widget.
-fn parse_widget(raw: &RawWidget) -> Result<Placement, String> {
+fn parse_widget(
+    raw: &RawWidget,
+    looks: &mut Looks,
+) -> Result<Placement, String> {
     let widget = match (raw.kind.as_str(), raw.gpu) {
         ("panel", None) => Widget::Panel,
         ("cpu", None) => Widget::Cpu,
@@ -851,7 +892,9 @@ fn parse_widget(raw: &RawWidget) -> Result<Placement, String> {
         ("gpus", None) => Widget::Gpus,
         ("info", None) => Widget::Info,
         ("discord", None) => Widget::Discord,
-        ("visualizer", None) => Widget::Visualizer,
+        ("visualizer", None) => {
+            Widget::Visualizer(looks.number(raw.style.as_deref())?)
+        }
         ("guides", None) => Widget::Guides,
         ("youtube", None) => {
             let width = raw.width.unwrap_or(YOUTUBE_DEFAULT_WIDTH);
@@ -876,6 +919,9 @@ fn parse_widget(raw: &RawWidget) -> Result<Placement, String> {
     };
     if raw.width.is_some() && !matches!(widget, Widget::Youtube(_)) {
         return Err("width = ... only goes with kind = \"youtube\"".into());
+    }
+    if raw.style.is_some() && !matches!(widget, Widget::Visualizer(_)) {
+        return Err("style = ... only goes with kind = \"visualizer\"".into());
     }
     let anchor = parse_anchor(raw.anchor.as_deref().unwrap_or("bottom-right"))?;
     let (default_x, default_y) = anchor.default_offset();
@@ -1228,14 +1274,43 @@ x = 5";
     }
 
     #[test]
-    fn reads_the_visualizers_style() {
-        let style = |text: &str| parse(text).map(|s| s.player);
-        assert_eq!(style(""), Ok(None), "plain by default");
-        assert_eq!(style("[visualizer]\nstyle = \"none\""), Ok(None));
-        let turntable = crate::skin::Choice::named("turntable");
-        let text = "[visualizer]\nstyle = \"turntable\"";
-        assert_eq!(style(text), Ok(Some(turntable)));
-        assert!(style("[visualizer]\nstyle = \"a b\"").is_err());
+    fn each_visualizer_has_its_style() {
+        let read = |usual: &str, styles: &[&str]| {
+            let mut text = usual.to_owned();
+            text.push_str("\n[[layout]]\n");
+            for style in styles {
+                text.push_str("[[layout.widget]]\nkind = \"visualizer\"\n");
+                text.push_str(style);
+                text.push('\n');
+            }
+            let settings = parse(&text).unwrap();
+            let numbers: Vec<_> = settings.layouts[0]
+                .widgets
+                .iter()
+                .map(|p| match p.widget {
+                    Widget::Visualizer(look) => look,
+                    _ => u8::MAX,
+                })
+                .collect();
+            let names = settings.players.iter().map(|p| p.name().to_owned());
+            (numbers, names.collect::<Vec<_>>())
+        };
+        let (deck, disc) = ("style = \"cassette\"", "style = \"turntable\"");
+        let plain = "style = \"none\"";
+        let (numbers, names) = read("", &[deck, "", disc, deck]);
+        assert_eq!(numbers, [1, 0, 2, 1]);
+        assert_eq!(names, ["cassette", "turntable"]);
+        let usual = "[visualizer]\nstyle = \"turntable\"";
+        let (numbers, names) = read(usual, &["", plain, deck]);
+        assert_eq!(numbers, [1, 0, 2], "the usual one, unless it says");
+        assert_eq!(names, ["turntable", "cassette"]);
+
+        assert!(parse("[visualizer]\nstyle = \"a b\"").is_err());
+        let widget = |rest: &str| {
+            parse(&format!("[[layout]]\n[[layout.widget]]\n{rest}"))
+        };
+        assert!(widget("kind = \"visualizer\"\nstyle = \"a b\"").is_err());
+        assert!(widget("kind = \"cpu\"\nstyle = \"cassette\"").is_err());
     }
 
     #[test]

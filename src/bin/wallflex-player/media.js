@@ -15,6 +15,10 @@
   const MIN_WIDTH = 200;
   /** How much bigger than its video a site's player may be. */
   const SNUG = 1.15;
+  /** How often to try again when full screen left the video small. */
+  const RETRIES = 3;
+  /** YouTube's own full-screen button. */
+  const SITE_BUTTON = ".html5-video-player .ytp-fullscreen-button";
   const top = window === window.top;
   const host = top ? window.chrome?.webview : null;
   const started = new WeakMap();
@@ -104,16 +108,24 @@
   // for: it calls this back. Leaving it by hand is respected until the
   // page changes.
   let left = null, filled = false, target = null;
+  /** The video whose style was changed to fill the screen, and its own. */
+  let grown = null, plain = "";
   document.addEventListener("fullscreenchange", () => {
     if (document.fullscreenElement) filled = true;
-    else if (filled) [left, filled] = [location.href, false];
+    else if (filled) {
+      [left, filled] = [location.href, false];
+      if (grown) grown.style.cssText = plain;
+      grown = null;
+    }
   });
 
   // Some sites wait for a click on their play button. Turning on the TV
   // was that click, so start the main video, once for each page.
-  let page = null, since = 0, begun = false;
+  let page = null, since = 0, begun = false, retries = 0;
   function begin() {
-    if (page !== location.href) [page, since, begun] = [location.href, Date.now(), false];
+    if (page !== location.href) {
+      [page, since, begun, retries] = [location.href, Date.now(), false, 0];
+    }
     if (begun) return;
     if (mainVideo()) begun = true;
     else if (Date.now() - since > START_MS) {
@@ -124,8 +136,23 @@
     }
   }
 
+  /** Whether a site's own button went full screen but left the video
+   *  small, as YouTube's does while its page is still being made. */
+  function isSmall() {
+    const video = document.querySelector(SITE_BUTTON) && mainVideo();
+    if (!video || !document.fullscreenElement) return false;
+    const box = video.getBoundingClientRect();
+    return box.width < 0.9 * innerWidth && box.height < 0.9 * innerHeight;
+  }
+
   setInterval(() => {
     begin();
+    if (retries < RETRIES && isSmall()) {
+      retries++;
+      filled = false; // Not left by hand: the next look tries again.
+      document.exitFullscreen().catch(() => {});
+      return;
+    }
     if (document.fullscreenElement || left === location.href) return;
     target = mainVideo() || (framed?.isConnected ? framed : null);
     if (target) host.postMessage("fill");
@@ -133,14 +160,22 @@
   Object.defineProperty(window, "wallflexFill", { value: async () => {
     const video = target;
     if (!video || document.fullscreenElement) return;
+    // YouTube leaves full screen again unless its own button was used.
+    const button = document.querySelector(SITE_BUTTON);
+    if (button) {
+      button.click();
+      return;
+    }
     await (video.tagName === "VIDEO" ? playerOf(video) : video).requestFullscreen();
     if (video.tagName !== "VIDEO") return;
     // Most sites resize their video themselves; help those that don't.
     setTimeout(() => {
+      if (!document.fullscreenElement) return;
       const box = video.getBoundingClientRect();
       const scale = (width, height) => Math.min(
         width / (video.videoWidth || 16), height / (video.videoHeight || 9));
       if (scale(box.width, box.height) >= 0.97 * scale(innerWidth, innerHeight)) return;
+      [grown, plain] = [video, video.style.cssText];
       for (const [name, value] of Object.entries({ position: "fixed", inset: "0",
         width: "100vw", height: "100vh", transform: "none", "object-fit": "contain" })) {
         video.style.setProperty(name, value, "important");

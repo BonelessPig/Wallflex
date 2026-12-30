@@ -290,7 +290,7 @@ fn preview_name(path: &str) -> Option<&str> {
     let safe = !name.is_empty()
         && name
             .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b));
     safe.then_some(name)
 }
 
@@ -686,7 +686,9 @@ mod tests {
         assert_eq!(preview_name("/api/preview/gpu2.bmp"), Some("gpu2"));
         assert_eq!(preview_name("/api/preview/../x.bmp"), None);
         assert_eq!(preview_name("/api/preview/.bmp"), None);
-        assert_eq!(preview_name("/api/preview/Panel.bmp"), None);
+        assert_eq!(preview_name("/api/preview/a.b.bmp"), None);
+        let look = "/api/preview/visualizer-My_look.bmp";
+        assert_eq!(preview_name(look), Some("visualizer-My_look"));
         assert_eq!(preview_name("/api/preview/panel.txt"), None);
     }
 

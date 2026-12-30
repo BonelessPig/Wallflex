@@ -128,10 +128,11 @@ y = 64
 # [panel]
 # style = "crt"
 
-# What the "visualizer" widget looks like: "turntable" (a record player),
+# What "visualizer" widgets look like: "turntable" (a record player),
 # "portable" (a pocket cassette player), "cassette" (a cassette deck),
 # "eight-track", the name of one of your own in the Players folder next
-# to this file, or "none" for plain bars (if left out).
+# to this file, or "none" for plain bars (if left out). A widget can
+# have its own instead: add style = "cassette" to it.
 #
 # [visualizer]
 # style = "turntable"

@@ -172,10 +172,9 @@ fn check(options: &Options) -> ExitCode {
     let checked = load_settings(options).and_then(|settings| {
         let tv = settings.tv.as_ref();
         tv.map(|tv| win32::images::load_tv(tv, |_| 1)).transpose()?;
-        let player = settings.player.as_ref();
-        player
-            .map(|p| win32::images::load_deck(p, |_| 1))
-            .transpose()?;
+        for player in &settings.players {
+            win32::images::load_deck(player, |_| 1)?;
+        }
         let monitor = settings.monitor.as_ref();
         monitor
             .map(|m| win32::images::load_monitor(m, |_| vec![1]))
@@ -248,7 +247,10 @@ fn info(options: &Options) -> serde_json::Value {
     let players: Vec<_> = deck::list(base_dir(options).as_deref())
         .into_iter()
         .map(|(name, spec)| {
-            serde_json::json!({ "name": name, "label": spec.label })
+            serde_json::json!({
+                "name": name, "label": spec.label,
+                "size": [spec.size.0, spec.size.1],
+            })
         })
         .collect();
     let panels: Vec<_> = crt::list(base_dir(options).as_deref())
@@ -263,7 +265,7 @@ fn info(options: &Options) -> serde_json::Value {
     })
 }
 
-/// Gives the visualizer and the panel the looks `settings` ask for, for a
+/// Gives the visualizers and the panel the looks `settings` ask for, for a
 /// preview on a monitor `height` pixels tall.
 fn preview_looks(
     dashboard: &mut widgets::Dashboard,
@@ -271,14 +273,13 @@ fn preview_looks(
     height: u32,
 ) {
     let height = i32::try_from(height).unwrap_or(i32::MAX);
-    if let Some(player) = &settings.player {
-        let wide =
-            |spec: &deck::Spec| win32::paint::pixels(spec.size.0, height);
-        match win32::images::load_deck(player, wide) {
-            Ok(player) => dashboard.set_player(Some(player)),
-            Err(error) => eprintln!("wallflex: {error}"),
-        }
-    }
+    let wide = |spec: &deck::Spec| win32::paint::pixels(spec.size.0, height);
+    let players = settings.players.iter().map(|player| {
+        win32::images::load_deck(player, wide)
+            .inspect_err(|error| eprintln!("wallflex: {error}"))
+            .ok()
+    });
+    dashboard.set_players(players.collect());
     if let Some(monitor) = &settings.monitor {
         let widths =
             |spec: &crt::Spec| vec![win32::paint::pixels(spec.width(), height)];
@@ -341,7 +342,7 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
     // dark wallpaper.
     let background = options
         .background
-        .or(settings.and_then(|s| match s.background {
+        .or(settings.as_ref().and_then(|s| match s.background {
             backdrop::Background::Color(color) => Some(color),
             backdrop::Background::Transparent => None,
         }))
@@ -360,7 +361,14 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
         }
         PreviewWidget::Visualizer => {
             dashboard.show_visualizer_demo();
-            Widget::Visualizer
+            // The first one in the config, plain or not.
+            settings
+                .iter()
+                .flat_map(|s| &s.layouts)
+                .flat_map(|layout| &layout.widgets)
+                .map(|placement| placement.widget)
+                .find(|widget| matches!(widget, Widget::Visualizer(_)))
+                .unwrap_or(Widget::Visualizer(0))
         }
         PreviewWidget::Discord
         | PreviewWidget::DiscordAvatars
@@ -374,7 +382,14 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
             Widget::Discord
         }
         PreviewWidget::All => {
-            return preview_all(&mut dashboard, height, path, background);
+            let players = settings.iter().flat_map(|s| &s.players);
+            let players: Vec<&str> = players.map(skin::Choice::name).collect();
+            return preview_all(
+                &mut dashboard,
+                &players,
+                (height, background),
+                path,
+            );
         }
     };
     if save_preview(&dashboard, widget, height, background, path) {
@@ -390,12 +405,14 @@ const PREVIEW_MAX_GPUS: usize = 8;
 /// `--widget all`: saves every widget into the folder `dir`, as
 /// `panel.bmp`, `cpu.bmp`, ..., `gpu1.bmp` for each GPU, with the
 /// visualizer and Discord showing sample data (no avatars, so it's
-/// quick). Widgets with nothing to show are left out.
+/// quick). The visualizer is `visualizer.bmp` plain and
+/// `visualizer-turntable.bmp`, say, for each of the `players` in use.
+/// Widgets with nothing to show are left out.
 fn preview_all(
     dashboard: &mut widgets::Dashboard,
-    height: u32,
+    players: &[&str],
+    (height, background): (u32, color::Rgb),
     dir: &str,
-    background: color::Rgb,
 ) -> ExitCode {
     use widgets::Widget;
     if let Err(error) = std::fs::create_dir_all(dir) {
@@ -410,7 +427,7 @@ fn preview_all(
         ("network".to_owned(), Widget::Network),
         ("gpus".to_owned(), Widget::Gpus),
         ("info".to_owned(), Widget::Info),
-        ("visualizer".to_owned(), Widget::Visualizer),
+        ("visualizer".to_owned(), Widget::Visualizer(0)),
         ("discord".to_owned(), Widget::Discord),
         ("guides".to_owned(), Widget::Guides),
         (
@@ -420,6 +437,9 @@ fn preview_all(
     ];
     for (number, index) in (1_u32..).zip(0..PREVIEW_MAX_GPUS) {
         all.push((format!("gpu{number}"), Widget::Gpu(index)));
+    }
+    for (number, name) in (1_u8..).zip(players) {
+        all.push((format!("visualizer-{name}"), Widget::Visualizer(number)));
     }
     let mut ok = true;
     for (name, widget) in all {

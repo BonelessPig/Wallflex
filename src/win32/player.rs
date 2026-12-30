@@ -5,6 +5,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Stdio};
+use std::sync::mpsc::{self, Receiver};
 use std::thread;
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
@@ -13,7 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use super::desktop::{DesktopHost, Layout};
 use crate::geometry::Rect;
 use crate::log;
-use crate::player::{Command, Shape};
+use crate::player::{Command, LINK, Shape};
 use crate::source::Source;
 
 /// The player, next to this exe.
@@ -27,6 +28,8 @@ pub struct Player {
     child: Child,
     /// Its commands.
     commands: ChildStdin,
+    /// Links clicked on it.
+    links: Receiver<String>,
     /// Which `YouTube` widget it covers, counting across the monitors.
     spot: usize,
     /// Where it is, in desktop pixels.
@@ -37,8 +40,9 @@ pub struct Player {
 
 impl Player {
     /// Starts a player inside `host`, over widget number `spot` at
-    /// `area`, cut to `shape`. When it ends, posts `message` to `notify`, with its
-    /// [id](Self::id) as the `WPARAM`.
+    /// `area`, cut to `shape`. Posts to `notify`, with its
+    /// [id](Self::id) as the `WPARAM`: `ended` when it ends, and `linked`
+    /// when a link on it was clicked, for [`Self::link`].
     ///
     /// # Errors
     ///
@@ -46,7 +50,7 @@ impl Player {
     pub fn start(
         host: &DesktopHost,
         (spot, area, shape): (usize, Rect, Shape),
-        (notify, message): (HWND, u32),
+        (notify, ended, linked): (HWND, u32, u32),
     ) -> Result<Self, String> {
         let mut command = std::process::Command::new(app()?);
         command
@@ -69,28 +73,40 @@ impl Player {
         };
         let notify = notify.0.expose_provenance();
         let id = process_id(&child);
+        let (sender, links) = mpsc::channel();
         thread::Builder::new()
             .name("player".into())
             .stack_size(THREAD_STACK)
             .spawn(move || {
+                let hwnd = HWND(std::ptr::with_exposed_provenance_mut(notify));
+                let post = |message| {
+                    // SAFETY: posting is safe from any thread. If the
+                    // window is gone, Wallflex is closing and needn't
+                    // know.
+                    let _ = unsafe {
+                        PostMessageW(Some(hwnd), message, WPARAM(id), LPARAM(0))
+                    };
+                };
                 // Its output ends when it does.
                 for line in BufReader::new(output).lines() {
-                    match line {
-                        Ok(line) => log!("video player: {line}"),
-                        Err(_) => break,
+                    let Ok(line) = line else {
+                        break;
+                    };
+                    if let Some(link) = line.strip_prefix(LINK) {
+                        // Nobody to tell: the TV was just turned off.
+                        let _ = sender.send(link.to_owned());
+                        post(linked);
+                    } else {
+                        log!("video player: {line}");
                     }
                 }
-                let hwnd = HWND(std::ptr::with_exposed_provenance_mut(notify));
-                // SAFETY: posting is safe from any thread. If the window
-                // is gone, Wallflex is closing and needn't know.
-                let _ = unsafe {
-                    PostMessageW(Some(hwnd), message, WPARAM(id), LPARAM(0))
-                };
+                post(ended);
             })
             .map_err(|e| e.to_string())?;
         let mut player = Self {
             child,
             commands,
+            links,
             spot,
             area,
             hovered: false,
@@ -104,6 +120,11 @@ impl Player {
         // A broken pipe means the player has ended; the message its
         // thread posts then cleans up.
         let _ = writeln!(self.commands, "{command}");
+    }
+
+    /// The last link clicked on it, if there's a new one.
+    pub fn link(&self) -> Option<String> {
+        self.links.try_iter().last()
     }
 
     /// Covers widget number `spot`, at `area`, cut to `shape`.
