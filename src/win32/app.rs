@@ -2165,8 +2165,7 @@ fn on_player_report(id: usize) {
             return;
         };
         // The needle's frames show it; the TV itself doesn't.
-        let only_progress =
-            reports.iter().all(|r| matches!(r, Report::Progress(_)));
+        let only_track = reports.iter().all(|r| matches!(r, Report::Track(_)));
         for report in reports {
             match report {
                 Report::Link(url) => follow_link(&mut state, &url),
@@ -2179,12 +2178,17 @@ fn on_player_report(id: usize) {
                     }
                 }
                 Report::Search => open_search(&mut state, spot),
-                Report::Progress(part) => {
-                    state.dashboard.youtube.set_progress(part);
+                Report::Volume(percent) => {
+                    if state.dashboard.youtube.set_volume(percent) {
+                        remember_tuned(&state);
+                    }
+                }
+                Report::Track(track) => {
+                    state.dashboard.youtube.set_track(track);
                 }
             }
         }
-        if !only_progress {
+        if !only_track {
             repaint_youtube(&state);
         }
     });

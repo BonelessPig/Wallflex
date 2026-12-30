@@ -308,10 +308,15 @@ impl WebView {
                             other => {
                                 // Any page can send these: only pass on
                                 // what is one.
-                                let report = other.parse();
-                                if let Ok(report @ Report::Progress(_)) = report
-                                {
-                                    println!("{report}");
+                                match other.parse() {
+                                    Ok(Report::Volume(percent)) => {
+                                        volume.set(percent);
+                                        println!("{}", Report::Volume(percent));
+                                    }
+                                    Ok(report @ Report::Track(_)) => {
+                                        println!("{report}");
+                                    }
+                                    _ => {}
                                 }
                             }
                         }

@@ -5,8 +5,18 @@
   "use strict";
   /** The player's own page, whose embedded player already fills it. */
   const OWN = "https://player.wallflex";
-  /** How long after a video starts the page's own volume is overruled. */
-  const SETTLE_MS = 8000;
+  /** How long after a click on a site's own volume control its changes
+   *  count; any other change by the page is undone. */
+  const CLICK_MS = 1500;
+  /** Changes undone at once each second, for a page that insists; after
+   *  that, only the next look undoes them. */
+  const UNDO_MAX = 20;
+  /** A click on one of these is on a volume control. */
+  const VOLUME_CONTROL = ["class", "aria-label", "title", "data-a-target", "data-testid"];
+  /** How far up from what was clicked to look for one. */
+  const CONTROL_DEPTH = 6;
+  /** How often to tell what's playing, even if nothing changed. */
+  const TELL_MS = 5000;
   /** How often to look for a video that should fill the screen. */
   const LOOK_MS = 1000;
   /** How long a page gets to start its video by itself. */
@@ -21,36 +31,63 @@
   const SITE_BUTTON = ".html5-video-player .ytp-fullscreen-button";
   const top = window === window.top;
   const host = top ? window.chrome?.webview : null;
-  const started = new WeakMap();
-  let volume = null;
+  let volume = null, clicked = -Infinity, undone = 0;
+  /** Whether that click was on a mute button, and what unmuting goes back
+   *  to: the site may remember a volume that was never the TV's. */
+  let muting = false, audible = 0.5;
 
   const media = () => [...document.querySelectorAll("video, audio")];
 
   function apply(player) {
     if (volume === null) return;
-    if (Math.abs(player.volume - volume) > 0.005) player.volume = volume;
+    // Muted, it keeps its volume, for the site's own unmute button.
+    if (volume > 0 && Math.abs(player.volume - volume) > 0.005) player.volume = volume;
     if (player.muted !== (volume === 0)) player.muted = volume === 0;
   }
 
   function setVolume(value) {
     volume = Math.min(1, Math.max(0, value));
+    if (volume > 0) audible = volume;
     media().forEach(apply);
     for (let i = 0; i < window.frames.length; i++) {
       window.frames[i].postMessage({ wallflexVolume: volume }, "*");
     }
   }
 
+  /** The site's own volume control was used: the TV's dial follows. */
+  function take(value) {
+    if (volume !== null && Math.abs(value - volume) <= 0.005) return;
+    volume = value;
+    if (value > 0) audible = value;
+    if (top) host?.postMessage(`volume ${Math.round(100 * value)}`);
+    else parent.postMessage({ wallflexTook: value }, "*");
+  }
+
+  document.addEventListener("mousedown", (e) => {
+    const path = e.composedPath().filter((n) => n instanceof Element).slice(0, CONTROL_DEPTH);
+    const on = (what) => path.some((n) => VOLUME_CONTROL
+      .some((name) => what.test(n.getAttribute(name) ?? "")));
+    if (!e.isTrusted || !on(/volume|mute/i)) return;
+    clicked = performance.now();
+    muting = on(/mute/i);
+  }, true);
+
   // Media events don't bubble, but they can be captured.
   for (const early of ["loadedmetadata", "play"]) {
     document.addEventListener(early, (e) => apply(e.target), true);
   }
-  document.addEventListener("playing", (e) => {
-    if (!started.has(e.target)) started.set(e.target, Date.now());
-    apply(e.target);
-  }, true);
-  document.addEventListener("volumechange", (e) => {
-    const since = started.get(e.target);
-    if (since === undefined || Date.now() - since < SETTLE_MS) apply(e.target);
+  document.addEventListener("playing", (e) => apply(e.target), true);
+  // Sites set their own volume again with each video or advert, not just
+  // the first.
+  document.addEventListener("volumechange", ({ target }) => {
+    if (performance.now() - clicked < CLICK_MS) {
+      if (target.muted) take(0);
+      else if (!muting) take(target.volume);
+      else {
+        if (volume === 0) take(audible);
+        apply(target);
+      }
+    } else if (undone++ < UNDO_MAX) apply(target);
   }, true);
 
   window.addEventListener("message", (e) => {
@@ -64,11 +101,15 @@
       const frame = [...document.querySelectorAll("iframe")]
         .find((f) => f.contentWindow === e.source);
       if (frame) framed = frame;
-    } else if ("wallflexProgress" in data) {
+    } else if ("wallflexTrack" in data || "wallflexTook" in data) {
+      const from = [...document.querySelectorAll("iframe")]
+        .find((f) => f.contentWindow === e.source);
+      if (from && data.wallflexTook >= 0 && data.wallflexTook <= 1) take(data.wallflexTook);
       // Not an advert's, beside a video of the page's own.
-      const ours = [...document.querySelectorAll("iframe")]
-        .some((f) => f.contentWindow === e.source);
-      if (ours && !media().length) report(data.wallflexProgress);
+      if (from && data.wallflexTrack && !media().length) {
+        teller = from;
+        tell(data.wallflexTrack);
+      }
     }
   });
   let framed = null;
@@ -78,28 +119,34 @@
   });
   host?.postMessage("volume");
 
-  /** How much of the main video here has played, in thousandths; null if
-   *  it's live or there's none, undefined during YouTube's adverts. */
-  function progress() {
-    if (isShelf()) return null;
-    if (document.querySelector(".html5-video-player.ad-showing")) return undefined;
-    const v = mainVideo(false) || media()[0];
-    if (!v || !Number.isFinite(v.duration) || v.duration <= 0) return null;
-    return Math.round(1000 * Math.min(1, v.currentTime / v.duration));
+  /** Whether the main video here plays, and how much of it has, in
+   *  thousandths ("none" if it's live). An advert doesn't count. */
+  let played = "none";
+  function track() {
+    const v = isShelf() ? null : mainVideo() || mainVideo(false) || media()[0];
+    if (!v) return "stopped none";
+    if (!document.querySelector(".html5-video-player.ad-showing")) {
+      played = Number.isFinite(v.duration) && v.duration > 0
+        ? Math.round(1000 * Math.min(1, v.currentTime / v.duration)) : "none";
+    }
+    return `${v.paused || v.ended ? "stopped" : "playing"} ${played}`;
   }
 
-  /** Passes it up to the player, when it has changed. */
-  let reported;
-  function report(value) {
-    if (value === undefined || value === reported) return;
-    if (value !== null && !(Number.isInteger(value) && value >= 0 && value <= 1000)) return;
-    reported = value;
-    if (top) host?.postMessage(`progress ${value ?? "none"}`);
-    else parent.postMessage({ wallflexProgress: value }, "*");
+  /** Passes it up to the player, when it has changed or it's time. */
+  let told = null, toldAt = 0, teller = null;
+  function tell(what) {
+    if (!/^(playing|stopped) (none|\d{1,4})$/.test(what)) return;
+    if (what === told && Date.now() - toldAt < TELL_MS) return;
+    [told, toldAt] = [what, Date.now()];
+    if (top) host?.postMessage(`track ${what}`);
+    else parent.postMessage({ wallflexTrack: what }, "*");
   }
   setInterval(() => {
+    undone = 0;
+    if (performance.now() - clicked >= CLICK_MS) media().forEach(apply);
     // A page whose video is in a frame hears from the frame.
-    if (media().length) report(progress());
+    if (media().length) tell(track());
+    else if (top && !teller?.isConnected) tell("stopped none");
   }, LOOK_MS);
 
   /** Whether this page is for choosing a video: YouTube's plays previews

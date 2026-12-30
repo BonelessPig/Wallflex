@@ -696,7 +696,7 @@ impl Dashboard {
         elapsed: Duration,
     ) {
         self.visualizer.feed(samples, rate);
-        self.visualizer.advance(elapsed, self.youtube.progress());
+        self.visualizer.advance(elapsed, self.youtube.track());
     }
 
     /// Takes the record and tape players in use, in the order of

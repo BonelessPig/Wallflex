@@ -124,7 +124,8 @@ style = "turntable"
 Each visualizer has its own.
 
 - `turntable`: a record player. The album art turns as the record's
-  label, and the arm swings over the record while there's sound.
+  label, and the arm swings over the record while there's sound,
+  or while the TV plays, moving in as the video does.
 - `portable`: a pocket cassette player.
 - `cassette`: a cassette deck.
 - `eight-track`: an 8-track player, whose lamp moves on with each song.
@@ -232,6 +233,8 @@ Kick's, or the first letter of the channel's name for other sites. The
 TV stays off until you click play; while it's on, turning the dial
 switches straight over. The channel and volume are remembered. The
 volume is the TV's own: it doesn't change Windows' or anything else's.
+It holds whatever the site does; click the site's own volume or mute
+button and the dial follows.
 
 Websites without a player for other pages (YouTube TV, Vimeo and so on)
 are shown as they are, and their video fills the screen once it plays.

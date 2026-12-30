@@ -17,6 +17,7 @@ use crate::canvas::{Area, Paint, mix};
 use crate::color::Rgb;
 use crate::deck::Deck;
 use crate::media::{MediaChange, NowPlaying};
+use crate::player::{PART_END, Track};
 
 /// Bar width (0.7vh).
 const BAR_W: f64 = 7.0;
@@ -288,9 +289,11 @@ impl Visualizer {
     }
 
     /// Moves what isn't the bars on by `elapsed`: a long title and the
-    /// players' parts. `played` is how much of the track has, from 0 to
-    /// 1, if that's known.
-    pub fn advance(&mut self, elapsed: Duration, played: Option<f64>) {
+    /// players' parts. `track` is what's on the TV: a record plays on
+    /// through its silences.
+    pub fn advance(&mut self, elapsed: Duration, track: Track) {
+        let share = |part| f64::from(part) / f64::from(PART_END);
+        let played = track.part.map(share);
         let sound = self.levels.iter().any(|l| *l >= RESTING);
         let plain = self.title_box();
         let title = self.now.as_ref().map(|now| now.title.as_str());
@@ -299,7 +302,8 @@ impl Visualizer {
             let trip = title.and_then(|title| line?.trip(title));
             look.scroll(trip, elapsed);
             if let Some(deck) = &look.deck {
-                look.turning.advance(&deck.spec, (sound, played), elapsed);
+                let plays = sound || track.playing;
+                look.turning.advance(&deck.spec, (plays, played), elapsed);
             }
         }
     }
@@ -582,7 +586,9 @@ fn draw_labels(pen: &mut Pen<'_, '_>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{BANDS, SHADES, Visualizer, shade};
+    use std::time::Duration;
+
+    use super::{BANDS, SHADES, Track, Visualizer, shade};
 
     #[test]
     fn shades_run_green_to_red() {
@@ -626,5 +632,27 @@ mod tests {
         assert_eq!(bars.size(1).0, 400.0);
         assert_eq!(bars.size(2), plain, "one that didn't load");
         assert_eq!(bars.size(3).0, 215.0);
+    }
+
+    #[test]
+    fn a_record_plays_on_through_silence() {
+        let choice = crate::skin::Choice::named("turntable");
+        let spec = crate::deck::load(&choice).unwrap().spec;
+        let image = crate::image::Image::from_pbgra(1, 1, &[0; 4]).unwrap();
+        let mut bars = Visualizer::default();
+        bars.set_decks([Some(crate::deck::Deck { spec, image })].into());
+        let mut track = Track {
+            playing: true,
+            part: Some(500),
+        };
+        let mut two_seconds = |track| {
+            for _ in 0..40 {
+                bars.advance(Duration::from_millis(50), track);
+            }
+            bars.is_resting()
+        };
+        assert!(!two_seconds(track), "silent, but playing");
+        track.playing = false;
+        assert!(two_seconds(track), "paused: the arm goes back");
     }
 }

@@ -24,7 +24,7 @@ use crate::canvas::{Area, Paint};
 use crate::color::Rgb;
 use crate::image::Image;
 use crate::logo::Card;
-use crate::player::{PROGRESS_END, Shape, VOLUME_MAX};
+use crate::player::{Shape, Track, VOLUME_MAX};
 use crate::skin::Spot;
 use crate::source::{Channel, Place, Source, Tuned};
 use crate::tv::{Buttons, Tv};
@@ -169,8 +169,8 @@ pub struct YoutubeUi {
     asked: Option<String>,
     /// A video is open in the player.
     playing: bool,
-    /// How much of it has played, if it says, up to [`PROGRESS_END`].
-    progress: Option<u16>,
+    /// How far along it is.
+    track: Track,
     /// Whether videos to choose from are showing.
     shelf: Shelf,
     /// What went wrong with the last click.
@@ -197,7 +197,7 @@ impl YoutubeUi {
         self.note = None;
         self.shelf = Shelf::None;
         self.card = CardTime::default();
-        self.progress = None;
+        self.track = Track::default();
     }
 
     /// The player went to `YouTube`'s website, to choose a video.
@@ -223,7 +223,7 @@ impl YoutubeUi {
         }
         self.source = Some(next);
         self.note = None;
-        self.progress = None;
+        self.track = Track::default();
         true
     }
 
@@ -297,14 +297,23 @@ impl YoutubeUi {
         tv.spec.bars(width).filter(|_| self.power().is_ready())
     }
 
-    /// Notes how much of the video has played.
-    pub fn set_progress(&mut self, part: Option<u16>) {
-        self.progress = part.filter(|_| self.playing);
+    /// Notes how far along the video is.
+    pub fn set_track(&mut self, track: Track) {
+        if self.playing {
+            self.track = track;
+        }
     }
 
-    /// How much of the video has played, from 0 to 1, if it says.
-    pub fn progress(&self) -> Option<f64> {
-        Some(f64::from(self.progress?) / f64::from(PROGRESS_END))
+    /// How far along the video is.
+    pub fn track(&self) -> Track {
+        self.track
+    }
+
+    /// The volume was changed on the website itself. Returns whether it's
+    /// new.
+    pub fn set_volume(&mut self, percent: u8) -> bool {
+        let volume = percent.min(VOLUME_MAX);
+        std::mem::replace(&mut self.volume, volume) != volume
     }
 
     /// Whether a video is open.
@@ -507,7 +516,7 @@ impl YoutubeUi {
     /// Notes whether a video is open.
     pub fn set_playing(&mut self, playing: bool) {
         self.playing = playing;
-        self.progress = None;
+        self.track = Track::default();
         self.shelf = Shelf::None;
         self.card = CardTime::default();
     }
@@ -1074,7 +1083,7 @@ mod tests {
     use crate::canvas::Canvas;
     use crate::color::Rgb;
     use crate::image::Image;
-    use crate::player::Shape;
+    use crate::player::{Shape, Track};
     use crate::skin::Choice;
     use crate::source::{Channel, Place, Source};
     use crate::tv::{self, Tv};
@@ -1177,13 +1186,18 @@ mod tests {
     fn another_video_starts_from_its_beginning() {
         let mut dashboard = Dashboard::default();
         let tv = &mut dashboard.youtube;
-        tv.set_progress(Some(500));
-        assert!(tv.progress().is_none(), "nothing's playing");
+        let halfway = Track {
+            playing: true,
+            part: Some(500),
+        };
+        tv.set_track(halfway);
+        assert_eq!(tv.track(), Track::default(), "nothing's playing");
         tv.set_playing(true);
-        tv.set_progress(Some(500));
-        assert!((tv.progress().unwrap() - 0.5).abs() < 1e-9);
+        tv.set_track(halfway);
+        assert_eq!(tv.track(), halfway);
         tv.set_source(Source::parse("youtu.be/abc"));
-        assert!(tv.progress().is_none());
+        assert_eq!(tv.track(), Track::default());
+        assert!(tv.set_volume(30) && !tv.set_volume(30));
     }
 
     /// Channels on Kick with these names.

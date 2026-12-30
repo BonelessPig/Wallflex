@@ -296,7 +296,10 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   reach an address); any other `https` address (`player::is_address`) is
   opened as a page of its own, zoomed out to 1280 page pixels (mouse
   events must be divided by that zoom). `media.js` runs in every page
-  and frame: it holds the volume for the first 8 s of each video, starts
+  and frame: it holds the
+  volume (sites set their own again with later videos and adverts; only a
+  click on a site's own volume control counts, and the dial follows it,
+  `Report::Volume`), starts
   a page's main video if the site doesn't, and has the player make it
   full screen (that needs a "click", which only
   `Runtime.evaluate` with `userGesture` gives). `Lineup` is the config's
@@ -364,9 +367,9 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   player's record label, reels, arm and lamps, only while sound plays
   (then the arm swings back and the frames stop). The arm moves in from
   `arm_angles` to `arm_end` as the TV's track plays: `media.js` reports
-  it once a second (`Report::Progress`, thousandths; none for live
-  streams, and held during YouTube's adverts), `YoutubeUi::progress`
-  keeps it;
+  it (`Report::Track`, thousandths; none for live streams, and held
+  during YouTube's adverts), `YoutubeUi::track` keeps it, and while it
+  says playing, silence doesn't lift the arm;
   `src/widgets/meter.rs` draws the bars and lamp stacks for players and
   TVs. A monitor's `grows` rows are repeated to fit the panel's height
   (`Canvas::image_grown`), and its picture is decoded once per width

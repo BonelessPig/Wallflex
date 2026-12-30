@@ -16,11 +16,16 @@ const LINK: &str = "link ";
 const AT: &str = "at ";
 /// A [`Report::Search`].
 const SEARCH: &str = "search";
-/// How a [`Report::Progress`] starts, and what it says when there's no
-/// telling.
-const PROGRESS: (&str, &str) = ("progress ", "none");
-/// The [`Report::Progress`] of something that's over.
-pub const PROGRESS_END: u16 = 1_000;
+/// How a [`Report::Volume`] starts.
+const VOLUME: &str = "volume ";
+/// How a [`Report::Track`] starts.
+const TRACK: &str = "track ";
+/// What it says when something plays, and when nothing does.
+const PLAYING: (&str, &str) = ("playing", "stopped");
+/// What it says when it can't tell how much has played.
+const NO_PART: &str = "none";
+/// The [`Track::part`] of something that's over.
+pub const PART_END: u16 = 1_000;
 /// Longest address the player will open.
 const ADDRESS_MAX: usize = 2_000;
 /// Loudest volume.
@@ -128,6 +133,50 @@ impl FromStr for Command {
     }
 }
 
+/// How far along what's on is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Track {
+    /// It's playing, even if it's silent now.
+    pub playing: bool,
+    /// How much of it has played, up to [`PART_END`]; `None` for a live
+    /// stream or nothing.
+    pub part: Option<u16>,
+}
+
+impl fmt::Display for Track {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (playing, stopped) = PLAYING;
+        f.write_str(if self.playing { playing } else { stopped })?;
+        match self.part {
+            Some(part) => write!(f, " {part}"),
+            None => write!(f, " {NO_PART}"),
+        }
+    }
+}
+
+impl FromStr for Track {
+    /// It isn't one.
+    type Err = ();
+
+    fn from_str(text: &str) -> Result<Self, ()> {
+        let (state, part) = text.split_once(' ').ok_or(())?;
+        let playing = state == PLAYING.0;
+        if !playing && state != PLAYING.1 {
+            return Err(());
+        }
+        let part = if part == NO_PART {
+            None
+        } else {
+            let part = part.parse().map_err(|_| ())?;
+            Some(part)
+                .filter(|part| *part <= PART_END)
+                .ok_or(())
+                .map(Some)?
+        };
+        Ok(Self { playing, part })
+    }
+}
+
 /// What the player tells Wallflex, one line each on its standard output;
 /// other lines are for the log.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -138,9 +187,11 @@ pub enum Report {
     At(String),
     /// The website's search box was clicked; nothing can be typed there.
     Search,
-    /// How much of what plays has played, up to [`PROGRESS_END`]; `None`
-    /// for a live stream or nothing.
-    Progress(Option<u16>),
+    /// The website's own volume control was used: it's this now, 0 to
+    /// [`VOLUME_MAX`].
+    Volume(u8),
+    /// How far along what's on is.
+    Track(Track),
 }
 
 impl fmt::Display for Report {
@@ -149,8 +200,8 @@ impl fmt::Display for Report {
             Self::Link(url) => write!(f, "{LINK}{url}"),
             Self::At(url) => write!(f, "{AT}{url}"),
             Self::Search => f.write_str(SEARCH),
-            Self::Progress(Some(part)) => write!(f, "{}{part}", PROGRESS.0),
-            Self::Progress(None) => write!(f, "{}{}", PROGRESS.0, PROGRESS.1),
+            Self::Volume(percent) => write!(f, "{VOLUME}{percent}"),
+            Self::Track(track) => write!(f, "{TRACK}{track}"),
         }
     }
 }
@@ -166,14 +217,13 @@ impl FromStr for Report {
             Ok(Self::At(url.to_owned()))
         } else if line == SEARCH {
             Ok(Self::Search)
-        } else if let Some(part) = line.strip_prefix(PROGRESS.0) {
-            if part == PROGRESS.1 {
-                return Ok(Self::Progress(None));
-            }
-            let part = part.parse().map_err(|_| ())?;
-            (part <= PROGRESS_END)
-                .then_some(Self::Progress(Some(part)))
+        } else if let Some(percent) = line.strip_prefix(VOLUME) {
+            let percent = percent.parse().map_err(|_| ())?;
+            (percent <= VOLUME_MAX)
+                .then_some(Self::Volume(percent))
                 .ok_or(())
+        } else if let Some(track) = line.strip_prefix(TRACK) {
+            track.parse().map(Self::Track)
         } else {
             Err(())
         }
@@ -209,7 +259,7 @@ pub fn is_address(url: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, Report, Shape};
+    use super::{Command, Report, Shape, Track};
     use crate::logo::{Card, Logo};
 
     #[test]
@@ -248,13 +298,19 @@ mod tests {
             Report::Link("https://a.example/".into()),
             Report::At("https://b.example/".into()),
             Report::Search,
-            Report::Progress(Some(412)),
-            Report::Progress(None),
+            Report::Volume(45),
+            Report::Track(Track {
+                playing: true,
+                part: Some(412),
+            }),
+            Report::Track(Track::default()),
         ] {
             assert_eq!(report.to_string().parse(), Ok(report));
         }
         assert!("WebView2 didn't start".parse::<Report>().is_err());
-        assert!("progress 1001".parse::<Report>().is_err());
+        for bad in ["track playing 1001", "track 5", "volume 101", "volume"] {
+            assert!(bad.parse::<Report>().is_err(), "{bad}");
+        }
     }
 
     #[test]

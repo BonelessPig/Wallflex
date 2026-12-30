@@ -1,5 +1,5 @@
 //! What moves on a record or tape player besides its bars: the record's
-//! label and the tape's reels, which turn while there's sound, and the
+//! label and the tape's reels, which turn while something plays, and the
 //! arm, which swings over then and back afterwards.
 
 use std::time::Duration;
@@ -105,17 +105,17 @@ pub struct Turning {
 }
 
 impl Turning {
-    /// Moves everything on `spec` by `elapsed`; `sound`: there is some,
+    /// Moves everything on `spec` by `elapsed`; `plays`: something does,
     /// `played`: how much of the track has, from 0 to 1, if that's known.
     pub fn advance(
         &mut self,
         spec: &Spec,
-        (sound, played): (bool, Option<f64>),
+        (plays, played): (bool, Option<f64>),
         elapsed: Duration,
     ) {
         let step = elapsed.min(STEP_MAX).as_secs_f64();
         self.turns = false;
-        if sound {
+        if plays {
             self.waited += step;
             if self.waited >= TURN_EVERY {
                 let turned = self.turned + self.waited * RECORD_SPEED;
@@ -124,12 +124,12 @@ impl Turning {
                 self.turns = true;
             }
         }
-        let by = if sound { step } else { -step };
+        let by = if plays { step } else { -step };
         let arm = (self.arm + by / SWING).clamp(0.0, 1.0);
         let across = if self.arm <= 0.0 {
             // It swings straight over to its place.
             played.unwrap_or(0.0)
-        } else if sound {
+        } else if plays {
             self.cross_to(played.unwrap_or(0.0), step)
         } else {
             self.across

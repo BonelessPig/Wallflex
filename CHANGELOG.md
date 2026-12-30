@@ -38,7 +38,8 @@ patch number (0.x.**y**) for fixes only.
   **Channels** tab (or as `[[channel]]` in the config). The TV's top dial
   goes through them, and the bottom one is the volume: drag a dial
   round, click its right or left side, or turn the mouse wheel over it.
-  The dials glide to where they're set. TVs without dials
+  The dials glide to where they're set. The volume holds whatever the
+  site does; its own volume and mute buttons move the dial. TVs without dials
   get buttons instead. The clipboard takes all these links too.
 - YouTube itself can be a channel (**+ YouTube** on the Channels tab):
   its front page, and every video picked, searched for or pasted.
@@ -58,8 +59,9 @@ patch number (0.x.**y**) for fixes only.
   a site in an ordinary window, for the ones that need an account.
 - Retro looks for the music visualizer: a record player (the album art
   turns as the record's label and the arm swings over when music
-  plays, then moves in toward the label as the video on the TV plays), a pocket cassette player, a cassette deck and an 8-track
-  player. Pick one in the settings app or with `style` in the widget, so
+  plays, then moves in toward the label as the video on the TV plays,
+  silent parts included), a pocket cassette player, a cassette deck and
+  an 8-track player. Pick one in the settings app or with `style` in the widget, so
   each visualizer can have its own; plain bars stay the default. You can
   add your own (see "Your own players" in `SETUP.md`).
 - The panel can be shown on an old computer monitor, `style = "crt"` in
