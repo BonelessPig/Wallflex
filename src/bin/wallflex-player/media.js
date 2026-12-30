@@ -1,0 +1,150 @@
+// Runs in every page and frame the player opens, before the page's own
+// scripts. It sets the volume of whatever plays, and asks the player to
+// fill the screen with a website's video.
+(() => {
+  "use strict";
+  /** The player's own page, whose embedded player already fills it. */
+  const OWN = "https://player.wallflex";
+  /** How long after a video starts the page's own volume is overruled. */
+  const SETTLE_MS = 8000;
+  /** How often to look for a video that should fill the screen. */
+  const LOOK_MS = 1000;
+  /** How long a page gets to start its video by itself. */
+  const START_MS = 3000;
+  /** Smallest video worth filling the screen with, in page pixels. */
+  const MIN_WIDTH = 200;
+  /** How much bigger than its video a site's player may be. */
+  const SNUG = 1.15;
+  const top = window === window.top;
+  const host = top ? window.chrome?.webview : null;
+  const started = new WeakMap();
+  let volume = null;
+
+  const media = () => [...document.querySelectorAll("video, audio")];
+
+  function apply(player) {
+    if (volume === null) return;
+    if (Math.abs(player.volume - volume) > 0.005) player.volume = volume;
+    if (player.muted !== (volume === 0)) player.muted = volume === 0;
+  }
+
+  function setVolume(value) {
+    volume = Math.min(1, Math.max(0, value));
+    media().forEach(apply);
+    for (let i = 0; i < window.frames.length; i++) {
+      window.frames[i].postMessage({ wallflexVolume: volume }, "*");
+    }
+  }
+
+  // Media events don't bubble, but they can be captured.
+  for (const early of ["loadedmetadata", "play"]) {
+    document.addEventListener(early, (e) => apply(e.target), true);
+  }
+  document.addEventListener("playing", (e) => {
+    if (!started.has(e.target)) started.set(e.target, Date.now());
+    apply(e.target);
+  }, true);
+  document.addEventListener("volumechange", (e) => {
+    const since = started.get(e.target);
+    if (since === undefined || Date.now() - since < SETTLE_MS) apply(e.target);
+  }, true);
+
+  window.addEventListener("message", (e) => {
+    const data = e.data;
+    if (!data || typeof data !== "object") return;
+    if (typeof data.wallflexVolume === "number" && !top && e.source === parent) {
+      setVolume(data.wallflexVolume);
+    } else if (data.wallflexAsk && volume !== null) {
+      e.source?.postMessage({ wallflexVolume: volume }, "*");
+    } else if (data.wallflexVideo) {
+      const frame = [...document.querySelectorAll("iframe")]
+        .find((f) => f.contentWindow === e.source);
+      if (frame) framed = frame;
+    }
+  });
+  let framed = null;
+  if (!top) parent.postMessage({ wallflexAsk: true }, "*");
+  host?.addEventListener("message", (e) => {
+    if (typeof e.data?.wallflexVolume === "number") setVolume(e.data.wallflexVolume);
+  });
+  host?.postMessage("volume");
+
+  /** The biggest video here (that's playing), if it's big enough to matter. */
+  function mainVideo(playing = true) {
+    let best = null, most = 0;
+    for (const v of document.querySelectorAll("video")) {
+      const box = v.getBoundingClientRect();
+      if (box.width < MIN_WIDTH || playing && (v.paused || v.readyState < 2)) continue;
+      if (box.width * box.height > most) [best, most] = [v, box.width * box.height];
+    }
+    return best;
+  }
+
+  /** The site's player around `video`, so its buttons come along. */
+  function playerOf(video) {
+    const box = video.getBoundingClientRect();
+    let found = video;
+    for (let e = video.parentElement; e && e !== document.body; e = e.parentElement) {
+      const b = e.getBoundingClientRect();
+      if (b.width > box.width * SNUG || b.height > box.height * SNUG) break;
+      if (b.width >= box.width && b.height >= box.height) found = e;
+    }
+    return found;
+  }
+
+  if (!top) {
+    setInterval(() => {
+      if (mainVideo()) parent.postMessage({ wallflexVideo: true }, "*");
+    }, LOOK_MS);
+    return;
+  }
+  if (!host || location.origin === OWN) return;
+
+  // Going full screen needs a click, which only the player can vouch
+  // for: it calls this back. Leaving it by hand is respected until the
+  // page changes.
+  let left = null, filled = false, target = null;
+  document.addEventListener("fullscreenchange", () => {
+    if (document.fullscreenElement) filled = true;
+    else if (filled) [left, filled] = [location.href, false];
+  });
+
+  // Some sites wait for a click on their play button. Turning on the TV
+  // was that click, so start the main video, once for each page.
+  let page = null, since = 0, begun = false;
+  function begin() {
+    if (page !== location.href) [page, since, begun] = [location.href, Date.now(), false];
+    if (begun) return;
+    if (mainVideo()) begun = true;
+    else if (Date.now() - since > START_MS) {
+      const video = mainVideo(false);
+      if (!video) return;
+      begun = true;
+      video.play().catch(() => {}); // Then it does need a click.
+    }
+  }
+
+  setInterval(() => {
+    begin();
+    if (document.fullscreenElement || left === location.href) return;
+    target = mainVideo() || (framed?.isConnected ? framed : null);
+    if (target) host.postMessage("fill");
+  }, LOOK_MS);
+  Object.defineProperty(window, "wallflexFill", { value: async () => {
+    const video = target;
+    if (!video || document.fullscreenElement) return;
+    await (video.tagName === "VIDEO" ? playerOf(video) : video).requestFullscreen();
+    if (video.tagName !== "VIDEO") return;
+    // Most sites resize their video themselves; help those that don't.
+    setTimeout(() => {
+      const box = video.getBoundingClientRect();
+      const scale = (width, height) => Math.min(
+        width / (video.videoWidth || 16), height / (video.videoHeight || 9));
+      if (scale(box.width, box.height) >= 0.97 * scale(innerWidth, innerHeight)) return;
+      for (const [name, value] of Object.entries({ position: "fixed", inset: "0",
+        width: "100vw", height: "100vh", transform: "none", "object-fit": "contain" })) {
+        video.style.setProperty(name, value, "important");
+      }
+    }, 700);
+  } });
+})();

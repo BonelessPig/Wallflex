@@ -23,6 +23,14 @@ patch number (0.x.**y**) for fixes only.
   "none"` or in the settings app, or add TVs of your own, vintage or
   modern: a PNG and a small text file in a `TVs` folder next to the
   config (see "Your own TVs" in `SETUP.md`).
+- Channels: Twitch and Kick channels, YouTube videos and playlists, and
+  any other website that plays video, set up on the settings app's new
+  **Channels** tab (or as `[[channel]]` in the config). The TV's top dial
+  goes through them, and the bottom one is the volume: click a dial's
+  right or left side, or turn the mouse wheel over it. TVs without dials
+  get buttons instead. **PASTE LINK** takes all these links too.
+- **SIGN IN** on the TV (and **Open / sign in** on the Channels tab) opens
+  a site in an ordinary window, for the ones that need an account.
 
 ### Fixed
 

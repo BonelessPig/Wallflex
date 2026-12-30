@@ -21,7 +21,7 @@ widgets by dragging them and changing settings without editing the
 file. It only runs while its window is open. It also offers the
 **guides reader** (ticked by default too), which opens your own guides
 from a book icon on the desktop; see "Guides" below. The **video
-player** (also ticked) is for the YouTube widget.
+player** (also ticked) is for the TV.
 
 Or, for a portable copy, unzip `wallflex-<version>.zip` somewhere
 permanent and double-click `wallflex.exe`. (If you move the exe later,
@@ -112,18 +112,62 @@ title, artist and album art (from Windows' media controls, preferring
 music apps, then browsers). It uses no CPU while it's quiet, and rests
 while a full-screen window covers its monitor.
 
-### YouTube
+### TV: YouTube, Twitch, Kick and other sites
 
-Add a widget with `kind = "youtube"` to watch videos on the desktop.
-It plays on a vintage TV. Copy a video or playlist link, then click
-**PASTE LINK** under the screen. Point at the video for YouTube's own controls (pause, volume,
-captions, quality); click the progress bar to skip (dragging it doesn't
-work). **CLOSE** ends the video and frees its memory.
+Add a widget with `kind = "youtube"` (**TV** in the settings app) to
+watch videos on the desktop. It plays on a vintage TV. Copy a link, then
+click **PASTE LINK** under the screen. Point at the video for the site's
+own controls (pause, captions, quality); click the progress bar to skip
+(dragging it doesn't work). **CLOSE** ends the video and frees its
+memory.
+
+#### Channels
+
+Set up channels on the settings app's **Channels** tab, or in the
+config:
+
+```toml
+[[channel]]
+name = "Music"        # optional
+link = "https://www.twitch.tv/monstercat"
+
+[[channel]]
+link = "https://kick.com/someone"
+```
+
+A channel can be a Twitch or Kick channel, a YouTube video or playlist,
+or the page of any other site that plays video. The TV's top dial goes
+through them and the bottom one is the volume. Click a dial's right side
+for the next channel or louder, its left side for the previous one or
+quieter, or turn the mouse wheel over it. The TV stays off until you
+click play; while it's on, turning the dial switches straight over. The
+channel and volume are remembered. The volume is the TV's own: it
+doesn't change Windows' or anything else's.
+
+Websites without a player for other pages (YouTube TV, Vimeo and so on)
+are shown as they are, and their video fills the screen once it plays.
+You can click and scroll them, but not type.
+
+**Sites that need an account** (YouTube TV, for one): click **SIGN IN**
+under the screen, or **Open / sign in** on the Channels tab. The site
+opens in an ordinary window; sign in there and the TV is signed in too.
+That window can also find the page you want, and its button copies the
+link for a channel. A few things to know:
+
+- Google sometimes refuses sign-ins outside a normal browser ("This
+  browser or app may not be secure"). If it does, YouTube TV won't work
+  on the TV.
+- A site may refuse to play, or show a lower quality, outside its own
+  app. There's nothing Wallflex can do about that.
+- For YouTube TV, open the channel you want in that window and copy its
+  link, so it starts there rather than at the guide.
+
+#### Settings
 
 `width` sets the video's size (330 to 1700, in the same units as the
 rest); the TV adds to that. A `[youtube]` section with `link = "..."`
-sets what it shows before you paste anything. The last link you pasted
-is remembered.
+sets what it shows first, instead of the first channel. The last link
+you pasted is remembered.
 
 To have just the video, without the TV, add `tv = "none"` to
 `[youtube]`, or pick **None** under **TV** in the settings app.
@@ -155,6 +199,8 @@ screen = [120, 80, 960, 540]    # left, top, width, height
 corner = 10                     # optional: how round the corners are
 bulge = 4                       # optional: how far the edges curve in
 controls = [120, 640, 960, 50]  # optional: a dark place for the buttons
+channel_dial = [1200, 200, 60]  # optional: across, down, radius
+volume_dial = [1200, 400, 60]   # optional
 ```
 
 `corner` (0 to 50) and `bulge` (0 to 20, for a picture tube's curved
@@ -162,7 +208,9 @@ edges) are percentages of the screen's height, and should match the
 hole in the picture. A dark rim round the hole hides small differences.
 Best is a screen 16 wide by 9 tall; a taller one, up to square, shows
 black above and below. Without `controls`, PASTE LINK and CLOSE go in a
-strip under the TV. If something's wrong with a TV, the video shows
+strip under the TV. Draw the dials without a pointer: Wallflex draws it,
+and turns it. Without a dial, its buttons (CH- CH+ or VOL- VOL+) go with
+the others. If something's wrong with a TV, the video shows
 without one and `wallflex.log` says why. After changing the files, save
 the config again to load them.
 

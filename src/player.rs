@@ -8,8 +8,10 @@ use std::str::FromStr;
 /// The player's window class, so Wallflex knows its window when checking
 /// what's just below the icons.
 pub const CLASS: &str = "WallflexPlayer";
-/// The start of every address the player will show.
-const EMBED: &str = "https://www.youtube-nocookie.com/embed/";
+/// Longest address the player will open.
+const ADDRESS_MAX: usize = 2_000;
+/// Loudest volume.
+pub const VOLUME_MAX: u8 = 100;
 
 /// The shape of a TV's screen, which the player cuts its window to.
 /// Zeros are a plain rectangle.
@@ -25,8 +27,10 @@ pub struct Shape {
 /// One command.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
-    /// Show this embedded-player address.
+    /// Show this address: an embedded player's or a website's.
     Play(String),
+    /// Set the volume, 0 to [`VOLUME_MAX`].
+    Volume(u8),
     /// Cover this area (left, top, width and height in desktop pixels),
     /// cut to this shape.
     Place([i32; 4], Shape),
@@ -38,12 +42,15 @@ pub enum Command {
     Leave,
     /// The left button was clicked here.
     Click(i32, i32),
+    /// The wheel turned here, this many notches (up is positive).
+    Scroll(i32, i32, i32),
 }
 
 impl fmt::Display for Command {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Play(url) => write!(f, "play {url}"),
+            Self::Volume(percent) => write!(f, "volume {percent}"),
             Self::Place([x, y, width, height], Shape { corner, bulge }) => {
                 write!(f, "place {x} {y} {width} {height} {corner} {bulge}")
             }
@@ -51,6 +58,9 @@ impl fmt::Display for Command {
             Self::Move(x, y) => write!(f, "move {x} {y}"),
             Self::Leave => write!(f, "leave"),
             Self::Click(x, y) => write!(f, "click {x} {y}"),
+            Self::Scroll(x, y, notches) => {
+                write!(f, "scroll {x} {y} {notches}")
+            }
         }
     }
 }
@@ -62,7 +72,7 @@ impl FromStr for Command {
         let bad = || format!("bad command '{line}'");
         let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
         if name == "play" {
-            return is_embed(rest)
+            return is_address(rest)
                 .then(|| Self::Play(rest.to_owned()))
                 .ok_or_else(bad);
         }
@@ -80,22 +90,46 @@ impl FromStr for Command {
                 };
                 Ok(Self::Place([x, y, w, h], shape))
             }
+            ("volume", &[percent]) => u8::try_from(percent)
+                .ok()
+                .filter(|percent| *percent <= VOLUME_MAX)
+                .map(Self::Volume)
+                .ok_or_else(bad),
             ("raise", []) => Ok(Self::Raise),
             ("move", &[x, y]) => Ok(Self::Move(x, y)),
             ("leave", []) => Ok(Self::Leave),
             ("click", &[x, y]) => Ok(Self::Click(x, y)),
+            ("scroll", &[x, y, notches]) => Ok(Self::Scroll(x, y, notches)),
             _ => Err(bad()),
         }
     }
 }
 
-/// Whether `url` is an embedded player's address, made only of
-/// characters that are safe inside the player's page.
-fn is_embed(url: &str) -> bool {
-    url.strip_prefix(EMBED).is_some_and(|rest| {
-        rest.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_?&=".contains(&b))
-    })
+/// Whether `url` is a web address the player may open: `https`, a full
+/// host name without a user name or port, and only characters that are
+/// safe inside the player's own page.
+pub fn is_address(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let labels = || host.split('.');
+    let is_name = |label: &str| {
+        !label.is_empty()
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    };
+    url.len() <= ADDRESS_MAX
+        && labels().count() > 1
+        && labels().all(is_name)
+        // A name, not a number: the last part of an IP address is digits.
+        && labels().next_back().is_some_and(|last| {
+            last.bytes().any(|b| b.is_ascii_alphabetic())
+        })
+        && rest
+            .bytes()
+            .all(|b| b.is_ascii_graphic() && !b"\"'<>\\`{}|^".contains(&b))
 }
 
 #[cfg(test)]
@@ -115,9 +149,12 @@ mod tests {
                     bulge: 5,
                 },
             ),
+            Command::Play("https://tv.youtube.com/watch/a?b=c#d".into()),
+            Command::Volume(100),
             Command::Raise,
             Command::Move(1, 2),
             Command::Leave,
+            Command::Scroll(5, 6, -2),
             Command::Click(3, 4),
         ] {
             assert_eq!(command.to_string().parse(), Ok(command));
@@ -134,7 +171,14 @@ mod tests {
             "place 0 0 0 10 0 0",
             "place 0 0 10 10",
             "place 0 0 10 10 0 -1",
-            "play https://example.com/",
+            "volume 101",
+            "volume -1",
+            "play http://example.com/",
+            "play https://localhost/",
+            "play https://192.168.0.1/",
+            "play https://me@example.com/",
+            "play https://example.com:8080/",
+            "play file:///c:/x",
             "play https://www.youtube-nocookie.com/embed/a\"><script>",
         ] {
             assert!(line.parse::<Command>().is_err(), "{line}");

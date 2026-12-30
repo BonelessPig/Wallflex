@@ -105,8 +105,21 @@ pub struct Spec {
     screen: Area,
     /// Where the buttons go; `None`: under the TV.
     controls: Option<Area>,
+    /// The dial that changes the channel.
+    channel_dial: Option<Dial>,
+    /// The dial that changes the volume.
+    volume_dial: Option<Dial>,
     /// The screen's shape.
     pub shape: Shape,
+}
+
+/// A dial that can be turned: its middle and radius.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dial {
+    /// Its middle.
+    pub centre: (f64, f64),
+    /// Its radius.
+    pub radius: f64,
 }
 
 /// A TV ready to draw.
@@ -140,6 +153,16 @@ impl Spec {
     /// Where the buttons go, in units, if they're on the TV.
     pub fn controls(&self, width: u16) -> Option<Area> {
         Some(scaled(self.controls?, self.scale(width)))
+    }
+
+    /// The channel and volume dials, in units, if it has them.
+    pub fn dials(&self, width: u16) -> (Option<Dial>, Option<Dial>) {
+        let scale = self.scale(width);
+        let scaled = |dial: Dial| Dial {
+            centre: (dial.centre.0 * scale, dial.centre.1 * scale),
+            radius: dial.radius * scale,
+        };
+        (self.channel_dial.map(scaled), self.volume_dial.map(scaled))
     }
 
     /// The size to decode the picture at when the TV is shown `pixels`
@@ -249,6 +272,10 @@ struct RawTv {
     bulge: u8,
     /// Left, top, width and height of the buttons' place.
     controls: Option<[u32; 4]>,
+    /// Middle (across, down) and radius of the channel dial.
+    channel_dial: Option<[u32; 3]>,
+    /// Middle (across, down) and radius of the volume dial.
+    volume_dial: Option<[u32; 3]>,
 }
 
 /// Checks a description against its picture.
@@ -272,6 +299,11 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
         .controls
         .map(|c| area("controls", c, size))
         .transpose()?;
+    let dial = |what: &str, dial: Option<[u32; 3]>| {
+        dial.map(|d| read_dial(what, d, size)).transpose()
+    };
+    let channel_dial = dial("channel_dial", raw.channel_dial)?;
+    let volume_dial = dial("volume_dial", raw.volume_dial)?;
     if raw.corner > CORNER_MAX || raw.bulge > BULGE_MAX {
         return Err(format!(
             "corner can be up to {CORNER_MAX} and bulge up to {BULGE_MAX}"
@@ -282,10 +314,34 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
         size,
         screen,
         controls,
+        channel_dial,
+        volume_dial,
         shape: Shape {
             corner: raw.corner,
             bulge: raw.bulge,
         },
+    })
+}
+
+/// `[across, down, radius]` as a dial, if it's inside a picture of
+/// `size`.
+fn read_dial(
+    what: &str,
+    [x, y, radius]: [u32; 3],
+    size: (u32, u32),
+) -> Result<Dial, String> {
+    let inside = |at: u32, most: u32| {
+        radius <= at && at.checked_add(radius).is_some_and(|end| end <= most)
+    };
+    if radius == 0 || !inside(x, size.0) || !inside(y, size.1) {
+        return Err(format!(
+            "{what} isn't inside its {} x {} picture",
+            size.0, size.1
+        ));
+    }
+    Ok(Dial {
+        centre: (f64::from(x), f64::from(y)),
+        radius: f64::from(radius),
     })
 }
 
@@ -337,19 +393,26 @@ mod tests {
         for (name, ..) in BUILT_IN {
             let source = Choice::new(name).unwrap().load().unwrap();
             assert!(source.spec.controls(400).is_some());
+            let (channel, volume) = source.spec.dials(400);
+            assert!(channel.is_some() && volume.is_some());
         }
         assert_eq!(list(None).len(), BUILT_IN.len());
     }
 
     #[test]
     fn scales_with_the_video() {
-        let text = "name = \"T\"\nscreen = [10, 20, 160, 90]";
+        let text = "name = \"T\"\nscreen = [10, 20, 160, 90]\n\
+                    volume_dial = [180, 60, 10]";
         let spec = parse(text, &png(200, 150)).unwrap();
         assert_eq!(spec.units(320), (400.0, 300.0));
         let screen = spec.screen(320);
         assert_eq!((screen.x0, screen.y0), (20.0, 40.0));
         assert_eq!((screen.x1, screen.y1), (340.0, 220.0));
         assert!(spec.controls(320).is_none());
+        let (channel, volume) = spec.dials(320);
+        assert!(channel.is_none());
+        let volume = volume.unwrap();
+        assert_eq!((volume.centre, volume.radius), ((360.0, 120.0), 20.0));
         assert_eq!(spec.decode_size(100), (100, 75));
         assert_eq!(spec.decode_size(9_999), (200, 150), "never enlarged");
     }
@@ -365,6 +428,8 @@ mod tests {
             "name = \"T\"\nscreen = [0, 0, 160, 90]\ncorner = 51",
             "name = \"T\"\nscreen = [0, 0, 160, 90]\nbulge = 21",
             "name = \"T\"\nscreen = [0, 0, 160, 90]\ncontrols = [0, 149, 9, 9]",
+            "name = \"T\"\nscreen = [0, 0, 160, 90]\nvolume_dial = [5, 9, 6]",
+            "name = \"T\"\nscreen = [0, 0, 160, 90]\nchannel_dial = [9, 9, 0]",
         ] {
             assert!(parse(text, &picture).is_err(), "{text}");
         }

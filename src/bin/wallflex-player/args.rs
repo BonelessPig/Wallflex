@@ -2,16 +2,33 @@
 
 use std::path::PathBuf;
 
+use crate::player::is_address;
+
 /// Help text for usage errors.
 pub const USAGE: &str = "\
 Usage: wallflex-player --parent <HWND> --data <FOLDER> [--icons <HWND>]
+       wallflex-player --window <URL> --data <FOLDER>
 
-Shows a YouTube video behind the desktop icons. Wallflex's \"youtube\"
-widget starts it; it isn't meant to be run by hand.";
+Shows a video behind the desktop icons, or a website in a window for
+signing in. Wallflex starts it; it isn't meant to be run by hand.";
 
-/// Command-line options.
+/// What to do.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Options {
+pub enum Options {
+    /// Show videos on the desktop.
+    Desktop(Desktop),
+    /// Open a website in an ordinary window.
+    Window {
+        /// Its address.
+        url: String,
+        /// Where `WebView2` keeps its data.
+        data: PathBuf,
+    },
+}
+
+/// Options for showing videos on the desktop.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Desktop {
     /// The desktop window to go inside, as a number.
     pub parent: usize,
     /// The desktop icons' window, to stay below, if it shares `parent`.
@@ -29,6 +46,7 @@ pub fn parse<I: IntoIterator<Item = String>>(
     args: I,
 ) -> Result<Options, String> {
     let (mut parent, mut icons, mut data) = (None, None, None);
+    let mut url = None;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let mut value =
@@ -37,14 +55,23 @@ pub fn parse<I: IntoIterator<Item = String>>(
             "--parent" => parent = Some(window(&value()?)?),
             "--icons" => icons = Some(window(&value()?)?),
             "--data" => data = Some(PathBuf::from(value()?)),
+            "--window" => url = Some(value()?),
             _ => return Err(format!("unknown argument '{arg}'")),
         }
     }
-    Ok(Options {
+    let data = data.ok_or("--data is missing")?;
+    if let Some(url) = url {
+        return if is_address(&url) {
+            Ok(Options::Window { url, data })
+        } else {
+            Err(format!("'{url}' isn't a web address"))
+        };
+    }
+    Ok(Options::Desktop(Desktop {
         parent: parent.ok_or("--parent is missing")?,
         icons,
-        data: data.ok_or("--data is missing")?,
-    })
+        data,
+    }))
 }
 
 /// A window handle written as a number.
@@ -57,7 +84,7 @@ fn window(text: &str) -> Result<usize, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Options, parse};
+    use super::{Desktop, Options, parse};
 
     /// Parses `args`.
     fn run(args: &[&str]) -> Result<Options, String> {
@@ -68,13 +95,16 @@ mod tests {
     fn reads_options() {
         assert_eq!(
             run(&["--parent", "12", "--icons", "34", "--data", "x"]),
-            Ok(Options {
+            Ok(Options::Desktop(Desktop {
                 parent: 12,
                 icons: Some(34),
                 data: "x".into()
-            })
+            }))
         );
         assert!(run(&["--parent", "12", "--data", "x"]).is_ok());
+        let window = |url| run(&["--window", url, "--data", "x"]);
+        assert!(window("https://tv.youtube.com/").is_ok());
+        assert!(window("file:///c:/x").is_err());
     }
 
     #[test]

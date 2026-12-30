@@ -1,5 +1,7 @@
-//! Wallflex video player: shows one embedded `YouTube` video behind the
-//! desktop icons, over Wallflex's "youtube" widget.
+//! Wallflex video player: shows one video (`YouTube`, Twitch, Kick or a
+//! website's) behind the desktop icons, over Wallflex's "youtube" widget.
+//! With `--window` it opens a website in an ordinary window instead, to
+//! sign in there: both share one browser profile.
 //!
 //! It's a separate program so Wallflex itself stays light: the player
 //! uses `WebView2` (Edge's engine, part of Windows 11), which costs real
@@ -19,6 +21,8 @@ mod win32;
 
 use std::process::ExitCode;
 
+use args::Options;
+
 /// Exit code for a bad command line.
 const EXIT_USAGE: u8 = 2;
 
@@ -30,7 +34,11 @@ fn main() -> ExitCode {
             return ExitCode::from(EXIT_USAGE);
         }
     };
-    match win32::run(&options) {
+    let ran = match &options {
+        Options::Desktop(desktop) => win32::run(desktop),
+        Options::Window { url, data } => win32::window::run(url, data),
+    };
+    match ran {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             println!("{error}");

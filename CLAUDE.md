@@ -261,7 +261,7 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   window class and lock (`WallflexReaderDev`), so testing never
   toggles the installed reader.
 - `src/bin/wallflex-player/`: the optional video player, a fourth
-  binary, for the `youtube` widget (`src/widgets/youtube.rs`: the still
+  binary, for the `youtube` widget (the TV; `src/widgets/youtube.rs`: the still
   picture, play mark and button row; `Dashboard::youtube` holds its
   state). `src/win32/player.rs` starts it on a click and sends one
   command per line on its stdin (`src/player.rs`, which both programs
@@ -278,15 +278,31 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   another window. Drags aren't passed on. The control must be made
   hidden and shown after the window is placed, or it never draws. The
   page is served from memory at `https://player.wallflex/`, since
-  YouTube refuses embeds without a `Referer`. `src/youtube.rs` reads
-  links (ids are checked, and only ids reach an address) and keeps the
-  last pasted one in `youtube.json`; a changed `[youtube] link` beats
-  it. WebView2 data is in `%LOCALAPPDATA%\Wallflex\WebView2Player`.
+  YouTube refuses embeds without a `Referer`. `src/source.rs` reads
+  links into a `Source`: `YouTube` (`src/youtube.rs`), Twitch and Kick
+  use their embedded players (ids and names are checked, and only they
+  reach an address); any other `https` address (`player::is_address`) is
+  opened as a page of its own, zoomed out to 1280 page pixels (mouse
+  events must be divided by that zoom). `media.js` runs in every page
+  and frame: it holds the volume for the first 8 s of each video, starts
+  a page's main video if the site doesn't, and has the player make it
+  full screen (that needs a "click", which only
+  `Runtime.evaluate` with `userGesture` gives). `Lineup` is the config's
+  `[youtube] link` and `[[channel]]`s; `youtube.json` keeps what the TV
+  was set to and the volume, and a changed `[youtube] link` beats it.
+  The dials are `Action::YoutubeTurn`, by click or by wheel (the mouse
+  hook adds up notches over widgets, `WM_DESKTOP_WHEEL`). `--window
+  <URL>` (`win32/window.rs`; `wallflex --open-site <LINK>`, used by the
+  settings app) is an ordinary window sharing the same profile, for
+  signing in, since nothing can be typed behind the icons; both must
+  start WebView2 with the same options. WebView2 data is in
+  `%LOCALAPPDATA%\Wallflex\WebView2Player`.
   About 320 MB private and 1.2-1.4% CPU while playing (30 Dec 2026).
 - `src/tv.rs`: the TV round the `YouTube` video (`[youtube] tv`,
   "vintage" by default, "none" for off). A TV is data: a PNG,
   see-through where the screen is, plus a TOML (`screen`, `controls`,
-  `corner`, `bulge`, in PNG pixels). Built-in ones are in `assets/tvs/`
+  `corner`, `bulge`, `channel_dial`, `volume_dial`, in PNG pixels; the
+  widget draws the dials' pointers). Built-in ones are in `assets/tvs/`
   and listed in `BUILT_IN`; the user's are in `TVs\` next to the config
   (`--base` tells `--check`, `--info` and `--preview` where that is when
   the config is a settings-app draft). To add one: draw

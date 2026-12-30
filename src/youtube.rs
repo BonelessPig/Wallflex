@@ -2,10 +2,6 @@
 //! playlist it means, and the addresses the widget needs from it.
 
 use std::fmt;
-use std::io;
-use std::path::Path;
-
-use serde::{Deserialize, Serialize};
 
 /// Where videos are embedded from: `YouTube`'s own player, in the mode
 /// that sets no tracking cookies until something plays.
@@ -15,48 +11,6 @@ const EMBED: &str = "https://www.youtube-nocookie.com/embed/";
 const MAX_ID: usize = 64;
 /// Seconds in a minute, and minutes in an hour.
 const SIXTY: u32 = 60;
-
-/// The last link pasted, kept in a file next to the config.
-#[derive(Deserialize, Serialize)]
-struct Remembered {
-    /// The link.
-    link: String,
-    /// The config's link at the time (empty: none).
-    config: String,
-}
-
-/// What the widget should play: the link last pasted, unless the
-/// `config`'s link has changed since, which then wins.
-pub fn recall(path: &Path, config: Option<&Link>) -> Option<Link> {
-    let pasted = std::fs::read(path)
-        .ok()
-        .and_then(|text| serde_json::from_slice::<Remembered>(&text).ok())
-        .filter(|saved| saved.config == written(config))
-        .and_then(|saved| Link::parse(&saved.link));
-    pasted.or_else(|| config.cloned())
-}
-
-/// Keeps a pasted `link` for [`recall`].
-///
-/// # Errors
-///
-/// When the file can't be written.
-pub fn remember(
-    path: &Path,
-    link: &Link,
-    config: Option<&Link>,
-) -> io::Result<()> {
-    let saved = Remembered {
-        link: link.to_string(),
-        config: written(config),
-    };
-    std::fs::write(path, serde_json::to_vec_pretty(&saved)?)
-}
-
-/// A link as text; empty for none.
-fn written(link: Option<&Link>) -> String {
-    link.map(Link::to_string).unwrap_or_default()
-}
 
 /// A video, a playlist, or a video in a playlist.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -222,7 +176,7 @@ fn strip_prefix_ignore_case<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Link, recall, remember, seconds};
+    use super::{Link, seconds};
 
     /// The link `text` is read as, written back out.
     fn read(text: &str) -> Option<String> {
@@ -278,20 +232,6 @@ mod tests {
         ] {
             assert_eq!(read(text), None, "{text}");
         }
-    }
-
-    #[test]
-    fn remembers_the_last_link_until_the_config_changes() {
-        let name = format!("wallflex-youtube-{}.json", std::process::id());
-        let path = std::env::temp_dir().join(name);
-        let [first, second, pasted] = ["a", "b", "c"]
-            .map(|id| Link::parse(&format!("youtu.be/{id}")).unwrap());
-        assert_eq!(recall(&path, Some(&first)), Some(first.clone()));
-        assert_eq!(recall(&path, None), None);
-        remember(&path, &pasted, Some(&first)).unwrap();
-        assert_eq!(recall(&path, Some(&first)), Some(pasted));
-        assert_eq!(recall(&path, Some(&second)), Some(second));
-        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

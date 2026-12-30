@@ -250,6 +250,9 @@ fn route(shared: &Shared, request: &Request) -> Response {
         ("POST", "/api/preview") => Response::json(200, &shared.preview(&body)),
         ("POST", "/api/ping") => Response::json(200, &json!({})),
         ("POST", "/api/picture") => shared.picture(body.trim()),
+        ("POST", "/api/open-site") => {
+            Response::json(200, &shared.open_site(body.trim()))
+        }
         ("GET", "/api/library") => Response::json(200, &shared.library()),
         ("GET", LIBRARY_FILE_PATH) => {
             let name = request.param("n").and_then(percent_decode);
@@ -553,6 +556,15 @@ impl Shared {
     fn delete(&self, name: &str) -> Value {
         match library::delete(&self.library_dir(), name) {
             Ok(()) => json!({ "ok": true }),
+            Err(error) => json!({ "ok": false, "error": error }),
+        }
+    }
+
+    /// Has Wallflex open a channel's website in a window.
+    fn open_site(&self, link: &str) -> Value {
+        match self.run(&[OsStr::new("--open-site"), OsStr::new(link)]) {
+            Ok(ran) if ran.ok => json!({ "ok": true }),
+            Ok(ran) => json!({ "ok": false, "error": ran.stdout }),
             Err(error) => json!({ "ok": false, "error": error }),
         }
     }

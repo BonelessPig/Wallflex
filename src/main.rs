@@ -25,6 +25,7 @@ mod media;
 mod pace;
 mod player;
 mod sensors;
+mod source;
 mod text;
 mod tv;
 mod widgets;
@@ -73,6 +74,7 @@ fn main() -> ExitCode {
         }
         Command::Preview { height, path } => preview(height, &path, &options),
         Command::Check => check(&options),
+        Command::OpenSite(link) => open_site(&link),
         Command::Info => {
             println!("{}", info(&options));
             ExitCode::SUCCESS
@@ -180,6 +182,20 @@ fn check(options: &Options) -> ExitCode {
     }
 }
 
+/// `--open-site`: opens a channel's website in a window, to sign in.
+fn open_site(link: &str) -> ExitCode {
+    let opened = source::Source::parse(link)
+        .ok_or_else(|| format!("'{link}' isn't a link that can be shown"))
+        .and_then(|source| win32::player::open_window(&source));
+    match opened {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            println!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// `--info`: the monitors, GPUs and TVs, as JSON for the settings app.
 fn info(options: &Options) -> serde_json::Value {
     let rect = |r: geometry::Rect| {
@@ -243,7 +259,9 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
     if let Some(settings) = &settings {
         dashboard.set_parts(settings.parts.clone());
         dashboard.set_net_seconds(settings.net_seconds);
-        dashboard.youtube.set_link(settings.youtube.clone());
+        let lineup = settings.lineup.clone();
+        dashboard.youtube.set_tuned(lineup.recall(None));
+        dashboard.youtube.set_channels(lineup.channels);
     }
     let tv = settings
         .as_ref()

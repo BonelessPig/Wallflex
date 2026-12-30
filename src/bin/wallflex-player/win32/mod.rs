@@ -9,6 +9,7 @@
 #![allow(unsafe_code)]
 
 mod webview;
+pub mod window;
 
 use std::cell::RefCell;
 use std::io::BufRead;
@@ -36,7 +37,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, w};
 
-use crate::args::Options;
+use crate::args::Desktop;
 use crate::outline;
 use crate::player::{self, Command, Shape};
 use webview::WebView;
@@ -77,7 +78,7 @@ thread_local! {
 /// # Errors
 ///
 /// What stopped it starting.
-pub fn run(options: &Options) -> Result<(), String> {
+pub fn run(options: &Desktop) -> Result<(), String> {
     // SAFETY: once per thread, before any COM use; balanced below.
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
         .ok()
@@ -96,7 +97,7 @@ pub fn run(options: &Options) -> Result<(), String> {
 
 /// Makes the window and its browser, then starts taking commands. The
 /// window stays hidden until it's placed.
-fn start(options: &Options) -> Result<(), String> {
+fn start(options: &Desktop) -> Result<(), String> {
     let handle = |address| HWND(std::ptr::with_exposed_provenance_mut(address));
     let parent = handle(options.parent);
     let hwnd = create_window(parent).map_err(|e| e.message())?;
@@ -205,6 +206,7 @@ impl Player {
     fn run(&self, command: &Command) {
         match *command {
             Command::Play(ref url) => self.view.play(url),
+            Command::Volume(percent) => self.view.set_volume(percent),
             Command::Place([x, y, width, height], shape) => {
                 let mut corner = POINT { x, y };
                 // SAFETY: `corner` is a valid place for the call to
@@ -222,6 +224,9 @@ impl Player {
             Command::Move(x, y) => self.view.pointer_move(x, y),
             Command::Leave => self.view.pointer_leave(),
             Command::Click(x, y) => self.view.click(x, y),
+            Command::Scroll(x, y, notches) => {
+                self.view.scroll((x, y), notches);
+            }
         }
     }
 

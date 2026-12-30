@@ -26,6 +26,8 @@ Options:
                     folder to save each widget in as <kind>.bmp
   --check           check the settings file, print what's wrong, exit
   --info            print the monitors, GPUs and TVs as JSON, then exit
+  --open-site <LINK>
+                    open a channel's website in a window, to sign in
   --diagnose        print how the desktop windows are laid out, then exit
   --quit            stop the running copy of Wallflex
   -h, --help        show this help";
@@ -52,6 +54,8 @@ pub enum Command {
     Check,
     /// Print the monitors, GPUs and TVs as JSON, for the settings app.
     Info,
+    /// Open a channel's website in a window, to sign in.
+    OpenSite(String),
     /// Print the help text.
     Help,
 }
@@ -219,6 +223,11 @@ where
                     }
                 };
             }
+            "--open-site" => {
+                let link =
+                    args.next().ok_or(ArgError::MissingValue("--open-site"))?;
+                options.command = Command::OpenSite(link);
+            }
             "--diagnose" => options.command = Command::Diagnose,
             "--quit" => options.command = Command::Quit,
             "--check" => options.command = Command::Check,
@@ -266,6 +275,11 @@ mod tests {
         assert_eq!(command(&["--sensors"]), Ok(Command::Sensors));
         assert_eq!(command(&["--check"]), Ok(Command::Check));
         assert_eq!(command(&["--info"]), Ok(Command::Info));
+        assert_eq!(
+            command(&["--open-site", "x"]),
+            Ok(Command::OpenSite("x".to_owned()))
+        );
+        assert!(command(&["--open-site"]).is_err());
         assert_eq!(
             command(&["--preview", "2160", "a.bmp"]),
             Ok(Command::Preview {

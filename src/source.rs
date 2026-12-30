@@ -1,0 +1,405 @@
+//! What the TV can show: a `YouTube` link, a Twitch or Kick channel, or
+//! any other website. Also the list of channels its dial goes through,
+//! and what it was last tuned to.
+
+use std::fmt;
+use std::io;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::player::{VOLUME_MAX, is_address};
+use crate::youtube::Link;
+
+/// The volume until the dial is first turned.
+const DEFAULT_VOLUME: u8 = 50;
+/// The page Twitch's embedded player is told it's on: the player's own.
+const TWITCH_PARENT: &str = "player.wallflex";
+/// Longest Twitch or Kick channel name, or video number.
+const MAX_NAME: usize = 40;
+/// First parts of Twitch addresses that aren't channels.
+const TWITCH_PAGES: [&str; 10] = [
+    "directory",
+    "downloads",
+    "drops",
+    "jobs",
+    "login",
+    "p",
+    "search",
+    "settings",
+    "subscriptions",
+    "wallet",
+];
+/// First parts of Kick addresses that aren't channels.
+const KICK_PAGES: [&str; 8] = [
+    "auth",
+    "browse",
+    "categories",
+    "category",
+    "dashboard",
+    "following",
+    "search",
+    "settings",
+];
+
+/// Something to watch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// A `YouTube` video or playlist.
+    Youtube(Link),
+    /// A Twitch channel, by name.
+    Twitch(String),
+    /// A recorded Twitch video, by number.
+    TwitchVideo(String),
+    /// A Kick channel, by name.
+    Kick(String),
+    /// Any other page, shown as the website itself.
+    Site(String),
+}
+
+impl Source {
+    /// Reads a link as copied from a browser. `None` if it isn't one
+    /// that can be shown.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        if let Some(link) = Link::parse(text) {
+            return Some(Self::Youtube(link));
+        }
+        let (scheme, rest) = match text.split_once("://") {
+            Some((scheme, rest)) => (Some(scheme), rest),
+            None => (None, text),
+        };
+        let web = |scheme: &str| {
+            scheme.eq_ignore_ascii_case("https")
+                || scheme.eq_ignore_ascii_case("http")
+        };
+        if scheme.is_some_and(|scheme| !web(scheme)) {
+            return None;
+        }
+        if let Some(known) = known_site(rest) {
+            return Some(known);
+        }
+        // A bare word could be anything, so other sites need the scheme.
+        scheme?;
+        let address = format!("https://{rest}");
+        is_address(&address).then_some(Self::Site(address))
+    }
+
+    /// The address the player opens.
+    pub fn play_url(&self) -> String {
+        match self {
+            Self::Youtube(link) => link.embed_url(),
+            Self::Twitch(name) => twitch_url("channel", name),
+            Self::TwitchVideo(id) => twitch_url("video", id),
+            Self::Kick(name) => {
+                format!("https://player.kick.com/{name}?autoplay=true")
+            }
+            Self::Site(url) => url.clone(),
+        }
+    }
+
+    /// The still picture to show before it plays, if it has one.
+    pub fn thumbnail_url(&self) -> Option<String> {
+        match self {
+            Self::Youtube(link) => link.thumbnail_url(),
+            _ => None,
+        }
+    }
+
+    /// Whether signing in could matter. `YouTube`'s embedded player
+    /// ignores it.
+    pub fn has_sign_in(&self) -> bool {
+        !matches!(self, Self::Youtube(_))
+    }
+
+    /// What to call it when it has no name of its own.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Youtube(_) => "YouTube".to_owned(),
+            Self::Twitch(name) | Self::Kick(name) => name.clone(),
+            Self::TwitchVideo(_) => "Twitch video".to_owned(),
+            Self::Site(url) => {
+                let rest = url.strip_prefix("https://").unwrap_or(url);
+                let host = rest.split(['/', '?', '#']).next();
+                let host = host.unwrap_or_default();
+                host.strip_prefix("www.").unwrap_or(host).to_owned()
+            }
+        }
+    }
+}
+
+impl fmt::Display for Source {
+    /// Its page's address; [`Source::parse`] reads it back.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Youtube(link) => link.fmt(f),
+            Self::Twitch(name) => write!(f, "https://www.twitch.tv/{name}"),
+            Self::TwitchVideo(id) => {
+                write!(f, "https://www.twitch.tv/videos/{id}")
+            }
+            Self::Kick(name) => write!(f, "https://kick.com/{name}"),
+            Self::Site(url) => f.write_str(url),
+        }
+    }
+}
+
+/// A Twitch or Kick channel or video that has a player of its own, from
+/// an address without its scheme.
+fn known_site(address: &str) -> Option<Source> {
+    let path = address.split(['?', '#']).next()?;
+    let mut parts = path.split('/').filter(|part| !part.is_empty());
+    let host = parts.next()?.to_ascii_lowercase();
+    let first = parts.next()?;
+    let second = parts.next();
+    if parts.next().is_some() {
+        return None;
+    }
+    let channel = |pages: &[&str]| {
+        let name = first.to_ascii_lowercase();
+        let ok = second.is_none()
+            && is_name(first)
+            && !pages.contains(&name.as_str());
+        ok.then(|| first.to_owned())
+    };
+    match host.as_str() {
+        "twitch.tv" | "www.twitch.tv" | "m.twitch.tv" => {
+            if first == "videos" {
+                let id = second?;
+                let digits = id.bytes().all(|b| b.is_ascii_digit());
+                return (digits && is_name(id))
+                    .then(|| Source::TwitchVideo(id.to_owned()));
+            }
+            channel(&TWITCH_PAGES).map(Source::Twitch)
+        }
+        "kick.com" | "www.kick.com" => channel(&KICK_PAGES).map(Source::Kick),
+        _ => None,
+    }
+}
+
+/// Whether `text` could be a channel's name: only this goes into the
+/// embedded players' addresses.
+fn is_name(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= MAX_NAME
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// The address of Twitch's embedded player.
+fn twitch_url(kind: &str, id: &str) -> String {
+    format!(
+        "https://player.twitch.tv/?{kind}={id}&parent={TWITCH_PARENT}\
+         &autoplay=true&muted=false"
+    )
+}
+
+/// One place on the channel dial.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Channel {
+    /// What to call it.
+    pub name: String,
+    /// What's on it.
+    pub source: Source,
+}
+
+/// What the TV is set to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tuned {
+    /// What the play button plays.
+    pub source: Option<Source>,
+    /// The volume, 0 to [`VOLUME_MAX`].
+    pub volume: u8,
+}
+
+/// What the config says to show.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lineup {
+    /// The link to start with.
+    pub link: Option<Source>,
+    /// The channels, in the dial's order.
+    pub channels: Vec<Channel>,
+}
+
+/// What the TV was set to, as kept in a file next to the config.
+#[derive(Deserialize, Serialize)]
+struct Remembered {
+    /// The link (empty: none).
+    link: String,
+    /// The config's link at the time (empty: none).
+    config: String,
+    /// It was one of the channels.
+    #[serde(default)]
+    channel: bool,
+    /// The volume.
+    #[serde(default = "default_volume")]
+    volume: u8,
+}
+
+/// The volume for files written before it was kept.
+fn default_volume() -> u8 {
+    DEFAULT_VOLUME
+}
+
+impl Lineup {
+    /// Whether `source` is on one of the channels.
+    fn has(&self, source: &Source) -> bool {
+        self.channels.iter().any(|c| c.source == *source)
+    }
+
+    /// What the TV was last set to, from the file at `path`. The
+    /// config's link wins if it has changed since, and a channel that's
+    /// gone from the config is forgotten; then it's the config's link,
+    /// else the first channel.
+    pub fn recall(&self, path: Option<&Path>) -> Tuned {
+        let saved = path
+            .and_then(|path| std::fs::read(path).ok())
+            .and_then(|text| serde_json::from_slice::<Remembered>(&text).ok());
+        let volume = saved.as_ref().map_or(DEFAULT_VOLUME, |s| s.volume);
+        let last = saved
+            .filter(|saved| saved.config == written(self.link.as_ref()))
+            .and_then(|saved| {
+                let source = Source::parse(&saved.link)?;
+                (!saved.channel || self.has(&source)).then_some(source)
+            });
+        let first = || self.channels.first().map(|c| c.source.clone());
+        Tuned {
+            source: last.or_else(|| self.link.clone()).or_else(first),
+            volume: volume.min(VOLUME_MAX),
+        }
+    }
+
+    /// Keeps what the TV is set to for [`Self::recall`].
+    ///
+    /// # Errors
+    ///
+    /// When the file can't be written.
+    pub fn remember(&self, path: &Path, tuned: &Tuned) -> io::Result<()> {
+        let source = tuned.source.as_ref();
+        let saved = Remembered {
+            link: written(source),
+            config: written(self.link.as_ref()),
+            channel: source.is_some_and(|source| self.has(source)),
+            volume: tuned.volume,
+        };
+        std::fs::write(path, serde_json::to_vec_pretty(&saved)?)
+    }
+}
+
+/// A source as text; empty for none.
+fn written(source: Option<&Source>) -> String {
+    source.map(Source::to_string).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Channel, DEFAULT_VOLUME, Lineup, Source, Tuned};
+    use crate::player::is_address;
+
+    /// The source `text` is read as.
+    fn read(text: &str) -> Source {
+        Source::parse(text).unwrap()
+    }
+
+    #[test]
+    fn reads_each_kind_of_link() {
+        let name = || "Some_one".to_owned();
+        for text in [
+            "https://www.twitch.tv/Some_one",
+            "twitch.tv/Some_one/?referrer=raid",
+            " http://m.twitch.tv/Some_one\r\n",
+        ] {
+            assert_eq!(read(text), Source::Twitch(name()), "{text}");
+        }
+        assert_eq!(read("https://kick.com/Some_one"), Source::Kick(name()));
+        assert_eq!(
+            read("https://www.twitch.tv/videos/123"),
+            Source::TwitchVideo("123".to_owned())
+        );
+        assert!(matches!(read("https://youtu.be/abc"), Source::Youtube(_)));
+        for site in [
+            "https://tv.youtube.com/watch/abc",
+            "https://www.twitch.tv/directory",
+            "https://www.twitch.tv/some/clip/x",
+            "https://kick.com/browse",
+            "https://vimeo.com/1#t=2",
+        ] {
+            assert_eq!(read(site), Source::Site(site.to_owned()));
+        }
+        assert_eq!(
+            read("http://vimeo.com/1").to_string(),
+            "https://vimeo.com/1"
+        );
+    }
+
+    #[test]
+    fn refuses_what_is_not_a_link() {
+        for text in [
+            "",
+            "hello",
+            "notes.txt",
+            "vimeo.com/1",
+            "file:///c:/x",
+            "javascript://twitch.tv/x",
+            "https://localhost/",
+            "https://192.168.0.1/",
+            "https://a.com/two words",
+            "https://twitch.tv/a\"><script>",
+        ] {
+            assert_eq!(Source::parse(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn everything_can_be_played_and_read_back() {
+        for text in [
+            "https://youtu.be/abc?t=5",
+            "https://twitch.tv/a",
+            "https://twitch.tv/videos/1",
+            "https://kick.com/a",
+            "https://a.com/b?c=d",
+        ] {
+            let source = read(text);
+            assert!(is_address(&source.play_url()), "{text}");
+            assert_eq!(read(&source.to_string()), source);
+        }
+        assert_eq!(read("https://www.a.com/b").label(), "a.com");
+    }
+
+    #[test]
+    fn remembers_what_it_was_set_to() {
+        let name = format!("wallflex-tuned-{}.json", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let [one, two, pasted] =
+            ["one", "two", "pasted"].map(|n| read(&format!("kick.com/{n}")));
+        let channel = |source: &Source| Channel {
+            name: source.label(),
+            source: source.clone(),
+        };
+        let mut lineup = Lineup {
+            link: None,
+            channels: vec![channel(&one), channel(&two)],
+        };
+        let tuned = |source: &Source, volume| Tuned {
+            source: Some(source.clone()),
+            volume,
+        };
+        let new = tuned(&one, DEFAULT_VOLUME);
+        assert_eq!(lineup.recall(Some(&path)), new, "the first channel");
+        for source in [&two, &pasted] {
+            lineup.remember(&path, &tuned(source, 5)).unwrap();
+            assert_eq!(lineup.recall(Some(&path)), tuned(source, 5));
+        }
+        lineup.remember(&path, &tuned(&two, 5)).unwrap();
+        lineup.channels.truncate(1);
+        assert_eq!(lineup.recall(Some(&path)), tuned(&one, 5), "it's gone");
+        lineup.link = Some(pasted.clone());
+        assert_eq!(lineup.recall(Some(&path)), tuned(&pasted, 5), "new link");
+        // As written before there were channels.
+        std::fs::write(&path, r#"{"link":"kick.com/x","config":""}"#).unwrap();
+        lineup.link = None;
+        let old = lineup.recall(Some(&path));
+        assert_eq!(old, tuned(&read("kick.com/x"), DEFAULT_VOLUME));
+        std::fs::remove_file(&path).unwrap();
+    }
+}

@@ -166,6 +166,7 @@ nav button.on { color: var(--text); border-bottom-color: var(--accent); }
 .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 .row > label:first-child { width: 72px; color: var(--muted); flex: none; }
 .row .grow { flex: 1; }
+.wrow .top .grow { flex: 1; min-width: 0; }
 .card-head { display: flex; align-items: center; gap: 6px; }
 .card-head h3 { margin: 0; font-size: 14px; font-weight: 600; flex: 1; }
 .note { font-size: 12px; color: var(--muted); }
@@ -289,6 +290,7 @@ dialog#library::backdrop { background: rgba(0, 0, 0, .55); }
   <aside>
     <nav id="tabs">
       <button data-tab="layouts" class="on">Layouts</button>
+      <button data-tab="channels">Channels</button>
       <button data-tab="panel">Panel</button>
       <button data-tab="network">Network</button>
       <button data-tab="discord">Discord</button>
@@ -315,6 +317,15 @@ const NET_MIN = 10, NET_MAX = 300, NET_DEFAULT = 30;
 const YT_MIN = 330, YT_MAX = 1700, YT_DEFAULT = 400, YT_ROW = 24;
 /** The TV round the YouTube video by default, and having none. */
 const TV_DEFAULT = "vintage", TV_NONE = "none";
+/** Longest channel name. */
+const CHANNEL_NAME_MAX = 40;
+/** What "Add" offers on the Channels tab: button, name and link to start with. */
+const CHANNEL_KINDS = [
+  ["+ Twitch", "", "https://www.twitch.tv/"],
+  ["+ Kick", "", "https://kick.com/"],
+  ["+ YouTube TV", "YouTube TV", "https://tv.youtube.com/live"],
+  ["+ Any website", "", "https://"],
+];
 /** How long to wait after a change before checking or re-previewing. */
 const CHECK_DELAY_MS = 500, PREVIEW_DELAY_MS = 700;
 /** Heartbeat interval, so the app knows the window is still open. */
@@ -336,7 +347,7 @@ const KINDS = [
   ["discord", "Discord"],
   ["visualizer", "Music visualizer"],
   ["guides", "Guides (book icon)"],
-  ["youtube", "YouTube video"],
+  ["youtube", "TV (videos and channels)"],
 ];
 const FITS = [
   ["fill", "Fill (covers the monitor, cropping)"],
@@ -438,6 +449,7 @@ function fromConfig(c) {
       gpus: p.gpus ?? null,
     },
     network: { seconds: n.seconds ?? NET_DEFAULT, max_mbps: n.max_mbps ?? null },
+    channels: (c.channel || []).map((ch) => ({ name: ch.name ?? "", link: ch.link ?? "" })),
     youtube: { link: c.youtube?.link ?? "", tv: c.youtube?.tv ?? TV_DEFAULT },
     discordOn: !!d,
     discord: {
@@ -502,6 +514,11 @@ function toToml(m) {
   if (m.youtube.link.trim()) yt.push(`link = ${str(m.youtube.link.trim())}`);
   if (m.youtube.tv !== TV_DEFAULT) yt.push(`tv = ${str(m.youtube.tv)}`);
   if (yt.length) out.push("", "[youtube]", ...yt);
+  for (const ch of m.channels) {
+    out.push("", "[[channel]]");
+    if (ch.name.trim()) out.push(`name = ${str(ch.name.trim())}`);
+    out.push(`link = ${str(ch.link.trim())}`);
+  }
   if (m.discordOn) {
     const d = m.discord;
     out.push("", "[discord]", `client_id = ${str(d.client_id.trim())}`,
@@ -1210,8 +1227,8 @@ function renderPane() {
   const pane = $("pane");
   const scroll = pane.scrollTop;
   pane.textContent = "";
-  const build = { layouts: paneLayouts, panel: panePanel, network: paneNetwork,
-    discord: paneDiscord, general: paneGeneral }[tab];
+  const build = { layouts: paneLayouts, channels: paneChannels, panel: panePanel,
+    network: paneNetwork, discord: paneDiscord, general: paneGeneral }[tab];
   pane.append(...build());
   pane.scrollTop = scroll;
   for (const b of $("tabs").children) b.classList.toggle("on", b.dataset.tab === tab);
@@ -1412,9 +1429,9 @@ function widgetRow(li, wi) {
     el("select", { onchange: (e) => { model.youtube.tv = e.target.value; changed(); } },
       tvChoices().map(([v, t]) =>
         el("option", { value: v, selected: v === model.youtube.tv }, t)))) : null;
-  const link = w.kind === "youtube" ? textField("Video or playlist to start with (optional)",
+  const link = w.kind === "youtube" ? textField("Link to start with (optional)",
     () => model.youtube.link, (v) => { model.youtube.link = v; },
-    "Paste link on the widget changes it any time.",
+    "The first channel if left empty. Paste link on the widget changes it any time.",
     "https://www.youtube.com/watch?v=...") : null;
   const anchors = el("div",
     { class: "anchors", title: "Anchor: the corner or edge it sits against" },
@@ -1599,6 +1616,74 @@ function textField(label, get, set, help, placeholder = "") {
     help ? el("div", { class: "note" }, help) : null);
 }
 
+/** A note with an "Add one" button, if no layout has a widget of this kind. */
+function missingWidget(kind, what, anchor) {
+  if (model.layouts.some((l) => l.widgets.some((w) => w.kind === kind))) return [];
+  return [el("p", { class: "note warn" }, `No layout has ${what} yet. `,
+    el("button", { class: "link", onclick: () => {
+      if (!model.layouts.length) model.layouts.push({ monitor: "*", size: 1, widgets: [] });
+      const li = Math.min(selected.layout, model.layouts.length - 1);
+      model.layouts[li].widgets.push({ kind, anchor,
+        x: DEFAULT_OFFSET, y: DEFAULT_OFFSET, gpu: 1, width: YT_DEFAULT });
+      select(li, model.layouts[li].widgets.length - 1, false);
+      changed();
+    } }, "Add one"))];
+}
+
+/** Opens a channel's website in a window, to sign in or find a page. */
+async function openSite(link) {
+  try {
+    const res = await (await api("/api/open-site", link)).json();
+    banner(res.ok ? "" : res.error);
+  } catch (e) {
+    banner(e.message);
+  }
+}
+
+function paneChannels() {
+  const list = model.channels;
+  const move = (i, by) => {
+    list.splice(i + by, 0, ...list.splice(i, 1));
+    changed();
+  };
+  const field = (i, key, placeholder, more) => el("input", { type: "text",
+    value: list[i][key], placeholder, spellcheck: false, "data-channel": `${i}-${key}`,
+    ...more, oninput: (e) => { list[i][key] = e.target.value; changed(false); } });
+  return [
+    el("p", {}, "What the TV's channel dial goes through, in this order. Click a dial's "
+      + "right or left side, or turn the mouse wheel over it."),
+    ...missingWidget("youtube", "a TV", "bottom-left"),
+    ...list.map((ch, i) => el("div", { class: "wrow" },
+      el("div", { class: "top" },
+        el("span", { class: "note" }, `CH ${i + 1}`),
+        field(i, "name", "Name (optional)", { maxLength: CHANNEL_NAME_MAX, class: "grow" }),
+        el("button", { class: "icon", title: "Move up", disabled: i === 0,
+          onclick: () => move(i, -1) }, "↑"),
+        el("button", { class: "icon", title: "Move down", disabled: i === list.length - 1,
+          onclick: () => move(i, 1) }, "↓"),
+        el("button", { class: "icon", title: "Remove channel",
+          onclick: () => { list.splice(i, 1); changed(); } }, "✕")),
+      el("div", { class: "top", style: "margin-top: 6px" },
+        field(i, "link", "https://...", { class: "grow" }),
+        el("button", { title: "Opens it in a window, to sign in or to find a page",
+          onclick: () => openSite(list[i].link) }, "Open / sign in")))),
+    el("div", { class: "add", style: "flex-wrap: wrap" },
+      CHANNEL_KINDS.map(([text, name, link]) => el("button", { onclick: () => {
+        list.push({ name, link });
+        changed();
+        const input = document.querySelector(`[data-channel="${list.length - 1}-link"]`);
+        input.focus();
+        input.setSelectionRange(link.length, link.length);
+      } }, text))),
+    el("h2", {}, "Which links work"),
+    el("p", {}, "Twitch and Kick channels, YouTube videos and playlists, and the page of any "
+      + "other site that plays video, copied from the browser's address bar."),
+    el("p", {}, "Sites that need an account (YouTube TV, for one): press Open / sign in, sign "
+      + "in there once, and the TV is signed in too. That window can also find the page you "
+      + "want and copy its link."),
+  ];
+}
+
 function paneDiscord() {
   const d = model.discord;
   const out = [
@@ -1606,19 +1691,7 @@ function paneDiscord() {
       () => model.discordOn, (v) => { model.discordOn = v; }),
   ];
   if (!model.discordOn) return out;
-  const hasWidget = model.layouts.some((l) => l.widgets.some((w) => w.kind === "discord"));
-  if (!hasWidget) {
-    out.push(el("p", { class: "note warn" }, "No layout has a Discord widget yet. ",
-      el("button", { class: "link", onclick: () => {
-        if (!model.layouts.length) model.layouts.push({ monitor: "*", size: 1, widgets: [] });
-        const li = Math.min(selected.layout, model.layouts.length - 1);
-        model.layouts[li].widgets.push({ kind: "discord", anchor: "top-right",
-          x: DEFAULT_OFFSET, y: DEFAULT_OFFSET, gpu: 1,
-          width: YT_DEFAULT });
-        select(li, model.layouts[li].widgets.length - 1, false);
-        changed();
-      } }, "Add one")));
-  }
+  out.push(...missingWidget("discord", "a Discord widget", "top-right"));
   out.push(
     el("h2", {}, "Your Discord application"),
     el("p", {}, "Make one at discord.com/developers. Its OAuth2 page has the client id and secret; "

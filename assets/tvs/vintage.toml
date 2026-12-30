@@ -5,3 +5,5 @@ screen = [117, 309, 960, 540]
 corner = 14
 bulge = 5
 controls = [99, 888, 996, 60]
+channel_dial = [1277, 375, 63]
+volume_dial = [1277, 558, 63]

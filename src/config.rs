@@ -12,11 +12,11 @@ use crate::backdrop::{Backdrop, Background, Fit, Wallpaper};
 use crate::color::Rgb;
 use crate::geometry::Rect;
 use crate::pace::Mode;
+use crate::source::{Channel, Lineup, Source};
 use crate::tv;
 use crate::widgets::{
     Parts, Widget, YOUTUBE_DEFAULT_WIDTH, YOUTUBE_WIDTH_RANGE,
 };
-use crate::youtube::Link;
 
 /// The commented default config, written on first run.
 pub const DEFAULT_CONFIG: &str = include_str!("../config.default.toml");
@@ -26,6 +26,8 @@ const DEFAULT_NET_SECONDS: u32 = crate::widgets::NET_DEFAULT_SECONDS;
 /// Seconds of history the network graph can show.
 const NET_SECONDS_RANGE: std::ops::RangeInclusive<u32> = 10..=300;
 
+/// Longest channel name, in characters.
+const CHANNEL_NAME_MAX: usize = 40;
 /// Default gap from the anchored edges, in design units.
 const DEFAULT_OFFSET: f64 = 64.0;
 /// Smallest and largest `size` accepted.
@@ -56,8 +58,9 @@ pub struct Settings {
     pub net_seconds: u32,
     /// Which parts the panel shows.
     pub parts: Parts,
-    /// What the `YouTube` widget plays until another link is pasted.
-    pub youtube: Option<Link>,
+    /// What the `YouTube` widget can show: the link it starts with, and
+    /// the channels.
+    pub lineup: Lineup,
     /// The TV round the `YouTube` widget's video, if any.
     pub tv: Option<tv::Choice>,
 }
@@ -353,7 +356,7 @@ impl Default for Settings {
             net_max_mbps: None,
             net_seconds: DEFAULT_NET_SECONDS,
             parts: Parts::default(),
-            youtube: None,
+            lineup: Lineup::default(),
             tv: Some(tv::Choice::default()),
         }
     }
@@ -392,15 +395,28 @@ struct RawConfig {
     network: Option<RawNetwork>,
     /// `[panel]` table.
     panel: Option<RawPanel>,
+    /// `[[channel]]` tables.
+    #[serde(default)]
+    channel: Vec<RawChannel>,
     /// `[youtube]` table.
     youtube: Option<RawYoutube>,
+}
+
+/// A `[[channel]]` as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawChannel {
+    /// What to call it (its link's own name if left out).
+    name: Option<String>,
+    /// What's on it.
+    link: String,
 }
 
 /// `[youtube]` as written.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawYoutube {
-    /// The video or playlist to start with (`""` for none).
+    /// The link to start with (`""` for none).
     link: Option<String>,
     /// The TV round the video, or `"none"`.
     tv: Option<String>,
@@ -554,8 +570,15 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
         }
         None => None,
     };
-    let (youtube, tv) = parse_youtube(raw.youtube.as_ref())
+    let (link, tv) = parse_youtube(raw.youtube.as_ref())
         .map_err(|e| ConfigError(format!("youtube: {e}")))?;
+    let channels = (1_u32..)
+        .zip(raw.channel)
+        .map(|(number, channel)| {
+            parse_channel(&channel)
+                .map_err(|e| ConfigError(format!("channel {number}: {e}")))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(Settings {
         background,
         image,
@@ -566,7 +589,7 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
         net_max_mbps,
         net_seconds,
         parts,
-        youtube,
+        lineup: Lineup { link, channels },
         tv,
     })
 }
@@ -615,17 +638,37 @@ fn parse_panel(raw: RawPanel) -> Result<Parts, String> {
     })
 }
 
+/// Reads a link the TV can show.
+fn parse_source(text: &str) -> Result<Source, String> {
+    Source::parse(text).ok_or_else(|| {
+        format!("link: '{text}' isn't a web address (https://...)")
+    })
+}
+
+/// Validates a `[[channel]]`.
+fn parse_channel(raw: &RawChannel) -> Result<Channel, String> {
+    let source = parse_source(raw.link.trim())?;
+    let name = raw.name.as_deref().unwrap_or_default().trim();
+    if name.chars().count() > CHANNEL_NAME_MAX {
+        return Err(format!(
+            "name: at most {CHANNEL_NAME_MAX} characters, please"
+        ));
+    }
+    let name = if name.is_empty() {
+        source.label()
+    } else {
+        name.to_owned()
+    };
+    Ok(Channel { name, source })
+}
+
 /// Validates `[youtube]`: what to play first, and the TV.
 fn parse_youtube(
     raw: Option<&RawYoutube>,
-) -> Result<(Option<Link>, Option<tv::Choice>), String> {
+) -> Result<(Option<Source>, Option<tv::Choice>), String> {
     let text = |field: Option<&String>| field.map(|t| t.trim().to_owned());
     let link = match text(raw.and_then(|r| r.link.as_ref())) {
-        Some(text) if !text.is_empty() => {
-            Some(Link::parse(&text).ok_or_else(|| {
-                format!("link: '{text}' isn't a YouTube video or playlist link")
-            })?)
-        }
+        Some(text) if !text.is_empty() => Some(parse_source(&text)?),
         _ => None,
     };
     let tv = match text(raw.and_then(|r| r.tv.as_ref())) {
@@ -1167,13 +1210,35 @@ x = 5";
 
         let link = |link: &str| {
             parse(&format!("[youtube]\nlink = \"{link}\""))
-                .map(|s| s.youtube.map(|l| l.to_string()))
+                .map(|s| s.lineup.link.map(|l| l.to_string()))
         };
         assert_eq!(
             link("https://youtu.be/abc"),
             Ok(Some("https://www.youtube.com/watch?v=abc".to_owned()))
         );
         assert_eq!(link(""), Ok(None));
-        assert!(link("https://example.com/").is_err());
+        assert!(link("https://example.com/").is_ok(), "any website");
+        assert!(link("example").is_err());
+    }
+
+    #[test]
+    fn reads_the_channels() {
+        let names = |text: &str| {
+            parse(text).map(|s| {
+                let names = s.lineup.channels.into_iter().map(|c| c.name);
+                names.collect::<Vec<_>>()
+            })
+        };
+        let text = "[[channel]]\nname = \"News\"\n\
+                    link = \"https://tv.youtube.com/live\"\n\
+                    [[channel]]\nlink = \"https://kick.com/someone\"";
+        assert_eq!(names(text).unwrap(), ["News", "someone"]);
+        assert!(names("[[channel]]\nname = \"No link\"").is_err());
+        let bad = format!("{text}\n[[channel]]\nlink = \"nope\"");
+        assert!(names(&bad).unwrap_err().0.starts_with("channel 3: link"));
+        let long = "x".repeat(41);
+        let long =
+            format!("[[channel]]\nname = \"{long}\"\nlink = \"kick.com/a\"");
+        assert!(names(&long).is_err());
     }
 }

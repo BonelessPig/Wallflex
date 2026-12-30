@@ -1,4 +1,4 @@
-//! Watches the mouse for clicks and hovers on the desktop widgets, with a
+//! Watches the mouse for clicks, hovers and wheel turns on the desktop widgets, with a
 //! low-level hook on a thread of its own. Windows waits for a low-level
 //! hook before it moves the cursor, so the hook must never sit behind
 //! painting: this thread does nothing else, and only hands positions to
@@ -14,7 +14,7 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetMessageW, MSG, MSLLHOOKSTRUCT, PostMessageW,
     PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_QUIT,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_QUIT,
 };
 
 use crate::geometry::Rect;
@@ -22,17 +22,28 @@ use crate::log;
 
 /// A press and release this close together (pixels) count as a click.
 const CLICK_SLOP: i32 = 4;
+/// How far the wheel turns for one notch.
+const WHEEL_NOTCH: i32 = 120;
 /// Stack size for the hook thread (it only runs the tiny hook).
 const THREAD_STACK: usize = 64 * 1024;
+
+/// The messages that tell the controller window what happened.
+#[derive(Clone, Copy)]
+pub struct Messages {
+    /// Posted for a click.
+    pub click: u32,
+    /// Posted for a pointer move over a widget.
+    pub hover: u32,
+    /// Posted for a wheel turn over a widget.
+    pub wheel: u32,
+}
 
 /// What the hook thread and the controller share.
 struct Shared {
     /// The controller window's address.
     notify: usize,
-    /// Posted for a click.
-    click_message: u32,
-    /// Posted for a pointer move over a widget.
-    hover_message: u32,
+    /// What to post to it.
+    messages: Messages,
     /// Where the left button went down, for telling clicks from drags.
     pressed: Option<POINT>,
     /// The click waiting for the controller.
@@ -41,17 +52,31 @@ struct Shared {
     hover_at: Option<POINT>,
     /// Where widgets with hover highlights are (desktop pixels).
     zones: Vec<Rect>,
+    /// How far the wheel has turned since the controller last looked,
+    /// and where.
+    wheel: (i32, POINT),
+}
+
+impl Shared {
+    /// Whether `point` is over a widget with hover highlights.
+    fn over_widget(&self, point: POINT) -> bool {
+        self.zones.iter().any(|z| z.contains(point.x, point.y))
+    }
 }
 
 /// Shared with the hook, which is a plain function.
 static SHARED: Mutex<Shared> = Mutex::new(Shared {
     notify: 0,
-    click_message: 0,
-    hover_message: 0,
+    messages: Messages {
+        click: 0,
+        hover: 0,
+        wheel: 0,
+    },
     pressed: None,
     clicked: None,
     hover_at: None,
     zones: Vec::new(),
+    wheel: (0, POINT { x: 0, y: 0 }),
 });
 /// A hover message is already on its way, so moves are batched.
 static HOVER_PENDING: AtomicBool = AtomicBool::new(false);
@@ -67,13 +92,12 @@ pub struct MouseHook {
 }
 
 impl MouseHook {
-    /// Starts watching. Clicks are announced by posting `click_message`
-    /// to `notify`, pointer moves over widgets by `hover_message`.
-    pub fn start(notify: HWND, click_message: u32, hover_message: u32) -> Self {
+    /// Starts watching, announcing what happens by posting `messages`
+    /// to `notify`.
+    pub fn start(notify: HWND, messages: Messages) -> Self {
         if let Ok(mut shared) = SHARED.lock() {
             shared.notify = notify.0.expose_provenance();
-            shared.click_message = click_message;
-            shared.hover_message = hover_message;
+            shared.messages = messages;
         }
         let (ready, started) = mpsc::channel();
         let thread = thread::Builder::new()
@@ -122,6 +146,16 @@ pub fn take_click() -> Option<POINT> {
 pub fn take_hover() -> Option<POINT> {
     HOVER_PENDING.store(false, Ordering::Release);
     SHARED.lock().ok()?.hover_at.take()
+}
+
+/// Whole notches the wheel has turned (up is positive) and where, if
+/// any; the rest of a notch waits for more.
+pub fn take_wheel() -> Option<(i32, POINT)> {
+    let mut shared = SHARED.lock().ok()?;
+    let (turned, point) = shared.wheel;
+    shared.wheel.0 = turned % WHEEL_NOTCH;
+    let notches = turned / WHEEL_NOTCH;
+    (notches != 0).then_some((notches, point))
 }
 
 /// Sets where widgets with hover highlights are (desktop pixels).
@@ -173,8 +207,10 @@ unsafe extern "system" fn mouse_hook(
     lparam: LPARAM,
 ) -> LRESULT {
     let message = u32::try_from(wparam.0).unwrap_or(0);
-    let watched =
-        matches!(message, WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MOUSEMOVE);
+    let watched = matches!(
+        message,
+        WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MOUSEMOVE | WM_MOUSEWHEEL
+    );
     if code >= 0 && watched {
         let info = std::ptr::with_exposed_provenance::<MSLLHOOKSTRUCT>(
             lparam.0.cast_unsigned(),
@@ -184,6 +220,10 @@ unsafe extern "system" fn mouse_hook(
         if let Some(info) = unsafe { info.as_ref() } {
             if message == WM_MOUSEMOVE {
                 note_move(info.pt);
+            } else if message == WM_MOUSEWHEEL {
+                // The turn is the signed upper half.
+                let [_, _, low, high] = info.mouseData.to_le_bytes();
+                note_wheel(info.pt, i16::from_le_bytes([low, high]));
             } else {
                 note_button(message, info.pt);
             }
@@ -205,8 +245,26 @@ fn note_button(message: u32, point: POINT) {
             && down.y.saturating_sub(point.y).abs() <= CLICK_SLOP;
         if near {
             shared.clicked = Some(point);
-            post(shared.notify, shared.click_message);
+            post(shared.notify, shared.messages.click);
         }
+    }
+}
+
+/// A wheel turn over a widget: adds it up, and posts it once there's a
+/// whole notch.
+fn note_wheel(point: POINT, turned: i16) {
+    let Ok(mut shared) = SHARED.lock() else {
+        return;
+    };
+    if !shared.over_widget(point) {
+        return;
+    }
+    let so_far = shared.wheel.0;
+    let total = so_far.saturating_add(i32::from(turned));
+    shared.wheel = (total, point);
+    // A whole notch from before is already on its way.
+    if so_far.abs() < WHEEL_NOTCH && total.abs() >= WHEEL_NOTCH {
+        post(shared.notify, shared.messages.wheel);
     }
 }
 
@@ -217,16 +275,10 @@ fn note_move(point: POINT) {
     let Ok(mut shared) = SHARED.lock() else {
         return;
     };
-    let inside = shared.zones.iter().any(|z| {
-        z.left <= point.x
-            && point.x < z.right
-            && z.top <= point.y
-            && point.y < z.bottom
-    });
-    if inside || HOVERING.load(Ordering::Acquire) {
+    if shared.over_widget(point) || HOVERING.load(Ordering::Acquire) {
         shared.hover_at = Some(point);
         if !HOVER_PENDING.swap(true, Ordering::AcqRel) {
-            post(shared.notify, shared.hover_message);
+            post(shared.notify, shared.messages.hover);
         }
     }
 }

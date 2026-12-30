@@ -60,6 +60,10 @@ try {
                     }
                 }
             }
+            $media = 'src\bin\wallflex-player\media.js'
+            Invoke-Step "node --check $media" {
+                node --check (Join-Path $root $media)
+            }
         } finally {
             Remove-Item -Force $temp -ErrorAction SilentlyContinue
         }

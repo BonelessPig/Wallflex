@@ -16,7 +16,7 @@ mod media;
 pub mod monitors;
 mod mouse;
 pub mod paint;
-mod player;
+pub mod player;
 pub mod sensors;
 mod startup;
 mod surface;

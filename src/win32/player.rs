@@ -14,6 +14,7 @@ use super::desktop::{DesktopHost, Layout};
 use crate::geometry::Rect;
 use crate::log;
 use crate::player::{Command, Shape};
+use crate::source::Source;
 
 /// The player, next to this exe.
 const PLAYER_APP: &str = "wallflex-player.exe";
@@ -47,12 +48,7 @@ impl Player {
         (spot, area, shape): (usize, Rect, Shape),
         (notify, message): (HWND, u32),
     ) -> Result<Self, String> {
-        let app = std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|dir| dir.join(PLAYER_APP)))
-            .filter(|app| app.is_file())
-            .ok_or_else(|| format!("{PLAYER_APP} isn't installed"))?;
-        let mut command = std::process::Command::new(app);
+        let mut command = std::process::Command::new(app()?);
         command
             .arg("--parent")
             .arg(host.parent.0.expose_provenance().to_string())
@@ -144,6 +140,16 @@ impl Player {
         true
     }
 
+    /// Passes on a wheel turn at `point`. Returns whether it was the
+    /// player's.
+    pub fn scroll(&mut self, point: POINT, notches: i32) -> bool {
+        let Some((x, y)) = self.inside(point) else {
+            return false;
+        };
+        self.send(&Command::Scroll(x, y, notches));
+        true
+    }
+
     /// Passes on the pointer's position (`None`: over a window that's in
     /// front). Returns whether it's over the player.
     pub fn hover(&mut self, point: Option<POINT>) -> bool {
@@ -167,6 +173,36 @@ impl Player {
         // An error means there's no process left to ask about.
         !matches!(self.child.try_wait(), Ok(None))
     }
+}
+
+/// Opens `source`'s website in an ordinary window, where it can be
+/// signed in to; the player on the TV is then signed in too.
+///
+/// # Errors
+///
+/// Why it couldn't start (most likely it isn't installed).
+pub fn open_window(source: &Source) -> Result<(), String> {
+    std::process::Command::new(app()?)
+        .arg("--window")
+        .arg(source.to_string())
+        .arg("--data")
+        .arg(data_dir().ok_or("can't find %LOCALAPPDATA%")?)
+        .stdin(Stdio::null())
+        // The settings app waits for this program's output to close.
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// The player's program.
+fn app() -> Result<PathBuf, String> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(PLAYER_APP)))
+        .filter(|app| app.is_file())
+        .ok_or_else(|| format!("{PLAYER_APP} isn't installed"))
 }
 
 /// A process's id, as a `WPARAM` holds it.

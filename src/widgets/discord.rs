@@ -201,12 +201,16 @@ pub enum Action {
     /// Discord widget ignores it.
     OpenGuides,
     /// The `YouTube` widget: play its video. The app handles this and
-    /// the next two.
+    /// the rest.
     YoutubePlay,
     /// The `YouTube` widget: play the link on the clipboard.
     YoutubePaste,
     /// The `YouTube` widget: close the player.
     YoutubeClose,
+    /// The `YouTube` widget: open the channel's website in a window.
+    YoutubeSignIn,
+    /// The `YouTube` widget: turn a dial, up or down.
+    YoutubeTurn(super::youtube::Knob, super::youtube::Turn),
 }
 
 /// The widget's state: the session's view plus what the wallpaper kept
@@ -577,7 +581,9 @@ impl DiscordUi {
             Action::OpenGuides
             | Action::YoutubePlay
             | Action::YoutubePaste
-            | Action::YoutubeClose => {}
+            | Action::YoutubeClose
+            | Action::YoutubeSignIn
+            | Action::YoutubeTurn(..) => {}
         }
         if self.is_open() && self.page() == Page::Inbox {
             self.mark_inbox_seen();

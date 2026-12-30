@@ -34,8 +34,8 @@ use super::discord::{BotSettings, DiscordLink};
 use super::images::ImageFetcher;
 use super::layer;
 use super::media::MediaWatcher;
-use super::mouse::{self, MouseHook};
-use super::player::Player;
+use super::mouse::{self, Messages, MouseHook};
+use super::player::{Player, open_window};
 use super::sensors::Sensors;
 use super::startup;
 use super::surface::{self, Surface};
@@ -51,9 +51,9 @@ use crate::geometry::Rect;
 use crate::log;
 use crate::pace::{Governor, Level};
 use crate::player::{self, Command};
+use crate::source::{Lineup, Source};
 use crate::tv::Spec;
-use crate::widgets::{Action, Dashboard, Widget};
-use crate::youtube::{self, Link};
+use crate::widgets::{Action, Dashboard, Knob, Turn, Widget};
 
 /// Window class of the hidden controller window. Also how `--quit` and
 /// the single-instance check find a running copy.
@@ -115,6 +115,8 @@ const WM_AUDIO: u32 = WM_APP + 6;
 const WM_MEDIA: u32 = WM_APP + 7;
 /// Posted when the video player ends.
 const WM_PLAYER: u32 = WM_APP + 8;
+/// Posted by the mouse hook when the wheel turns over a widget.
+const WM_DESKTOP_WHEEL: u32 = WM_APP + 9;
 /// The log's file name, next to the config.
 const LOG_FILE: &str = "wallflex.log";
 /// The optional settings app, installed next to this exe.
@@ -128,10 +130,10 @@ const SHELL_EXECUTE_OK: usize = 32;
 const DESKTOP_CLASSES: [&str; 2] = ["Progman", "WorkerW"];
 /// File the Discord sign-in token is kept in, next to the config.
 const DISCORD_TOKEN_FILE: &str = "discord-token.json";
-/// File the last pasted `YouTube` link is kept in, next to the config.
+/// File the TV's link and volume are kept in, next to the config.
 const YOUTUBE_FILE: &str = "youtube.json";
 /// Shown when the clipboard doesn't hold a link to play.
-const NOT_A_LINK: &str = "NO YOUTUBE LINK ON THE CLIPBOARD";
+const NOT_A_LINK: &str = "NO VIDEO LINK ON THE CLIPBOARD";
 /// Shown when the player can't be started.
 const NO_PLAYER: &str = "THE PLAYER DIDN'T START (SEE THE LOG)";
 
@@ -210,13 +212,9 @@ struct State {
     cpu_meter: CpuMeter,
     /// The video player, while a video is open.
     player: Option<Player>,
-    /// The config's `YouTube` setting last applied; `None`: not yet.
-    youtube_applied: Option<ConfigLink>,
+    /// The config's link and channels last applied; `None`: not yet.
+    lineup_applied: Option<Lineup>,
 }
-
-/// The `YouTube` link the config gives, if any.
-#[derive(PartialEq, Eq)]
-struct ConfigLink(Option<Link>);
 
 /// The config file and when it was last loaded.
 struct ConfigFile {
@@ -584,6 +582,12 @@ unsafe extern "system" fn controller_proc(
             }
             return LRESULT(0);
         }
+        WM_DESKTOP_WHEEL => {
+            if let Some((notches, point)) = mouse::take_wheel() {
+                on_desktop_wheel(notches, point);
+            }
+            return LRESULT(0);
+        }
         WM_DESTROY => {
             drop(take_surfaces());
             stop_discord();
@@ -706,7 +710,7 @@ fn on_explorer_restart(hwnd: HWND) {
         state.try_borrow().is_ok_and(|state| {
             state.rebuild_pending
                 || state.host.is_some_and(|host| {
-                    matches!(check(&host, &state.surfaces), Health::Good)
+                    matches!(check(&host, &state.surfaces, false), Health::Good)
                 })
         })
     });
@@ -723,7 +727,10 @@ fn on_health_tick(hwnd: HWND) {
             return None;
         }
         match state.host {
-            Some(host) => Some(check(&host, &state.surfaces)),
+            Some(host) => {
+                let playing = state.player.is_some();
+                Some(check(&host, &state.surfaces, playing))
+            }
             None if state.skip_ticks > 0 => {
                 state.skip_ticks = state.skip_ticks.saturating_sub(1);
                 Some(Health::Good)
@@ -1223,8 +1230,9 @@ fn on_sensor_tick() -> (bool, bool) {
     })
 }
 
-/// Judges whether the surfaces are still where they should be.
-fn check(host: &DesktopHost, surfaces: &[Surface]) -> Health {
+/// Judges whether the surfaces are still where they should be, with the
+/// video player in front of them if one is `playing`.
+fn check(host: &DesktopHost, surfaces: &[Surface], playing: bool) -> Health {
     // SAFETY: IsWindow only reads window state.
     let host_alive = unsafe {
         IsWindow(Some(host.parent)).as_bool()
@@ -1246,6 +1254,8 @@ fn check(host: &DesktopHost, surfaces: &[Surface]) -> Health {
         {
             // SAFETY: as above.
             below_icons = unsafe { GetWindow(hwnd, GW_HWNDNEXT) }.ok();
+        } else if playing {
+            return Health::WrongOrder;
         }
         let ours = below_icons.is_some_and(|hwnd| {
             surfaces.iter().any(|surface| surface.owns(hwnd))
@@ -1454,8 +1464,11 @@ fn apply_discord_settings() {
                 HWND(std::ptr::with_exposed_provenance_mut(controller));
             state.mouse_hook = Some(MouseHook::start(
                 notify,
-                WM_DESKTOP_CLICK,
-                WM_DESKTOP_HOVER,
+                Messages {
+                    click: WM_DESKTOP_CLICK,
+                    hover: WM_DESKTOP_HOVER,
+                    wheel: WM_DESKTOP_WHEEL,
+                },
             ));
         } else if !clickable {
             state.mouse_hook = None;
@@ -1527,6 +1540,33 @@ fn on_desktop_hover(point: POINT) {
             for surface in surfaces.iter() {
                 surface.invalidate_youtube_highlights(dashboard);
             }
+        }
+    });
+}
+
+/// The wheel turned over a widget: scrolls the website under the
+/// pointer, or turns the TV's dial.
+fn on_desktop_wheel(notches: i32, point: POINT) {
+    if !desktop_under(point) {
+        return;
+    }
+    STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        if state
+            .player
+            .as_mut()
+            .is_some_and(|p| p.scroll(point, notches))
+        {
+            return;
+        }
+        let over = state.surfaces.iter().find_map(|s| s.hit_test(point));
+        if let Some(Action::YoutubeTurn(knob, _)) = over {
+            let turn = if notches > 0 { Turn::Up } else { Turn::Down };
+            let steps = u8::try_from(notches.unsigned_abs());
+            turn_knob(&mut state, (knob, turn), steps.unwrap_or(u8::MAX));
+            repaint_youtube(&state);
         }
     });
 }
@@ -1607,10 +1647,10 @@ fn on_youtube_click(state: &mut State, action: &Action, point: POINT) -> bool {
         Action::YoutubePaste => {
             let owner = CONTROLLER.load(Ordering::Acquire);
             let owner = HWND(std::ptr::with_exposed_provenance_mut(owner));
-            let link = clipboard::text(owner).and_then(|t| Link::parse(&t));
+            let link = clipboard::text(owner).and_then(|t| Source::parse(&t));
             if let Some(link) = link {
-                remember_link(state, &link);
-                state.dashboard.youtube.set_link(Some(link));
+                state.dashboard.youtube.set_source(Some(link));
+                remember_tuned(state);
                 fetch_thumbnail(state);
                 play_video(state, point);
             } else {
@@ -1621,10 +1661,41 @@ fn on_youtube_click(state: &mut State, action: &Action, point: POINT) -> bool {
             state.player = None;
             state.dashboard.youtube.set_playing(false);
         }
+        Action::YoutubeSignIn => {
+            let source = state.dashboard.youtube.source();
+            if let Some(Err(error)) = source.map(open_window) {
+                log!("can't open the sign-in window: {error}");
+                state.dashboard.youtube.set_note(Some(NO_PLAYER));
+            }
+        }
+        &Action::YoutubeTurn(knob, turn) => {
+            turn_knob(state, (knob, turn), 1);
+        }
         _ => return false,
     }
     repaint_youtube(state);
     true
+}
+
+/// Turns one of the TV's dials `steps` steps. A video that's playing
+/// follows; the TV isn't turned on.
+fn turn_knob(state: &mut State, (knob, turn): (Knob, Turn), steps: u8) {
+    if !state.dashboard.youtube.turn(knob, turn, steps) {
+        return;
+    }
+    let tuned = state.dashboard.youtube.tuned();
+    let playing = state.dashboard.youtube.is_playing();
+    let command = match knob {
+        Knob::Volume => Some(Command::Volume(tuned.volume)),
+        Knob::Channel => tuned.source.map(|s| Command::Play(s.play_url())),
+    };
+    if playing
+        && let (Some(player), Some(command)) = (&mut state.player, command)
+    {
+        player.send(&command);
+    }
+    remember_tuned(state);
+    fetch_thumbnail(state);
 }
 
 /// Every `YouTube` widget, monitor by monitor: all of it, and the part
@@ -1647,7 +1718,8 @@ fn play_video(state: &mut State, point: POINT) {
         .map(|(spot, (_, video))| {
             (spot, video, state.dashboard.youtube.shape())
         });
-    let url = state.dashboard.youtube.link().map(Link::embed_url);
+    let tuned = state.dashboard.youtube.tuned();
+    let url = tuned.source.map(|source| source.play_url());
     let (Some(spot), Some(url), Some(host)) = (spot, url, state.host) else {
         return;
     };
@@ -1669,6 +1741,7 @@ fn play_video(state: &mut State, point: POINT) {
         }
     }
     if let Some(player) = &mut state.player {
+        player.send(&Command::Volume(tuned.volume));
         player.send(&Command::Play(url));
     }
     state.dashboard.youtube.set_note(None);
@@ -1724,24 +1797,24 @@ fn repaint_youtube(state: &State) {
     }
 }
 
-/// Where the last pasted link is kept, if there's a config folder.
+/// Where the TV's link and volume are kept, if there's a config folder.
 fn youtube_file(state: &State) -> Option<PathBuf> {
     let config = state.config.as_ref()?;
     config.path.parent().map(|dir| dir.join(YOUTUBE_FILE))
 }
 
-/// Keeps a pasted link for next time.
-fn remember_link(state: &State, link: &Link) {
+/// Keeps what the TV is set to for next time.
+fn remember_tuned(state: &State) {
+    let tuned = state.dashboard.youtube.tuned();
     if let Some(path) = youtube_file(state)
-        && let Err(error) =
-            youtube::remember(&path, link, state.settings.youtube.as_ref())
+        && let Err(error) = state.settings.lineup.remember(&path, &tuned)
     {
         log!("can't write {}: {error}", path.display());
     }
 }
 
-/// Takes the config's `YouTube` link (or the one pasted since), when the
-/// config's has changed. A video that's playing carries on.
+/// Takes the config's channels and link (or what the TV was set to
+/// since), when the config's have changed. A video that's playing carries on.
 fn apply_youtube_settings() {
     STATE.with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else {
@@ -1754,14 +1827,13 @@ fn apply_youtube_settings() {
         if !shown {
             return;
         }
-        let config = ConfigLink(state.settings.youtube.clone());
-        if state.youtube_applied.as_ref() != Some(&config) {
-            let link = match youtube_file(&state) {
-                Some(path) => youtube::recall(&path, config.0.as_ref()),
-                None => config.0.clone(),
-            };
-            state.dashboard.youtube.set_link(link);
-            state.youtube_applied = Some(config);
+        let lineup = state.settings.lineup.clone();
+        if state.lineup_applied.as_ref() != Some(&lineup) {
+            let tuned = lineup.recall(youtube_file(&state).as_deref());
+            let widget = &mut state.dashboard.youtube;
+            widget.set_tuned(tuned);
+            widget.set_channels(lineup.channels.clone());
+            state.lineup_applied = Some(lineup);
         }
         let tv = state.settings.tv.as_ref().and_then(|choice| {
             super::images::load_tv(choice, |spec| {

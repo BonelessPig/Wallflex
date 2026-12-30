@@ -75,7 +75,7 @@ Name: "reader"; \
 ; and only runs while a video is open. It ends when Wallflex does, so
 ; quitting Wallflex is enough to update it.
 Name: "player"; \
-  Description: "Video player: watch YouTube videos behind the desktop icons"; \
+  Description: "Video player: watch YouTube, Twitch, Kick and more behind the desktop icons"; \
   Types: full
 
 [Tasks]

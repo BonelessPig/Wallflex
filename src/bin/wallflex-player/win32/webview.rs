@@ -1,6 +1,7 @@
 //! The `WebView2` control filling the player's window. It shows one tiny
-//! page of our own holding `YouTube`'s embedded player, and passes the
-//! pointer on to it.
+//! page of our own holding an embedded player, or a website as it is,
+//! and passes the pointer on to it. `media.js` runs in every page: it
+//! sets the volume, and has a website's video fill the control.
 //!
 //! The page has an address of its own (answered from memory) because
 //! `YouTube` refuses to play in a page that sends no `Referer`.
@@ -18,12 +19,13 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2NavigationStartingEventHandler,
 };
 use webview2_com::{
+    AddScriptToExecuteOnDocumentCreatedCompletedHandler,
     CallDevToolsProtocolMethodCompletedHandler, CoreWebView2EnvironmentOptions,
     CreateCoreWebView2ControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler,
     NavigationStartingEventHandler, NewWindowRequestedEventHandler,
-    PermissionRequestedEventHandler, WebResourceRequestedEventHandler,
-    take_pwstr,
+    PermissionRequestedEventHandler, WebMessageReceivedEventHandler,
+    WebResourceRequestedEventHandler, take_pwstr,
 };
 use windows::Win32::Foundation::{E_OUTOFMEMORY, E_POINTER, HWND, RECT};
 use windows::Win32::UI::Shell::{SHCreateMemStream, ShellExecuteW};
@@ -31,11 +33,41 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 use crate::outline;
-use crate::player::Shape;
+use crate::player::{Shape, VOLUME_MAX};
 
 /// The page's address. Only this program ever sees it, apart from
-/// `YouTube`, which gets the host as the page the video is on.
+/// the embedded player, which gets the host as the page the video is on.
 const PAGE: &str = "https://player.wallflex/";
+/// The start of the address of every embedded player: these fill a page
+/// of the video player's own. Any other address is opened as it is.
+const EMBEDS: [&str; 3] = [
+    "https://www.youtube-nocookie.com/embed/",
+    "https://player.twitch.tv/?",
+    "https://player.kick.com/",
+];
+/// Runs in every page and frame, first.
+const MEDIA_SCRIPT: &str = include_str!("../media.js");
+/// Our own page's style and script. Twitch won't start in a small player,
+/// so an embedded player is laid out at least this many page pixels wide,
+/// then shrunk to fit.
+const PAGE_HEAD: &str = "<!doctype html><meta charset=\"utf-8\">\
+    <title>Wallflex</title><style>html,body{margin:0;height:100%;\
+    background:#000;overflow:hidden}iframe{display:block;border:0;\
+    transform-origin:0 0}</style><script>function fit(){\
+    const f=document.querySelector('iframe');\
+    const s=Math.min(1,innerWidth/560);\
+    f.style.width=innerWidth/s+'px';f.style.height=innerHeight/s+'px';\
+    f.style.transform=s<1?`scale(${s})`:'none'}\
+    addEventListener('resize',fit);\
+    addEventListener('DOMContentLoaded',fit)</script>";
+/// How wide a website is laid out, in page pixels: enough for its
+/// desktop version.
+const SITE_WIDTH: f64 = 1280.0;
+/// How far one notch of the wheel scrolls a page, in pixels at normal
+/// zoom.
+const NOTCH_SCROLL: f64 = 100.0;
+/// Smallest zoom the browser allows.
+const ZOOM_MIN: f64 = 0.25;
 /// HTTP's "found it".
 const HTTP_OK: i32 = 200;
 /// The user already clicked play, on the widget; the browser doesn't
@@ -56,6 +88,10 @@ pub struct WebView {
     page: Rc<RefCell<String>>,
     /// The shape the video is cut to.
     shape: Cell<Shape>,
+    /// The volume, in percent.
+    volume: Rc<Cell<u8>>,
+    /// A website is open rather than our own page.
+    on_site: Rc<Cell<bool>>,
 }
 
 impl WebView {
@@ -88,8 +124,11 @@ impl WebView {
             webview,
             page: Rc::default(),
             shape: Cell::default(),
+            volume: Rc::new(Cell::new(VOLUME_MAX)),
+            on_site: Rc::default(),
         };
         view.listen(&environment).map_err(|e| describe(&e))?;
+        view.listen_to_pages().map_err(|e| describe(&e))?;
         Ok(view)
     }
 
@@ -102,6 +141,7 @@ impl WebView {
     ) -> windows::core::Result<()> {
         let environment = environment.clone();
         let page = Rc::clone(&self.page);
+        let on_site = Rc::clone(&self.on_site);
         let mut token = 0_i64;
         // SAFETY: COM calls on live interfaces; `token` is a valid place
         // for each call to write. The handlers live as long as the
@@ -132,7 +172,10 @@ impl WebView {
                 &raw mut token,
             )?;
             self.webview.add_NavigationStarting(
-                &navigation_handler(|uri| uri == PAGE),
+                &navigation_handler(move |uri| {
+                    uri == PAGE
+                        || (on_site.get() && uri.starts_with("https://"))
+                }),
                 &raw mut token,
             )?;
             self.webview.add_FrameNavigationStarting(
@@ -168,24 +211,93 @@ impl WebView {
         }
     }
 
-    /// Shows the embedded player at `url`, which has been checked to
+    /// Runs `media.js` in every page, and answers what it asks for.
+    fn listen_to_pages(&self) -> windows::core::Result<()> {
+        let volume = Rc::clone(&self.volume);
+        let mut token = 0_i64;
+        // SAFETY: COM calls on live interfaces; the strings outlive them
+        // and `token` is a valid place to write. The handlers live as
+        // long as the control. `take_pwstr` frees the message, which is
+        // ours to free.
+        unsafe {
+            self.webview.AddScriptToExecuteOnDocumentCreated(
+                &HSTRING::from(MEDIA_SCRIPT),
+                &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(
+                    Box::new(|_, _| Ok(())),
+                ),
+            )?;
+            self.webview.add_WebMessageReceived(
+                &WebMessageReceivedEventHandler::create(Box::new(
+                    move |webview, args| {
+                        let (Some(webview), Some(args)) = (webview, args)
+                        else {
+                            return Ok(());
+                        };
+                        let mut message = PWSTR::null();
+                        args.TryGetWebMessageAsString(&raw mut message)?;
+                        match take_pwstr(message).as_str() {
+                            "volume" => post_volume(&webview, volume.get()),
+                            "fill" => dev_tools(
+                                &webview,
+                                "Runtime.evaluate",
+                                "{\"expression\":\"window.wallflexFill?.()\",\
+                                 \"userGesture\":true}",
+                            ),
+                            _ => {}
+                        }
+                        Ok(())
+                    },
+                )),
+                &raw mut token,
+            )
+        }
+    }
+
+    /// Shows the player or website at `url`, which has been checked to
     /// hold nothing that means something in HTML but `&`.
     pub fn play(&self, url: &str) {
-        let url = url.replace('&', "&amp;");
-        let clip = clip_path(self.shape.get());
-        *self.page.borrow_mut() = format!(
-            "<!doctype html><meta charset=\"utf-8\"><title>Wallflex</title>\
-             <style>html,body{{margin:0;height:100%;background:#000;\
-             overflow:hidden}}iframe{{display:block;width:100%;height:100%;\
-             border:0;clip-path:{clip}}}</style><iframe src=\"{url}\" \
-             allow=\"autoplay; encrypted-media\" \
-             referrerpolicy=\"strict-origin-when-cross-origin\"></iframe>"
-        );
+        let embed = EMBEDS.iter().any(|start| url.starts_with(start));
+        self.on_site.set(!embed);
+        self.set_zoom();
+        if embed {
+            let url = url.replace('&', "&amp;");
+            let clip = clip_path(self.shape.get());
+            *self.page.borrow_mut() = format!(
+                "{PAGE_HEAD}<iframe src=\"{url}\" style=\"clip-path:{clip}\" \
+                 allow=\"autoplay; encrypted-media\" \
+                 referrerpolicy=\"strict-origin-when-cross-origin\">\
+                 </iframe>"
+            );
+        }
+        let address = if embed { PAGE } else { url };
         // SAFETY: COM call on a live interface; the string outlives it.
-        let result = unsafe { self.webview.Navigate(&HSTRING::from(PAGE)) };
+        let result = unsafe { self.webview.Navigate(&HSTRING::from(address)) };
         if let Err(error) = result {
             println!("can't show the video: {}", describe(&error));
         }
+    }
+
+    /// Sets how loud everything plays, in percent.
+    pub fn set_volume(&self, percent: u8) {
+        self.volume.set(percent);
+        post_volume(&self.webview, percent);
+    }
+
+    /// Zooms a website out so it's laid out for a desktop, however small
+    /// the control is. Our own page is shown as it is.
+    fn set_zoom(&self) {
+        let mut area = RECT::default();
+        // SAFETY: COM call on a live interface; `area` is a valid place
+        // to write. If it fails, `area` stays empty.
+        let _ = unsafe { self.controller.Bounds(&raw mut area) };
+        let width = f64::from(area.right.saturating_sub(area.left));
+        let zoom = if self.on_site.get() && width > 0.0 {
+            (width / self.scale() / SITE_WIDTH).clamp(ZOOM_MIN, 1.0)
+        } else {
+            1.0
+        };
+        // SAFETY: as above. If it fails, the page only looks too big.
+        let _ = unsafe { self.controller.SetZoomFactor(zoom) };
     }
 
     /// Cuts the video to `shape`, with smooth edges against black.
@@ -216,6 +328,7 @@ impl WebView {
         // SAFETY: COM call on a live interface. If it fails the page
         // keeps its old size until the next one.
         let _ = unsafe { self.controller.SetBounds(area) };
+        self.set_zoom();
     }
 
     /// Tells the browser its window moved.
@@ -242,30 +355,38 @@ impl WebView {
         self.mouse("mouseReleased", (x, y), LEFT);
     }
 
+    /// The wheel turned `notches` (up is positive) at `point`, in the
+    /// window's pixels.
+    pub fn scroll(&self, point: (i32, i32), notches: i32) {
+        // Page coordinates grow downwards, so up is negative there.
+        let down = -f64::from(notches) * NOTCH_SCROLL;
+        let rest = format!("\"deltaX\":0,\"deltaY\":{down}");
+        self.mouse("mouseWheel", point, &rest);
+    }
+
     /// Sends the page a mouse event through the browser's own `DevTools`
     /// protocol. Window messages work for clicks, but the browser asks
     /// Windows where the pointer is after each move, hears that it's
     /// over another window (the icons), and drops the hover.
     fn mouse(&self, kind: &str, (x, y): (i32, i32), rest: &str) {
-        let scale = self.scale();
+        let scale = self.scale() * self.zoom();
         let (x, y) = (f64::from(x) / scale, f64::from(y) / scale);
         let event =
             format!("{{\"type\":\"{kind}\",\"x\":{x},\"y\":{y},{rest}}}");
-        let done = CallDevToolsProtocolMethodCompletedHandler::create(
-            Box::new(|_, _| Ok(())),
-        );
-        // SAFETY: COM call on a live interface; the strings outlive it.
-        // A lost event is no worse than a missed click.
-        let _ = unsafe {
-            self.webview.CallDevToolsProtocolMethod(
-                w!("Input.dispatchMouseEvent"),
-                &HSTRING::from(event),
-                &done,
-            )
-        };
+        dev_tools(&self.webview, "Input.dispatchMouseEvent", &event);
     }
 
-    /// Window pixels per page pixel (the monitor's scaling).
+    /// How much the page is zoomed (a website is zoomed out to fit).
+    fn zoom(&self) -> f64 {
+        let mut zoom = 1.0_f64;
+        // SAFETY: `zoom` is a valid place for the call to write; if it
+        // fails, `zoom` stays 1.
+        let _ = unsafe { self.controller.ZoomFactor(&raw mut zoom) };
+        if zoom > 0.0 { zoom } else { 1.0 }
+    }
+
+    /// Window pixels per page pixel at normal zoom (the monitor's
+    /// scaling).
     fn scale(&self) -> f64 {
         let mut scale = 1.0_f64;
         if let Ok(controller) =
@@ -283,6 +404,32 @@ impl WebView {
         // SAFETY: COM call on a live interface; it's ending anyway.
         let _ = unsafe { self.controller.Close() };
     }
+}
+
+/// Calls one of the browser's `DevTools` methods. A lost call is no worse
+/// than a missed click.
+fn dev_tools(webview: &ICoreWebView2, method: &str, arguments: &str) {
+    let done =
+        CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| {
+            Ok(())
+        }));
+    // SAFETY: COM call on a live interface; the strings outlive it.
+    let _ = unsafe {
+        webview.CallDevToolsProtocolMethod(
+            &HSTRING::from(method),
+            &HSTRING::from(arguments),
+            &done,
+        )
+    };
+}
+
+/// Tells the page how loud to play. A page that isn't ready yet asks for
+/// the volume when it is.
+fn post_volume(webview: &ICoreWebView2, percent: u8) {
+    let volume = f64::from(percent) / f64::from(VOLUME_MAX);
+    let message = format!("{{\"wallflexVolume\":{volume}}}");
+    // SAFETY: COM call on a live interface; the string outlives it.
+    let _ = unsafe { webview.PostWebMessageAsJson(&HSTRING::from(message)) };
 }
 
 /// The CSS `clip-path` that cuts the video to `shape`.
@@ -304,7 +451,7 @@ fn clip_path(shape: Shape) -> String {
 
 /// A handler that stops navigations to addresses not `allowed`.
 fn navigation_handler(
-    allowed: fn(&str) -> bool,
+    allowed: impl Fn(&str) -> bool + 'static,
 ) -> ICoreWebView2NavigationStartingEventHandler {
     NavigationStartingEventHandler::create(Box::new(move |_, args| {
         let Some(args) = args else {
@@ -345,7 +492,9 @@ fn open_in_browser(url: &str) {
 }
 
 /// Starts `WebView2`'s browser, keeping its data in `data_dir`.
-fn environment(data_dir: &Path) -> Result<ICoreWebView2Environment, String> {
+pub(super) fn environment(
+    data_dir: &Path,
+) -> Result<ICoreWebView2Environment, String> {
     let data_dir = HSTRING::from(data_dir.as_os_str());
     let options = CoreWebView2EnvironmentOptions::default();
     // SAFETY: sets a field of our own object, before anything else uses
@@ -384,7 +533,7 @@ fn environment(data_dir: &Path) -> Result<ICoreWebView2Environment, String> {
 }
 
 /// Creates the control inside `parent`.
-fn controller(
+pub(super) fn controller(
     environment: &ICoreWebView2Environment,
     parent: HWND,
 ) -> Result<ICoreWebView2Controller, String> {
@@ -414,6 +563,6 @@ fn controller(
 }
 
 /// A Windows error as text.
-fn describe(error: &windows::core::Error) -> String {
+pub(super) fn describe(error: &windows::core::Error) -> String {
     format!("{} ({:#010X})", error.message(), error.code().0)
 }

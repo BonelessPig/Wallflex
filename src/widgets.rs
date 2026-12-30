@@ -15,7 +15,8 @@ mod youtube;
 pub use discord::{Action, Demo};
 pub use motion::{Ease, Glide};
 pub use youtube::{
-    DEFAULT_WIDTH as YOUTUBE_DEFAULT_WIDTH, WIDTH_RANGE as YOUTUBE_WIDTH_RANGE,
+    DEFAULT_WIDTH as YOUTUBE_DEFAULT_WIDTH, Knob, Turn,
+    WIDTH_RANGE as YOUTUBE_WIDTH_RANGE,
 };
 
 use std::collections::VecDeque;
