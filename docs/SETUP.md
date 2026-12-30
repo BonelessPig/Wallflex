@@ -169,7 +169,9 @@ rest); the TV adds to that. A `[youtube]` section with `link = "..."`
 sets what it shows first, instead of the first channel. The last link
 you pasted is remembered.
 
-To have just the video, without the TV, add `tv = "none"` to
+`tv = "hologram"` in `[youtube]` swaps the vintage TV for a futuristic
+one, a glowing pane above a projector; the settings app has both under
+**TV**. To have just the video, without the TV, add `tv = "none"` to
 `[youtube]`, or pick **None** under **TV** in the settings app.
 
 Until you click play, the widget is only a picture. An open video uses
@@ -201,6 +203,8 @@ bulge = 4                       # optional: how far the edges curve in
 controls = [120, 640, 960, 50]  # optional: a dark place for the buttons
 channel_dial = [1200, 200, 60]  # optional: across, down, radius
 volume_dial = [1200, 400, 60]   # optional
+pointer = "#E6FEFF"             # optional: colour of the dials' pointers
+backing = 45                    # optional: how black the screen is when off
 ```
 
 `corner` (0 to 50) and `bulge` (0 to 20, for a picture tube's curved

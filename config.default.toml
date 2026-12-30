@@ -144,9 +144,9 @@ y = 64
 
 # The "youtube" widget: link is what it shows first, instead of the
 # first channel, until you paste another (which it remembers). tv is
-# the TV round the video: "vintage" (if
-# left out), "none" for just the video, or the name of one of your own
-# in the TVs folder next to this file (SETUP.md says how to make one).
+# the TV round the video: "vintage" (if left out), "hologram", "none" for
+# just the video, or the name of one of your own in the TVs folder next
+# to this file (SETUP.md says how to make one).
 #
 # [youtube]
 # link = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"

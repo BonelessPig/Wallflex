@@ -1,0 +1,10 @@
+# The built-in hologram TV. "Your own TVs" in docs/SETUP.md explains
+# these; positions are in pixels of hologram.png.
+name = "Hologram (futuristic projector)"
+screen = [120, 90, 960, 540]
+corner = 3
+backing = 45
+controls = [126, 672, 948, 54]
+channel_dial = [1269, 180, 75]
+volume_dial = [1269, 426, 75]
+pointer = "#E6FEFF"

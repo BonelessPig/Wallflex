@@ -353,10 +353,10 @@ impl YoutubeUi {
         let frame = self.frame(width);
         let video = frame.video;
         let middle = middle(video);
-        // A TV that's off is black; without one, an empty area shows as
-        // a faint box.
-        let (color, alpha) = if self.tv.is_some() {
-            (Rgb::BLACK, 1.0)
+        // A TV that's off is black (or partly, for a hologram); without
+        // one, an empty area shows as a faint box.
+        let (color, alpha) = if let Some(tv) = &self.tv {
+            (Rgb::BLACK, tv.spec.backing)
         } else {
             (INK, EMPTY)
         };
@@ -429,11 +429,9 @@ impl YoutubeUi {
             self.hover,
             Some(Action::YoutubeTurn(over, _)) if over == knob
         );
-        let color = if hovered {
-            POINTER_COLOR.1
-        } else {
-            POINTER_COLOR.0
-        };
+        let own = self.tv.as_ref().and_then(|tv| tv.spec.pointer);
+        let (rest, lit) = own.map_or(POINTER_COLOR, |own| (own, INK));
+        let color = if hovered { lit } else { rest };
         pen.line_width(
             &[at(POINTER.0), at(POINTER.1)],
             dial.radius * POINTER_WIDTH,

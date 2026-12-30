@@ -23,6 +23,8 @@ patch number (0.x.**y**) for fixes only.
   "none"` or in the settings app, or add TVs of your own, vintage or
   modern: a PNG and a small text file in a `TVs` folder next to the
   config (see "Your own TVs" in `SETUP.md`).
+- A second TV, `tv = "hologram"`: a futuristic glowing pane above a
+  projector. While it's off you can see through it.
 - Channels: Twitch and Kick channels, YouTube videos and playlists, and
   any other website that plays video, set up on the settings app's new
   **Channels** tab (or as `[[channel]]` in the config). The TV's top dial

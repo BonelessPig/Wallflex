@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::canvas::Area;
+use crate::color::Rgb;
 use crate::image::Image;
 use crate::player::Shape;
 
@@ -19,11 +20,18 @@ pub const NONE: &str = "none";
 /// The folder for the user's own TVs, next to the config.
 const FOLDER: &str = "TVs";
 /// The built-in TVs: name, description file and picture.
-const BUILT_IN: [(&str, &str, &[u8]); 1] = [(
-    "vintage",
-    include_str!("../assets/tvs/vintage.toml"),
-    include_bytes!("../assets/tvs/vintage.png"),
-)];
+const BUILT_IN: [(&str, &str, &[u8]); 2] = [
+    (
+        "vintage",
+        include_str!("../assets/tvs/vintage.toml"),
+        include_bytes!("../assets/tvs/vintage.png"),
+    ),
+    (
+        "hologram",
+        include_str!("../assets/tvs/hologram.toml"),
+        include_bytes!("../assets/tvs/hologram.png"),
+    ),
+];
 /// Longest TV name.
 const NAME_MAX: usize = 40;
 /// Most pixels a TV's picture may have each way, so it can't take too
@@ -36,6 +44,8 @@ const ASPECT_RANGE: std::ops::RangeInclusive<f64> = 0.5..=1.0;
 const CORNER_MAX: u8 = 50;
 /// Largest `bulge`, in percent of the screen's height.
 const BULGE_MAX: u8 = 20;
+/// Largest `backing`, in percent: solid black.
+const BACKING_MAX: u8 = 100;
 /// What every PNG file starts with, up to its width: the signature, then
 /// the length and name of its first chunk.
 const PNG_START: &[u8; 16] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
@@ -111,6 +121,10 @@ pub struct Spec {
     volume_dial: Option<Dial>,
     /// The screen's shape.
     pub shape: Shape,
+    /// How black the screen is when it's off, from 0 (see-through) to 1.
+    pub backing: f64,
+    /// The colour of the dials' pointers, if not the usual one.
+    pub pointer: Option<Rgb>,
 }
 
 /// A dial that can be turned: its middle and radius.
@@ -276,6 +290,11 @@ struct RawTv {
     channel_dial: Option<[u32; 3]>,
     /// Middle (across, down) and radius of the volume dial.
     volume_dial: Option<[u32; 3]>,
+    /// How black the screen is when it's off, in percent (100 if left
+    /// out).
+    backing: Option<u8>,
+    /// The colour of the dials' pointers, `"#RRGGBB"`.
+    pointer: Option<String>,
 }
 
 /// Checks a description against its picture.
@@ -309,6 +328,18 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
             "corner can be up to {CORNER_MAX} and bulge up to {BULGE_MAX}"
         ));
     }
+    let backing = raw.backing.unwrap_or(BACKING_MAX);
+    if backing > BACKING_MAX {
+        return Err(format!("backing can be up to {BACKING_MAX}"));
+    }
+    let pointer = raw
+        .pointer
+        .map(|text| {
+            Rgb::from_hex(&text).ok_or_else(|| {
+                format!("pointer: '{text}' isn't a colour like \"#RRGGBB\"")
+            })
+        })
+        .transpose()?;
     Ok(Spec {
         label: raw.name,
         size,
@@ -320,6 +351,8 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
             corner: raw.corner,
             bulge: raw.bulge,
         },
+        backing: f64::from(backing) / f64::from(BACKING_MAX),
+        pointer,
     })
 }
 
@@ -427,6 +460,8 @@ mod tests {
             "name = \"T\"\nscreen = [0, 0, 160, 20]",
             "name = \"T\"\nscreen = [0, 0, 160, 90]\ncorner = 51",
             "name = \"T\"\nscreen = [0, 0, 160, 90]\nbulge = 21",
+            "name = \"T\"\nscreen = [0, 0, 160, 90]\nbacking = 101",
+            "name = \"T\"\nscreen = [0, 0, 160, 90]\npointer = \"red\"",
             "name = \"T\"\nscreen = [0, 0, 160, 90]\ncontrols = [0, 149, 9, 9]",
             "name = \"T\"\nscreen = [0, 0, 160, 90]\nvolume_dial = [5, 9, 6]",
             "name = \"T\"\nscreen = [0, 0, 160, 90]\nchannel_dial = [9, 9, 0]",
@@ -463,7 +498,7 @@ mod tests {
         choice.set_base_dir(&dir);
         let loaded = choice.load().map(|s| s.spec.label);
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(names, ["vintage", "mine"]);
+        assert_eq!(names, ["vintage", "hologram", "mine"]);
         assert_eq!(loaded, Ok("Mine".to_owned()));
     }
 }

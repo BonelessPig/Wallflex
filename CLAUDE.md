@@ -299,9 +299,10 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   `%LOCALAPPDATA%\Wallflex\WebView2Player`.
   About 320 MB private and 1.2-1.4% CPU while playing (30 Dec 2026).
 - `src/tv.rs`: the TV round the `YouTube` video (`[youtube] tv`,
-  "vintage" by default, "none" for off). A TV is data: a PNG,
+  "vintage" by default, or "hologram"; "none" for off). A TV is data: a PNG,
   see-through where the screen is, plus a TOML (`screen`, `controls`,
-  `corner`, `bulge`, `channel_dial`, `volume_dial`, in PNG pixels; the
+  `corner`, `bulge`, `channel_dial`, `volume_dial`, in PNG pixels;
+  `backing`, `pointer`; the
   widget draws the dials' pointers). Built-in ones are in `assets/tvs/`
   and listed in `BUILT_IN`; the user's are in `TVs\` next to the config
   (`--base` tells `--check`, `--info` and `--preview` where that is when
