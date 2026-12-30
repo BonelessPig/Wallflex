@@ -1,21 +1,27 @@
 <#
 .SYNOPSIS
-Draws a TV's SVG (assets\tvs\<name>.svg) as the PNG Wallflex uses.
+Draws a widget look's SVG (assets\tvs\<name>.svg, or players or
+monitors) as the PNG Wallflex uses.
 
 .DESCRIPTION
 Uses Edge, which comes with Windows, so the picture keeps its
 transparent parts. The PNG is the size given by the SVG's width and
-height. Rebuild Wallflex afterwards: built-in TVs are part of the exe.
+height. Rebuild Wallflex afterwards: built-in looks are part of the exe.
 
 .EXAMPLE
 powershell -ExecutionPolicy Bypass -File tools\render-tv.ps1 vintage
+
+.EXAMPLE
+powershell -ExecutionPolicy Bypass -File tools\render-tv.ps1 cassette players
 #>
-param([Parameter(Mandatory)][ValidatePattern('^[a-z0-9-]+$')][string]$Name)
+param(
+    [Parameter(Mandatory)][ValidatePattern('^[a-z0-9-]+$')][string]$Name,
+    [ValidateSet('tvs', 'players', 'monitors')][string]$Folder = 'tvs')
 
 $ErrorActionPreference = 'Stop'
-$folder = (Resolve-Path (Join-Path $PSScriptRoot '..\assets\tvs')).Path
-$svg = Join-Path $folder "$Name.svg"
-$png = Join-Path $folder "$Name.png"
+$assets = (Resolve-Path (Join-Path $PSScriptRoot "..\assets\$Folder")).Path
+$svg = Join-Path $assets "$Name.svg"
+$png = Join-Path $assets "$Name.png"
 [xml]$drawing = Get-Content -Raw -Encoding utf8 $svg
 $size = "$($drawing.svg.width),$($drawing.svg.height)"
 $edge = Join-Path ${env:ProgramFiles(x86)} `

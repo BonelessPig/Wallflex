@@ -325,6 +325,20 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   it; others collapse like a picture tube. Bars use the visualizer's
   levels: `Dashboard::visualizer_areas` says what moves with the sound,
   and the capture runs only while that's something (`set_audio`).
+- `src/skin.rs`: what every look shares (a PNG plus a TOML, built in or
+  from a folder next to the config): `Kind`, `Choice`, loading, listing
+  and checking places. `src/tv.rs` is the TVs; `src/deck.rs` the
+  visualizer's players (`[visualizer] style`, `assets/players/`,
+  `Players\`); `src/crt.rs` the panel's monitors (`[panel] style`,
+  `assets/monitors/`, `Monitors\`). Draw one with `tools\render-tv.ps1
+  <name> <tvs|players|monitors>`; the settings app lists them from
+  `--info` (`LOOKS` in `ui.html`). `src/widgets/turning.rs` moves a
+  player's record label, reels, arm and lamps, only while sound plays
+  (then the arm swings back and the frames stop);
+  `src/widgets/meter.rs` draws the bars and lamp stacks for players and
+  TVs. A monitor's `grows` rows are repeated to fit the panel's height
+  (`Canvas::image_grown`), and its picture is decoded once per width
+  shown, so glide frames only copy pixels.
 - `src/backdrop.rs`: what's behind the widgets: `Background` (a colour
   or `Transparent`), an optional picture (`Wallpaper`: path, `Fit`
   (fill, fit, stretch, center, span), zoom, offset), and the placing:

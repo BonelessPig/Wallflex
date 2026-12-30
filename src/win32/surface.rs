@@ -208,8 +208,9 @@ impl Surface {
     }
 
     /// Asks Windows to repaint the widgets new data can change: all but
-    /// the `YouTube` one, which is repainted when it changes itself, as
-    /// its TV is a big picture to draw.
+    /// the `YouTube` one and the visualizer, which are repainted when
+    /// they change themselves, as a TV or a player is a big picture to
+    /// draw.
     pub fn invalidate_data(&self, dashboard: &Dashboard) {
         self.invalidate_rects(&self.painter.data_rects(dashboard));
     }

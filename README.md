@@ -26,12 +26,14 @@ wallpaper shows through), with widgets placed by a layout per monitor:
   connection's speed.
 - **GPU rings:** per GPU, load, VRAM, temperature, power and fan.
 - **RAM and SSDs:** RAM use with a bar per memory stick, SSD
-  temperatures.
+  temperatures. The whole panel can sit on an old CRT computer monitor.
 - **Discord** (optional): your call (who's talking, muted, deafened, on
   camera, sharing), recent notifications (click one to open it), a
   server's voice channels, and which friends are online.
 - **Music visualizer** (optional): 32 bands from 20 Hz to 20 kHz for
   whatever your speakers play, with the song's art, title and artist.
+  Plain, or as a record player, pocket cassette player, cassette deck or
+  8-track player.
 - **TV** (optional): YouTube, Twitch, Kick and other sites, playing
   behind your icons on a vintage TV (or your own, or none) whose dials
   change the channel and the volume. The player is a separate program that uses

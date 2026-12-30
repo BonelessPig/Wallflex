@@ -1,0 +1,12 @@
+# "Your own players" in docs/SETUP.md explains these; positions are in
+# pixels of cassette.png.
+name = "Cassette deck"
+width = 460
+bars = [726, 82, 548, 180]
+bars_count = 24
+bars_lamps = 11
+title = [728, 342, 544, 52]
+artist = [728, 394, 544, 40]
+text = "#FFB54A"
+cover = [169, 110, 100, 100]
+reels = [[291, 260, 28], [477, 260, 28]]

@@ -211,10 +211,12 @@ impl Painter {
         self.changed_rects(dashboard, |_| true)
     }
 
-    /// The same as [`Self::dirty_rects`], without the `YouTube`
-    /// widgets, which no reading changes.
+    /// The same as [`Self::dirty_rects`], without the `YouTube` and
+    /// visualizer widgets, which no reading changes.
     pub fn data_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
-        self.changed_rects(dashboard, |w| !matches!(w, Widget::Youtube(_)))
+        self.changed_rects(dashboard, |w| {
+            !matches!(w, Widget::Youtube(_) | Widget::Visualizer)
+        })
     }
 
     /// The same as [`Self::dirty_rects`], for just the `widget`s.

@@ -815,7 +815,7 @@ fn on_media_change() {
         };
         state.dashboard.set_now_playing(change);
         for surface in &state.surfaces {
-            surface.invalidate_data(&state.dashboard);
+            surface.invalidate_widget(&state.dashboard, Widget::Visualizer);
         }
     });
 }
@@ -1339,6 +1339,8 @@ fn rebuild() {
     apply_discord_settings();
     apply_performance_settings();
     apply_youtube_settings();
+    apply_visualizer_settings();
+    apply_panel_settings();
     // After the TV is known, as it may have bars.
     apply_audio_settings();
     STATE.with(|state| {
@@ -1970,23 +1972,81 @@ fn apply_youtube_settings() {
     });
 }
 
+/// Gives the visualizer the record or tape player the settings ask for.
+fn apply_visualizer_settings() {
+    STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        let widget = Widget::Visualizer;
+        let settings = &state.settings;
+        let mut placed = settings.layouts.iter().flat_map(|l| &l.widgets);
+        let shown = placed.any(|p| p.widget == widget);
+        let choice = settings.player.as_ref().filter(|_| shown);
+        let player = choice.and_then(|choice| {
+            super::images::load_deck(choice, |spec| {
+                widest(settings, |w| (w == widget).then_some(spec.size.0))
+            })
+            .inspect_err(|error| log!("{error}; showing plain bars"))
+            .ok()
+        });
+        state.dashboard.set_player(player);
+    });
+}
+
+/// Puts the panel on the computer monitor the settings ask for.
+fn apply_panel_settings() {
+    STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        let settings = &state.settings;
+        let monitor = settings.monitor.as_ref().and_then(|choice| {
+            super::images::load_monitor(choice, |spec| {
+                widths(settings, |widget| {
+                    (widget == Widget::Panel).then_some(spec.width())
+                })
+            })
+            .inspect_err(|error| log!("{error}; showing just the panel"))
+            .ok()
+        });
+        // With no panel to show there's no picture to keep.
+        let monitor = monitor.filter(|m| !m.images.is_empty());
+        state.dashboard.set_monitor(monitor);
+    });
+}
+
 /// How many pixels wide the TV described by `spec` is where it's shown
 /// biggest.
 fn tv_pixels(settings: &Settings, spec: &Spec) -> u32 {
-    let mut widest = 0;
+    widest(settings, |widget| match widget {
+        Widget::Youtube(width) => Some(spec.units(width).0),
+        _ => None,
+    })
+}
+
+/// The most pixels wide any widget is shown, going by its width in units
+/// from `units` (`None` for the ones that don't matter).
+fn widest(settings: &Settings, units: impl Fn(Widget) -> Option<f64>) -> u32 {
+    widths(settings, units).last().copied().unwrap_or(0)
+}
+
+/// Every width in pixels those widgets are shown at, narrowest first.
+fn widths(
+    settings: &Settings,
+    units: impl Fn(Widget) -> Option<f64>,
+) -> Vec<u32> {
+    let mut widths = std::collections::BTreeSet::new();
     for monitor in monitors::list() {
         let Some(layout) = settings.layout_for(&monitor_info(&monitor)) else {
             continue;
         };
-        for placement in &layout.widgets {
-            if let Widget::Youtube(width) = placement.widget {
-                let height = monitor.rect.height();
-                let units = spec.units(width).0 * layout.size;
-                widest = widest.max(super::paint::pixels(units, height));
-            }
+        for units in layout.widgets.iter().filter_map(|p| units(p.widget)) {
+            let height = monitor.rect.height();
+            widths.insert(super::paint::pixels(units * layout.size, height));
         }
     }
-    widest
+    widths.into_iter().collect()
 }
 
 /// What the settings need to know to pick `monitor`'s layout.

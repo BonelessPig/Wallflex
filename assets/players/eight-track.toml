@@ -1,0 +1,11 @@
+# "Your own players" in docs/SETUP.md explains these; positions are in
+# pixels of eight-track.png.
+name = "8-track player"
+width = 360
+bars = [596, 358, 368, 160]
+bars_lamps = 9
+title = [594, 204, 372, 52]
+artist = [594, 256, 372, 42]
+text = "#FFB54A"
+cover = [152, 224, 344, 344]
+lights = [[600, 602, 11], [660, 602, 11], [720, 602, 11], [780, 602, 11]]

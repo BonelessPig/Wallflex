@@ -1,0 +1,275 @@
+//! The record and tape players the music visualizer can be: pictures
+//! with a description of what's where (`crate::skin`). The widget draws
+//! what moves: the bars, a record's label, a tonearm, a tape's reels.
+
+use std::borrow::Cow;
+use std::path::Path;
+
+use serde::Deserialize;
+
+use crate::canvas::Area;
+use crate::color::Rgb;
+use crate::image::Image;
+use crate::skin::{self, Choice, Kind, Meter, Spot, area, color, scaled, spot};
+
+/// The players' kind.
+const KIND: Kind = Kind {
+    what: "player",
+    folder: "Players",
+    built_in: &BUILT_IN,
+};
+/// The built-in players: name, description file and picture.
+const BUILT_IN: [skin::BuiltIn; 4] = [
+    (
+        "turntable",
+        include_str!("../assets/players/turntable.toml"),
+        include_bytes!("../assets/players/turntable.png"),
+    ),
+    (
+        "portable",
+        include_str!("../assets/players/portable.toml"),
+        include_bytes!("../assets/players/portable.png"),
+    ),
+    (
+        "cassette",
+        include_str!("../assets/players/cassette.toml"),
+        include_bytes!("../assets/players/cassette.png"),
+    ),
+    (
+        "eight-track",
+        include_str!("../assets/players/eight-track.toml"),
+        include_bytes!("../assets/players/eight-track.png"),
+    ),
+];
+/// Widths a player may have, in design units.
+const WIDTH_RANGE: std::ops::RangeInclusive<u16> = 100..=1_000;
+
+/// A player's description and its picture file, not yet decoded.
+#[derive(Debug)]
+pub struct Source {
+    /// The description, in design units.
+    pub spec: Spec,
+    /// The PNG file.
+    pub png: Cow<'static, [u8]>,
+}
+
+/// What's where on a player, in design units.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spec {
+    /// What to call it in the settings app.
+    pub label: String,
+    /// The picture's width and height in pixels.
+    pixels: (u32, u32),
+    /// Its width and height.
+    pub size: (f64, f64),
+    /// Where the bars go.
+    pub bars: Option<Area>,
+    /// How they look.
+    pub meter: Meter,
+    /// Where the song's title and artist go.
+    pub title: Option<Area>,
+    /// Where the artist goes.
+    pub artist: Option<Area>,
+    /// The colour of both.
+    pub text: Option<Rgb>,
+    /// Where the album art goes, on a tape.
+    pub cover: Option<Area>,
+    /// A record's label: the album art, turning.
+    pub record: Option<Spot>,
+    /// A tape's reels, turning.
+    pub reels: Vec<Spot>,
+    /// A record player's arm.
+    pub arm: Option<Arm>,
+    /// Lamps of which one is lit, the next one with each song.
+    pub lights: Vec<Spot>,
+}
+
+/// A record player's arm.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Arm {
+    /// What it turns about.
+    pub pivot: (f64, f64),
+    /// From there to the needle.
+    pub length: f64,
+    /// Where it rests and where it plays, in degrees from straight down
+    /// toward the left.
+    pub angles: (f64, f64),
+}
+
+/// A player ready to draw.
+pub struct Deck {
+    /// What's where.
+    pub spec: Spec,
+    /// Its picture, at any size.
+    pub image: Image,
+}
+
+impl Spec {
+    /// The size to decode the picture at when the player is shown
+    /// `pixels` wide: no bigger than it is.
+    pub fn decode_size(&self, pixels: u32) -> (u32, u32) {
+        skin::decode_size(self.pixels, pixels)
+    }
+}
+
+/// Reads a player's description and picture file.
+///
+/// # Errors
+///
+/// What's wrong with it, ready to show the user.
+pub fn load(choice: &Choice) -> Result<Source, String> {
+    choice.load(&KIND, |text, png| {
+        let spec = parse(text, &png)?;
+        Ok(Source { spec, png })
+    })
+}
+
+/// The players to choose from: the built-in ones, then the working ones
+/// in the `Players` folder in `dir`, by name.
+pub fn list(dir: Option<&Path>) -> Vec<(String, Spec)> {
+    skin::list(&KIND, dir)
+        .into_iter()
+        .filter_map(|choice| {
+            let spec = load(&choice).ok()?.spec;
+            Some((choice.name().to_owned(), spec))
+        })
+        .collect()
+}
+
+/// A player's TOML file, as written. Places are in picture pixels: left,
+/// top, width and height, or middle (across, down) and radius.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawDeck {
+    /// What to call it in the settings app.
+    name: String,
+    /// How wide it's shown, in design units.
+    width: u16,
+    /// The bars that move with the sound.
+    bars: Option<[u32; 4]>,
+    /// How many there are.
+    bars_count: Option<u8>,
+    /// How many lamps make up each (plain bars if left out).
+    bars_lamps: Option<u8>,
+    /// Their colour, `"#RRGGBB"`.
+    bars_color: Option<String>,
+    /// The song's title.
+    title: Option<[u32; 4]>,
+    /// Its artist.
+    artist: Option<[u32; 4]>,
+    /// The colour of both, `"#RRGGBB"`.
+    text: Option<String>,
+    /// The album art on a tape.
+    cover: Option<[u32; 4]>,
+    /// A record's label.
+    record: Option<[u32; 3]>,
+    /// A tape's reels.
+    #[serde(default)]
+    reels: Vec<[u32; 3]>,
+    /// A record player's arm: its pivot (across, down) and length.
+    arm: Option<[u32; 3]>,
+    /// Where the arm rests and plays, in degrees from straight down
+    /// toward the left.
+    #[serde(default)]
+    arm_angles: [i16; 2],
+    /// Lamps of which one is lit.
+    #[serde(default)]
+    lights: Vec<[u32; 3]>,
+}
+
+/// Checks a description against its picture.
+fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
+    let raw: RawDeck = toml::from_str(text).map_err(|e| e.to_string())?;
+    let pixels = skin::picture_size(png)?;
+    if !WIDTH_RANGE.contains(&raw.width) {
+        return Err(format!(
+            "width must be from {} to {}",
+            WIDTH_RANGE.start(),
+            WIDTH_RANGE.end()
+        ));
+    }
+    let scale = f64::from(raw.width) / f64::from(pixels.0);
+    let place = |what: &str, at: Option<[u32; 4]>| {
+        at.map(|at| Ok::<_, String>(scaled(area(what, at, pixels)?, scale)))
+            .transpose()
+    };
+    let round = |what: &str, at: [u32; 3]| {
+        Ok::<_, String>(spot(what, at, pixels)?.scaled(scale))
+    };
+    let rounds = |what: &str, at: Vec<[u32; 3]>| {
+        at.into_iter()
+            .map(|at| round(what, at))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let [rest, play] = raw.arm_angles.map(f64::from);
+    let arm = raw.arm.map(|[x, y, length]| Arm {
+        pivot: (f64::from(x) * scale, f64::from(y) * scale),
+        length: f64::from(length) * scale,
+        angles: (rest, play),
+    });
+    Ok(Spec {
+        label: raw.name,
+        pixels,
+        size: (f64::from(raw.width), f64::from(pixels.1) * scale),
+        bars: place("bars", raw.bars)?,
+        meter: Meter::read(
+            raw.bars_count,
+            raw.bars_lamps,
+            raw.bars_color.as_deref(),
+        )?,
+        title: place("title", raw.title)?,
+        artist: place("artist", raw.artist)?,
+        text: color("text", raw.text.as_deref())?,
+        cover: place("cover", raw.cover)?,
+        record: raw.record.map(|at| round("record", at)).transpose()?,
+        reels: rounds("reels", raw.reels)?,
+        arm,
+        lights: rounds("lights", raw.lights)?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BUILT_IN, list, load, parse};
+    use crate::skin::{Choice, tests::png};
+
+    #[test]
+    fn built_in_players_are_valid() {
+        for (name, ..) in BUILT_IN {
+            let spec = load(&Choice::named(name)).unwrap().spec;
+            assert!(spec.bars.is_some() && spec.title.is_some(), "{name}");
+        }
+        assert_eq!(list(None).len(), BUILT_IN.len());
+    }
+
+    #[test]
+    fn places_are_in_units() {
+        let text = "name = \"P\"\nwidth = 100\nbars = [20, 40, 60, 80]\n\
+                    record = [100, 100, 10]\narm = [150, 20, 90]\n\
+                    arm_angles = [0, 30]";
+        let spec = parse(text, &png(200, 300)).unwrap();
+        assert_eq!(spec.size, (100.0, 150.0));
+        let bars = spec.bars.unwrap();
+        assert_eq!((bars.x0, bars.y1), (10.0, 60.0));
+        assert_eq!(spec.record.unwrap().centre, (50.0, 50.0));
+        let arm = spec.arm.unwrap();
+        assert_eq!((arm.length, arm.angles), (45.0, (0.0, 30.0)));
+        assert_eq!(spec.decode_size(50), (50, 75));
+    }
+
+    #[test]
+    fn refuses_bad_descriptions() {
+        let picture = png(200, 300);
+        for extra in [
+            "width = 50",
+            "width = 100\nbars = [150, 0, 60, 80]",
+            "width = 100\nbars_count = 1",
+            "width = 100\nreels = [[5, 5, 6]]",
+            "width = 100\ntext = \"red\"",
+            "width = 100\nknobs = 3",
+        ] {
+            let text = format!("name = \"P\"\n{extra}");
+            assert!(parse(&text, &picture).is_err(), "{extra}");
+        }
+    }
+}

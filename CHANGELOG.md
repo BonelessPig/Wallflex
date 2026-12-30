@@ -42,6 +42,16 @@ patch number (0.x.**y**) for fixes only.
 - **SIGN IN** on the TV (and **Open / sign in** on the Channels tab) opens
   a site in an ordinary window, for the ones that need an account.
 
+- Retro looks for the music visualizer: a record player (the album art
+  turns as the record's label and the arm swings over when music
+  plays), a pocket cassette player, a cassette deck and an 8-track
+  player. Pick one in the settings app or with `[visualizer] style`;
+  plain bars stay the default. You can add your own (see "Your own
+  players" in `SETUP.md`).
+- The panel can be shown on an old computer monitor, `style = "crt"` in
+  `[panel]` or in the settings app. It grows with the panel, and you can
+  add your own (see "Your own monitors" in `SETUP.md`).
+
 ### Fixed
 
 - Discord pictures dropped to save memory are downloaded again when

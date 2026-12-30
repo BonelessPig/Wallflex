@@ -1,0 +1,315 @@
+//! What moves on a record or tape player besides its bars: the record's
+//! label and the tape's reels, which turn while there's sound, and the
+//! arm, which swings over then and back afterwards.
+
+use std::time::Duration;
+
+use super::{INK, Pen};
+use crate::canvas::{Area, Paint};
+use crate::color::Rgb;
+use crate::deck::{Arm, Spec};
+use crate::image::Image;
+use crate::skin::Spot;
+
+/// Turns a second of a record: 33 1/3 a minute.
+const RECORD_SPEED: f64 = 33.0 / 60.0;
+/// Turns of a reel for each of a record.
+const REEL_SPEED: f64 = 0.6;
+/// Turns after which both are back where they were.
+const ROUND: f64 = 5.0;
+/// The longest step. Frames stop in silence, so the first one after it
+/// comes long after the last.
+const STEP_MAX: Duration = Duration::from_millis(100);
+/// How often what turns is redrawn (~32 times a second): the bars move
+/// more often, but a picture is dearer to draw.
+const TURN_EVERY: f64 = 0.03;
+/// How long the arm takes to swing over.
+const SWING: f64 = 0.9;
+/// How far up a mark on a label without album art is, and its length,
+/// as shares of the radius.
+const MARK: (f64, f64) = (0.62, 0.86);
+/// The hole in a record's label and the pin through it, as shares of
+/// the label's radius.
+const PIN: (f64, f64) = (0.09, 0.06);
+/// Teeth on a reel.
+const TEETH: u32 = 6;
+/// A tooth's ends and width, as shares of the reel's radius.
+const TOOTH: (f64, f64, f64) = (0.55, 0.86, 0.17);
+/// The reel's ring: its middle and width, as shares of the radius.
+const REEL_RING: (f64, f64) = (0.9, 0.2);
+/// A reel's colours: the ring and teeth, and the hole.
+const REEL: (Rgb, Rgb) = (grey(0xE8), grey(0x12));
+/// The arm's thickness as a share of its length.
+const ARM_WIDTH: f64 = 0.022;
+/// The headshell's length and thickness, as shares of the arm's length.
+const SHELL: (f64, f64) = (0.13, 0.05);
+/// How far it's bent in from the arm, in degrees.
+const SHELL_BEND: f64 = 22.0;
+/// The counterweight behind the pivot: from and to, and its thickness.
+const WEIGHT: (f64, f64, f64) = (0.08, 0.19, 0.085);
+/// The pivot's cap, as a share of the arm's length.
+const CAP: f64 = 0.05;
+/// How far the arm's shadow falls, as a share of its length.
+const SHADOW: f64 = 0.022;
+/// The shadow's opacity.
+const SHADOW_ALPHA: f64 = 0.3;
+/// The arm's colours: its edge, its middle, and the dark parts.
+const METAL: (Rgb, Rgb, Rgb) = (grey(0x8C), grey(0xEE), grey(0x24));
+/// A lit lamp's colour, and how far its glow reaches.
+const LIGHT: (Rgb, f64) = (
+    Rgb {
+        r: 0xFF,
+        g: 0x5A,
+        b: 0x36,
+    },
+    1.7,
+);
+/// Opacity of a lit lamp's glow.
+const LIGHT_GLOW: f64 = 0.3;
+
+/// A grey.
+const fn grey(level: u8) -> Rgb {
+    Rgb {
+        r: level,
+        g: level,
+        b: level,
+    }
+}
+
+/// Where the moving parts are.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Turning {
+    /// How far the record has turned, in turns, below [`ROUND`].
+    turned: f64,
+    /// Seconds since what turns was last redrawn.
+    waited: f64,
+    /// This frame redraws what turns.
+    turns: bool,
+    /// How far over the arm is, from resting (0) to playing (1).
+    arm: f64,
+    /// This frame moves the arm.
+    swings: bool,
+    /// Songs so far, for the lamps.
+    songs: usize,
+}
+
+impl Turning {
+    /// Moves everything on `spec` by `elapsed`; `sound`: there is some.
+    pub fn advance(&mut self, spec: &Spec, sound: bool, elapsed: Duration) {
+        let step = elapsed.min(STEP_MAX).as_secs_f64();
+        self.turns = false;
+        if sound {
+            self.waited += step;
+            if self.waited >= TURN_EVERY {
+                let turned = self.turned + self.waited * RECORD_SPEED;
+                self.turned = turned.rem_euclid(ROUND);
+                self.waited = 0.0;
+                self.turns = true;
+            }
+        }
+        let by = if sound { step } else { -step };
+        let arm = (self.arm + by / SWING).clamp(0.0, 1.0);
+        self.swings = spec.arm.is_some() && arm.to_bits() != self.arm.to_bits();
+        self.arm = if spec.arm.is_some() { arm } else { 0.0 };
+    }
+
+    /// Another song started.
+    pub fn next_song(&mut self) {
+        self.songs = self.songs.wrapping_add(1);
+    }
+
+    /// Whether everything is back where it rests.
+    pub fn is_resting(&self) -> bool {
+        self.arm <= 0.0
+    }
+
+    /// Puts the arm back at once.
+    pub fn rest(&mut self) {
+        self.arm = 0.0;
+    }
+
+    /// As if something were playing, for `--preview`.
+    pub fn show_demo(&mut self) {
+        self.arm = 1.0;
+    }
+
+    /// The parts of `spec` this frame changed.
+    pub fn moving_areas(&self, spec: &Spec) -> Vec<Area> {
+        let mut areas = Vec::new();
+        if self.turns {
+            areas.extend(spec.record.iter().chain(&spec.reels).map(around));
+        }
+        if let Some(arm) = spec.arm.filter(|_| self.swings) {
+            // From the arm's back end to the needle, wherever it is.
+            areas.push(around(&Spot {
+                centre: arm.pivot,
+                radius: arm.length * (1.0 + SHELL.1 + SHADOW),
+            }));
+        }
+        areas
+    }
+
+    /// Draws what moves on `spec`, with the album `art` if there is any.
+    pub fn draw(
+        &self,
+        pen: &mut Pen<'_, '_>,
+        spec: &Spec,
+        art: Option<&Image>,
+    ) {
+        if let (Some(area), Some(art)) = (spec.cover, art) {
+            pen.image_area(area, art);
+        }
+        let angle = self.turned * std::f64::consts::TAU;
+        if let Some(label) = spec.record
+            && pen.reaches(around(&label))
+        {
+            draw_label(pen, label, angle, art);
+        }
+        for reel in &spec.reels {
+            if pen.reaches(around(reel)) {
+                draw_reel(pen, *reel, angle * REEL_SPEED);
+            }
+        }
+        if let Some(at) = self.songs.checked_rem(spec.lights.len())
+            && let Some(light) = spec.lights.get(at)
+        {
+            let (color, glow) = LIGHT;
+            let radius = light.radius;
+            pen.circle(light.centre, radius * glow, color, LIGHT_GLOW);
+            pen.circle(light.centre, radius, color, 1.0);
+        }
+        if let Some(arm) = spec.arm {
+            // Slow at both ends.
+            let over = self.arm * self.arm * (3.0 - 2.0 * self.arm);
+            draw_arm(pen, arm, over);
+        }
+    }
+}
+
+/// The square round something round.
+fn around(spot: &Spot) -> Area {
+    let ((x, y), radius) = (spot.centre, spot.radius);
+    Area {
+        x0: x - radius,
+        y0: y - radius,
+        x1: x + radius,
+        y1: y + radius,
+    }
+}
+
+/// A record's label: the album art, or a mark on the picture's own label
+/// so it's seen to turn.
+fn draw_label(
+    pen: &mut Pen<'_, '_>,
+    label: Spot,
+    angle: f64,
+    art: Option<&Image>,
+) {
+    let radius = label.radius;
+    if let Some(art) = art {
+        pen.image_turned(label.centre, radius, angle, art);
+    } else {
+        let paint = Paint {
+            color: INK,
+            alpha: 0.7,
+        };
+        let at = |share| spoke(label.centre, radius * share, angle);
+        pen.line_width(&[at(MARK.0), at(MARK.1)], radius * PIN.1, paint);
+    }
+    let (_, light, dark) = METAL;
+    pen.circle(label.centre, radius * PIN.0, dark, 1.0);
+    pen.circle(label.centre, radius * PIN.1, light, 1.0);
+}
+
+/// The point `reach` from `centre`, `angle` radians clockwise from
+/// straight up.
+fn spoke((x, y): (f64, f64), reach: f64, angle: f64) -> (f64, f64) {
+    let (sin, cos) = angle.sin_cos();
+    (x + sin * reach, y - cos * reach)
+}
+
+/// A tape's reel: a hole with teeth round it.
+fn draw_reel(pen: &mut Pen<'_, '_>, reel: Spot, angle: f64) {
+    let Spot { centre, radius } = reel;
+    let (plastic, hole) = REEL;
+    pen.circle(centre, radius, hole, 1.0);
+    pen.ring(
+        centre,
+        radius * REEL_RING.0,
+        radius * REEL_RING.1,
+        plastic,
+        1.0,
+    );
+    let paint = Paint {
+        color: plastic,
+        alpha: 1.0,
+    };
+    for tooth in 0..TEETH {
+        let turn = f64::from(tooth) / f64::from(TEETH);
+        let at = |share| {
+            let angle = angle + turn * std::f64::consts::TAU;
+            spoke(centre, radius * share, angle)
+        };
+        pen.line_width(&[at(TOOTH.0), at(TOOTH.1)], radius * TOOTH.2, paint);
+    }
+}
+
+/// A record player's arm, `over` of the way (0 to 1) to the record.
+fn draw_arm(pen: &mut Pen<'_, '_>, arm: Arm, over: f64) {
+    let (rest, play) = arm.angles;
+    // Straight down, then clockwise: toward the left.
+    let angle = (180.0 + rest + (play - rest) * over).to_radians();
+    let length = arm.length;
+    let along = |share: f64| spoke(arm.pivot, length * share, angle);
+    let elbow = along(1.0 - SHELL.0);
+    let bent = angle + SHELL_BEND.to_radians();
+    let needle = spoke(elbow, length * SHELL.0, bent);
+    let (edge, light, dark) = METAL;
+    let solid = |color| Paint { color, alpha: 1.0 };
+    let shadow = Paint {
+        color: Rgb::BLACK,
+        alpha: SHADOW_ALPHA,
+    };
+    let fall = length * SHADOW;
+    let below = |(x, y): (f64, f64)| (x + fall * 0.5, y + fall);
+    let (tube, shell) = (length * ARM_WIDTH, length * SHELL.1);
+    let end = along(-WEIGHT.1);
+    pen.line_width(&[below(end), below(elbow), below(needle)], tube, shadow);
+    pen.line_width(&[end, elbow], tube, solid(edge));
+    pen.line_width(&[end, elbow], tube * 0.45, solid(light));
+    pen.line_width(&[elbow, needle], shell, solid(dark));
+    let weight = [along(-WEIGHT.0), end];
+    pen.line_width(&weight, length * WEIGHT.2, solid(dark));
+    pen.line_width(&weight, length * WEIGHT.2 * 0.3, solid(edge));
+    pen.circle(arm.pivot, length * CAP, edge, 1.0);
+    pen.circle(arm.pivot, length * CAP * 0.7, light, 1.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::Turning;
+    use crate::deck;
+    use crate::skin::Choice;
+
+    #[test]
+    fn the_arm_swings_over_and_back() {
+        let spec = deck::load(&Choice::named("turntable")).unwrap().spec;
+        let mut turning = Turning::default();
+        assert!(turning.is_resting());
+        let frame = Duration::from_millis(50);
+        turning.advance(&spec, true, Duration::from_secs(60));
+        assert!(!turning.is_resting() && turning.arm < 0.5, "no jump");
+        assert_eq!(turning.moving_areas(&spec).len(), 2, "label and arm");
+        for _ in 0..30 {
+            turning.advance(&spec, true, frame);
+        }
+        assert_eq!(turning.moving_areas(&spec).len(), 1, "just the label");
+        for _ in 0..30 {
+            turning.advance(&spec, false, frame);
+        }
+        assert!(turning.is_resting());
+        assert_eq!(turning.moving_areas(&spec).len(), 0);
+    }
+}

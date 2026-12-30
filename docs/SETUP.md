@@ -112,6 +112,52 @@ title, artist and album art (from Windows' media controls, preferring
 music apps, then browsers). It uses no CPU while it's quiet, and rests
 while a full-screen window covers its monitor.
 
+It can also be an old music player. Pick its **look** in the settings
+app, or add this to the config:
+
+```toml
+[visualizer]
+style = "turntable"
+```
+
+- `turntable`: a record player. The album art turns as the record's
+  label, and the arm swings over the record while there's sound.
+- `portable`: a pocket cassette player.
+- `cassette`: a cassette deck.
+- `eight-track`: an 8-track player, whose lamp moves on with each song.
+- `none`: plain bars.
+
+#### Your own players
+
+A player is two files in a `Players` folder next to `config.toml`, for
+example `Players\boombox.png` and `Players\boombox.toml`. Use it with
+`style = "boombox"` (letters, digits, `-` and `_`), or pick it in the
+settings app (reopen it to see new ones). The **PNG** is the player, up
+to 4000 pixels each way, see-through around it. The **TOML** says what's
+where, in pixels of the PNG. Only `name` and `width` are needed:
+
+```toml
+name = "Boombox"               # shown in the settings app
+width = 400                    # how wide to show it (100 to 1000)
+bars = [80, 640, 440, 70]      # left, top, width, height
+bars_count = 20                # how many (2 to 32; 12 if left out)
+bars_lamps = 6                 # bars made of this many lamps (2 to 20)
+bars_color = "#5FF4FF"         # green to red if left out
+title = [600, 630, 400, 42]    # the song
+artist = [600, 672, 400, 34]
+text = "#F3DCAE"               # the colour of both
+cover = [120, 240, 116, 116]   # album art, lying still
+reels = [[264, 415, 33], [480, 415, 33]]  # across, down, radius: turn
+record = [400, 415, 110]       # album art as a turning record's label
+arm = [930, 190, 560]          # a record player's arm: pivot and length
+arm_angles = [4, 33]           # resting and playing, in degrees from
+                               # straight down toward the left
+lights = [[600, 602, 11], [660, 602, 11]]  # one is lit, by song
+```
+
+If something's wrong with it, the bars show without a player and
+`wallflex.log` says why.
+
 ### TV: YouTube, Twitch, Kick and other sites
 
 Add a widget with `kind = "youtube"` (**TV** in the settings app) to
@@ -293,6 +339,29 @@ or `gpus = [1]` for only the first GPU); by default everything this PC
 has is shown. `[network] seconds` sets how much history the network
 graph shows (30 by default, 10 to 300), and `max_mbps` sets your
 internet speed so the graph turns red when it's maxed out.
+
+`style = "crt"` in `[panel]` (the Panel's **look** in the settings app)
+shows the panel on an old computer monitor, as tall as the panel needs.
+
+#### Your own monitors
+
+A monitor is two files in a `Monitors` folder next to `config.toml`, for
+example `Monitors\terminal.png` and `Monitors\terminal.toml`, used with
+`style = "terminal"`. The **PNG** is the monitor, seen straight on, with
+its screen drawn in (dark, as the readings are light). The **TOML** says
+what's where, in pixels of the PNG:
+
+```toml
+name = "Terminal"               # shown in the settings app
+screen = [130, 122, 1080, 304]  # where the panel goes: left, top,
+                                # width, height
+grows = [230, 290]              # rows of the screen, from and to
+```
+
+The panel is taller or shorter depending on the PC's parts, so the rows
+in `grows` are repeated or left out to fit it. Nothing in them should
+change from top to bottom, or the joins show. If something's wrong with
+a monitor, the panel shows without one and `wallflex.log` says why.
 
 ## 4. Discord (optional)
 

@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use super::{Area, Dial, Image, Paint, Pen, Rgb, middle};
+use super::{Area, Image, Paint, Pen, Rgb, Spot, middle};
 
 /// How long turning on or off takes.
 const TIME: Duration = Duration::from_millis(700);
@@ -170,7 +170,7 @@ pub fn folded(area: Area, set: Area, line: f64, gone: f64) -> Area {
 
 /// Draws the power sign on its `button`: a ring open at the top, with a
 /// line through the gap.
-pub fn draw_sign(pen: &mut Pen<'_, '_>, button: Dial, paint: Paint) {
+pub fn draw_sign(pen: &mut Pen<'_, '_>, button: Spot, paint: Paint) {
     let (x, y) = button.centre;
     let size = button.radius * SIGN;
     let ring: Vec<(f64, f64)> = (SIGN_GAP..=360_u32.saturating_sub(SIGN_GAP))

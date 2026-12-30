@@ -12,6 +12,7 @@ use crate::backdrop::{Backdrop, Background, Fit, Wallpaper};
 use crate::color::Rgb;
 use crate::geometry::Rect;
 use crate::pace::Mode;
+use crate::skin;
 use crate::source::{Channel, Lineup, Source};
 use crate::tv;
 use crate::widgets::{
@@ -62,7 +63,11 @@ pub struct Settings {
     /// the channels.
     pub lineup: Lineup,
     /// The TV round the `YouTube` widget's video, if any.
-    pub tv: Option<tv::Choice>,
+    pub tv: Option<skin::Choice>,
+    /// The record or tape player the visualizer is, if any.
+    pub player: Option<skin::Choice>,
+    /// The computer monitor the panel is shown on, if any.
+    pub monitor: Option<skin::Choice>,
 }
 
 /// The `[discord]` section: your Discord application's details.
@@ -321,6 +326,12 @@ impl Settings {
         if let Some(tv) = &mut self.tv {
             tv.set_base_dir(dir);
         }
+        if let Some(player) = &mut self.player {
+            player.set_base_dir(dir);
+        }
+        if let Some(monitor) = &mut self.monitor {
+            monitor.set_base_dir(dir);
+        }
         for layout in &mut self.layouts {
             if let ImageChoice::Path(path) = &mut layout.image {
                 resolve(path);
@@ -357,7 +368,9 @@ impl Default for Settings {
             net_seconds: DEFAULT_NET_SECONDS,
             parts: Parts::default(),
             lineup: Lineup::default(),
-            tv: Some(tv::Choice::default()),
+            tv: Some(tv::default_choice()),
+            player: None,
+            monitor: None,
         }
     }
 }
@@ -400,6 +413,16 @@ struct RawConfig {
     channel: Vec<RawChannel>,
     /// `[youtube]` table.
     youtube: Option<RawYoutube>,
+    /// `[visualizer]` table.
+    visualizer: Option<RawVisualizer>,
+}
+
+/// `[visualizer]` as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawVisualizer {
+    /// The record or tape player it looks like, or `"none"`.
+    style: Option<String>,
 }
 
 /// A `[[channel]]` as written.
@@ -426,6 +449,8 @@ struct RawYoutube {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawPanel {
+    /// The computer monitor it's shown on, or `"none"`.
+    style: Option<String>,
     /// CPU columns.
     cpu: Option<bool>,
     /// Network graph.
@@ -553,6 +578,9 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
             )));
         }
     };
+    let style = raw.panel.as_ref().and_then(|p| p.style.as_deref());
+    let monitor = parse_look(style)
+        .map_err(|e| ConfigError(format!("panel: style: {e}")))?;
     let parts = raw
         .panel
         .map(parse_panel)
@@ -572,6 +600,9 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
     };
     let (link, tv) = parse_youtube(raw.youtube.as_ref())
         .map_err(|e| ConfigError(format!("youtube: {e}")))?;
+    let style = raw.visualizer.and_then(|v| v.style);
+    let player = parse_look(style.as_deref())
+        .map_err(|e| ConfigError(format!("visualizer: style: {e}")))?;
     let channels = (1_u32..)
         .zip(raw.channel)
         .map(|(number, channel)| {
@@ -591,7 +622,25 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
         parts,
         lineup: Lineup { link, channels },
         tv,
+        player,
+        monitor,
     })
+}
+
+/// Validates the name of a widget's look: `None` for none.
+fn parse_look(name: Option<&str>) -> Result<Option<skin::Choice>, String> {
+    let name = name.map_or(skin::NONE, str::trim);
+    if name == skin::NONE {
+        return Ok(None);
+    }
+    let choice = skin::Choice::new(name).ok_or_else(|| {
+        format!(
+            "'{name}' isn't a name (letters, digits, - and _; \"{}\" for \
+             none)",
+            skin::NONE
+        )
+    })?;
+    Ok(Some(choice))
 }
 
 /// Checks `[network] seconds`, if given.
@@ -665,22 +714,17 @@ fn parse_channel(raw: &RawChannel) -> Result<Channel, String> {
 /// Validates `[youtube]`: what to play first, and the TV.
 fn parse_youtube(
     raw: Option<&RawYoutube>,
-) -> Result<(Option<Source>, Option<tv::Choice>), String> {
+) -> Result<(Option<Source>, Option<skin::Choice>), String> {
     let text = |field: Option<&String>| field.map(|t| t.trim().to_owned());
     let link = match text(raw.and_then(|r| r.link.as_ref())) {
         Some(text) if !text.is_empty() => Some(parse_source(&text)?),
         _ => None,
     };
     let tv = match text(raw.and_then(|r| r.tv.as_ref())) {
-        None => Some(tv::Choice::default()),
-        Some(name) if name == tv::NONE => None,
-        Some(name) => Some(tv::Choice::new(&name).ok_or_else(|| {
-            format!(
-                "tv: '{name}' isn't a TV's name (letters, digits, - and _; \
-                 \"{}\" for no TV)",
-                tv::NONE
-            )
-        })?),
+        None => Some(tv::default_choice()),
+        Some(name) => {
+            parse_look(Some(&name)).map_err(|e| format!("tv: {e}"))?
+        }
     };
     Ok((link, tv))
 }
@@ -1184,9 +1228,29 @@ x = 5";
     }
 
     #[test]
+    fn reads_the_visualizers_style() {
+        let style = |text: &str| parse(text).map(|s| s.player);
+        assert_eq!(style(""), Ok(None), "plain by default");
+        assert_eq!(style("[visualizer]\nstyle = \"none\""), Ok(None));
+        let turntable = crate::skin::Choice::named("turntable");
+        let text = "[visualizer]\nstyle = \"turntable\"";
+        assert_eq!(style(text), Ok(Some(turntable)));
+        assert!(style("[visualizer]\nstyle = \"a b\"").is_err());
+    }
+
+    #[test]
+    fn reads_the_panels_style() {
+        let style = |text: &str| parse(text).map(|s| s.monitor);
+        assert_eq!(style("[panel]\ncpu = false"), Ok(None));
+        let crt = crate::skin::Choice::named("crt");
+        assert_eq!(style("[panel]\nstyle = \"crt\""), Ok(Some(crt)));
+        assert!(style("[panel]\nstyle = \"\"").is_err());
+    }
+
+    #[test]
     fn reads_the_tv() {
         let tv = |text: &str| parse(text).map(|s| s.tv);
-        let vintage = crate::tv::Choice::default();
+        let vintage = crate::tv::default_choice();
         assert_eq!(tv(""), Ok(Some(vintage.clone())), "on by default");
         assert_eq!(tv("[youtube]\ntv = \"vintage\""), Ok(Some(vintage)));
         assert_eq!(tv("[youtube]\ntv = \"none\""), Ok(None));

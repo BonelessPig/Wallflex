@@ -549,6 +549,37 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Draws `image` in a circle of `radius` around (`cx`, `cy`), turned
+    /// clockwise by `angle` radians, with a smooth edge.
+    pub fn image_turned(
+        &mut self,
+        (cx, cy): (f64, f64),
+        radius: f64,
+        angle: f64,
+        image: &Image,
+    ) {
+        if radius <= 0.0 {
+            return;
+        }
+        let (sin, cos) = angle.sin_cos();
+        let scale_x = index_to_f64(image.width) / (radius * 2.0);
+        let scale_y = index_to_f64(image.height) / (radius * 2.0);
+        for y in self.span_y(cy - radius - 1.0, cy + radius + 1.0) {
+            let dy = index_to_f64(y) + HALF - cy;
+            for x in self.span_x(cx - radius - 1.0, cx + radius + 1.0) {
+                let dx = index_to_f64(x) + HALF - cx;
+                let cover = unit(radius + HALF - dx.hypot(dy));
+                if cover <= 0.0 {
+                    continue;
+                }
+                let across = dx * cos + dy * sin + radius;
+                let down = dy * cos - dx * sin + radius;
+                let sample = bilinear(image, across * scale_x, down * scale_y);
+                self.blend_premultiplied(x, y, sample, cover);
+            }
+        }
+    }
+
     /// Draws `image` stretched over `area` (whole pixels). Within a
     /// pixel of the same size it's copied as it is, which is far quicker.
     pub fn image_area(&mut self, area: Area, image: &Image) {
@@ -617,18 +648,71 @@ impl<'a> Canvas<'a> {
                 .unwrap_or_default();
             let skipped = columns.start.saturating_sub(left);
             for (x, &pixel) in columns.clone().zip(row.iter().skip(skipped)) {
-                match pixel >> ALPHA_SHIFT {
-                    0 => {}
-                    OPAQUE_ALPHA => {
-                        if let Some(under) = self.pixel_mut(x, y) {
-                            *under = pixel;
-                        }
-                    }
-                    _ => {
-                        let [b, g, r, a] = pixel.to_le_bytes();
-                        let rgba = [r, g, b, a].map(|c| f64::from(c) / 255.0);
-                        self.blend_premultiplied(x, y, rgba, 1.0);
-                    }
+                self.copy_pixel(x, y, pixel);
+            }
+        }
+    }
+
+    /// Lays a picture's `pixel` over pixel (`x`, `y`).
+    fn copy_pixel(&mut self, x: usize, y: usize, pixel: u32) {
+        match pixel >> ALPHA_SHIFT {
+            0 => {}
+            OPAQUE_ALPHA => {
+                if let Some(under) = self.pixel_mut(x, y) {
+                    *under = pixel;
+                }
+            }
+            _ => {
+                let [blue, green, red, alpha] = pixel.to_le_bytes();
+                let rgba = [red, green, blue, alpha];
+                let rgba = rgba.map(|c| f64::from(c) / 255.0);
+                self.blend_premultiplied(x, y, rgba, 1.0);
+            }
+        }
+    }
+
+    /// Draws `image` as wide as `area` (whole pixels) and made to fit its
+    /// height: the rows from `grows.0` to `grows.1`, as shares of the
+    /// image's height, are repeated or left out as needed. Best at the
+    /// image's own width, as pixels are copied, not mixed.
+    pub fn image_grown(
+        &mut self,
+        area: Area,
+        image: &Image,
+        grows: (f64, f64),
+    ) {
+        let width = area.x1 - area.x0;
+        if width <= 0.0 {
+            return;
+        }
+        let wide = index_to_f64(image.width);
+        let same = (width - wide).abs() <= 1.0;
+        let scale = if same { 1.0 } else { wide / width };
+        let tall = index_to_f64(image.height);
+        // Whole rows, so that nothing between them is lost.
+        let from = (tall * grows.0).round();
+        let to = (tall * grows.1).round().max(from + 1.0);
+        let height = (area.y1 - area.y0) * scale;
+        let columns = self.span_x(area.x0, area.x1);
+        for y in self.span_y(area.y0, area.y1) {
+            let down = (index_to_f64(y) + HALF - area.y0) * scale;
+            let up = height - down;
+            let row = if up < tall - to {
+                tall - up
+            } else if down < from {
+                down
+            } else {
+                from + (down - from) % (to - from)
+            };
+            let start = f64_to_index(row).checked_mul(image.width);
+            let row = start
+                .and_then(|start| image.pixels.get(start..))
+                .and_then(|rest| rest.get(..image.width))
+                .unwrap_or_default();
+            for x in columns.clone() {
+                let across = (index_to_f64(x) + HALF - area.x0) * scale;
+                if let Some(&pixel) = row.get(f64_to_index(across)) {
+                    self.copy_pixel(x, y, pixel);
                 }
             }
         }

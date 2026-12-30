@@ -120,6 +120,21 @@ y = 64
 # ram = false
 # ssd = false
 # gpus = [1]
+#
+# style shows the panel on an old computer monitor: "crt", or the name
+# of one of your own in the Monitors folder next to this file (SETUP.md
+# says how to make one). "none" if left out.
+#
+# [panel]
+# style = "crt"
+
+# What the "visualizer" widget looks like: "turntable" (a record player),
+# "portable" (a pocket cassette player), "cassette" (a cassette deck),
+# "eight-track", the name of one of your own in the Players folder next
+# to this file, or "none" for plain bars (if left out).
+#
+# [visualizer]
+# style = "turntable"
 
 # The network graph shows the last 30 seconds; `seconds` changes that
 # (10 to 300). It turns from green to red as download speed nears your

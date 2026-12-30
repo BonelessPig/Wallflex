@@ -12,13 +12,15 @@ mod power;
 use std::time::Duration;
 
 use self::power::Power;
-use super::{Action, Align, HEAD_SIZE, INK, Pen, QUIET, visualizer};
+use super::meter::draw_bars;
+use super::{Action, Align, HEAD_SIZE, INK, Pen, QUIET};
 use crate::canvas::{Area, Paint};
 use crate::color::Rgb;
 use crate::image::Image;
 use crate::player::{Shape, VOLUME_MAX};
+use crate::skin::Spot;
 use crate::source::{Channel, Source, Tuned};
-use crate::tv::{Dial, Spec, Tv};
+use crate::tv::Tv;
 
 /// The video's width, in units, unless the config says otherwise.
 pub const DEFAULT_WIDTH: u16 = 400;
@@ -91,18 +93,6 @@ const POINTER_COLOR: (Rgb, Rgb) = (
 );
 /// How bright a hologram's projector is while it's off.
 const PROJECTOR_OFF: f64 = 0.45;
-/// Bars that move with the sound.
-const BARS: usize = 12;
-/// A bar's width as a share of the distance from one to the next.
-const BAR_SHARE: f64 = 0.6;
-/// The lowest a bar gets, as a share of the tallest.
-const BAR_LOW: f64 = 0.06;
-/// A one-coloured bar's opacity at its lowest and tallest.
-const BAR_ALPHA: (f64, f64) = (0.4, 1.0);
-/// A lamp's height as a share of the distance from one to the next.
-const LAMP_SHARE: f64 = 0.7;
-/// Opacity of a lamp that's off.
-const LAMP_OFF: f64 = 0.16;
 /// How far below the play button the channel's name is.
 const NAME_DROP: f64 = 28.0;
 /// The channel name's size on the screen.
@@ -441,7 +431,7 @@ impl YoutubeUi {
         if let Some(tv) = &self.tv
             && let Some(area) = self.bars_area(width)
         {
-            draw_bars(pen, area, &tv.spec, levels);
+            draw_bars(pen, area, tv.spec.meter, levels);
         }
         // A hologram's dials are gone while it's off.
         if power.is_ready() || frame.line.is_none() {
@@ -559,7 +549,7 @@ impl YoutubeUi {
 
     /// A dial's pointer (the TV's picture has the rest), and its halves
     /// to click while the TV is on: left for down, right for up.
-    fn draw_dial(&self, pen: &mut Pen<'_, '_>, dial: Dial, knob: Knob) {
+    fn draw_dial(&self, pen: &mut Pen<'_, '_>, dial: Spot, knob: Knob) {
         let (x, y) = dial.centre;
         let (sin, cos) = self.angle(knob).to_radians().sin_cos();
         let at = |share: f64| {
@@ -691,78 +681,11 @@ struct Frame {
     /// The buttons need a dark strip of their own behind them.
     strip: bool,
     /// The channel and volume dials, if the TV has them.
-    dials: (Option<Dial>, Option<Dial>),
+    dials: (Option<Spot>, Option<Spot>),
     /// The power button, if the TV has one.
-    power: Option<Dial>,
+    power: Option<Spot>,
     /// The height a hologram folds into.
     line: Option<f64>,
-}
-
-/// Draws bars as tall as the sound is loud in `area`, low sounds on the
-/// left, in the TV's style: in one colour or shaded like the
-/// visualizer's, and plain or stacks of lamps.
-fn draw_bars(pen: &mut Pen<'_, '_>, area: Area, spec: &Spec, levels: &[f64]) {
-    let count = super::count_to_f64(BARS);
-    let pitch = (area.x1 - area.x0) / (count - 1.0 + BAR_SHARE);
-    let tall = area.y1 - area.y0;
-    // Several bands share a bar; it follows the loudest.
-    let band = |bar: usize| {
-        let bands = bar.saturating_mul(levels.len());
-        bands.checked_div(BARS).unwrap_or(0)
-    };
-    for bar in 0..BARS {
-        let bands = levels.get(band(bar)..band(bar.saturating_add(1)));
-        let bands = bands.unwrap_or_default().iter().copied();
-        let level = bands.fold(0.0, f64::max);
-        let x0 = area.x0 + super::count_to_f64(bar) * pitch;
-        let whole = Area {
-            x0,
-            x1: x0 + pitch * BAR_SHARE,
-            ..area
-        };
-        if let Some(lamps) = spec.bars_lamps {
-            draw_lamps(pen, whole, (lamps, spec.bars_color), level);
-            continue;
-        }
-        let level = level.max(BAR_LOW);
-        let bar = Area {
-            y0: area.y1 - tall * level,
-            ..whole
-        };
-        if let Some(color) = spec.bars_color {
-            let (low, high) = BAR_ALPHA;
-            let alpha = low + (high - low) * level;
-            pen.fill(bar, Paint { color, alpha });
-        } else {
-            pen.fill_shaded(bar, |y| visualizer::shade((area.y1 - y) / tall));
-        }
-    }
-}
-
-/// Draws one bar as a stack of `lamps`, like an old level meter's: lit
-/// from the bottom up to `level`, the rest faint.
-fn draw_lamps(
-    pen: &mut Pen<'_, '_>,
-    bar: Area,
-    (lamps, color): (u8, Option<Rgb>),
-    level: f64,
-) {
-    let count = f64::from(lamps);
-    let pitch = (bar.y1 - bar.y0) / (count - 1.0 + LAMP_SHARE);
-    for lamp in (0..lamps).map(f64::from) {
-        let y1 = bar.y1 - lamp * pitch;
-        let area = Area {
-            y0: y1 - pitch * LAMP_SHARE,
-            y1,
-            ..bar
-        };
-        // A lamp comes on once the sound is halfway up it.
-        let lit = level * count > lamp + 0.5;
-        let alpha = if lit { 1.0 } else { LAMP_OFF };
-        let shade = || visualizer::shade(lamp / (count - 1.0));
-        let color = color.unwrap_or_else(shade);
-        pen.fill(area, Paint { color, alpha });
-    }
 }
 
 /// Where the video goes when there's no TV round it.
@@ -827,7 +750,7 @@ fn fit(text: &str, size: f64, width: f64) -> String {
 }
 
 /// The square a dial is in.
-fn square(dial: Dial) -> Area {
+fn square(dial: Spot) -> Area {
     let (x, y) = dial.centre;
     Area {
         x0: x - dial.radius,
@@ -839,13 +762,14 @@ fn square(dial: Dial) -> Area {
 
 #[cfg(test)]
 mod tests {
-    use crate::canvas::{Area, Canvas};
+    use crate::canvas::Canvas;
     use crate::color::Rgb;
     use crate::image::Image;
     use crate::player::Shape;
+    use crate::skin::Choice;
     use crate::source::{Channel, Source};
-    use crate::tv::{Choice, Tv};
-    use crate::widgets::{Action, Dashboard, Drawing, Knob, Pen, Turn, Widget};
+    use crate::tv::{self, Tv};
+    use crate::widgets::{Action, Dashboard, Drawing, Knob, Turn, Widget};
 
     /// The widget drawn at one pixel a unit.
     const WIDGET: Widget = Widget::Youtube(400);
@@ -976,7 +900,7 @@ mod tests {
     fn a_hologram_has_bars_and_only_its_base_when_off() {
         let mut dashboard = in_a_tv(0);
         dashboard.youtube.set_tv(Some(Tv {
-            spec: Choice::new("hologram").unwrap().load().unwrap().spec,
+            spec: tv::load(&Choice::named("hologram")).unwrap().spec,
             image: Image {
                 width: 1,
                 height: 1,
@@ -993,35 +917,6 @@ mod tests {
         let green = |row: usize| (pixels[625 * row + 5] >> 8) & 0xFF;
         assert_eq!(green(400), 0, "folded away");
         assert_eq!(green(450), 115, "dimmed");
-    }
-
-    #[test]
-    fn lamps_light_from_the_bottom() {
-        let mut pixels = vec![0_u32; 10 * 90];
-        let mut lit = |level: f64| {
-            let mut canvas = Canvas::new(10, 90, &mut pixels).unwrap();
-            canvas.fill(Rgb::BLACK);
-            let area = Area {
-                x0: 0.0,
-                y0: 0.0,
-                x1: 10.0,
-                y1: 90.0,
-            };
-            let mut pen = Pen {
-                canvas: &mut canvas,
-                scale: 1.0,
-                background: Rgb::BLACK,
-                origin: (0.0, 0.0),
-                labels: Vec::new(),
-                hits: Vec::new(),
-            };
-            super::draw_lamps(&mut pen, area, (3, Some(super::INK)), level);
-            // The middles of the lamps, bottom first.
-            [77, 44, 12].map(|row| pixels[row * 10 + 5] & 0xFF > 0x80)
-        };
-        assert_eq!(lit(0.0), [false; 3]);
-        assert_eq!(lit(0.5), [true, false, false]);
-        assert_eq!(lit(1.0), [true; 3]);
     }
 
     #[test]
@@ -1064,7 +959,7 @@ mod tests {
     fn in_a_tv(pixel: u32) -> Dashboard {
         let mut dashboard = Dashboard::default();
         dashboard.youtube.set_tv(Some(Tv {
-            spec: Choice::default().load().unwrap().spec,
+            spec: tv::load(&tv::default_choice()).unwrap().spec,
             image: Image {
                 width: 1,
                 height: 1,

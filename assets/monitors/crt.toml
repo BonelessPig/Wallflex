@@ -1,0 +1,5 @@
+# "Your own monitors" in docs/SETUP.md explains these; positions are in
+# pixels of crt.png.
+name = "CRT monitor"
+screen = [130, 122, 1080, 304]
+grows = [230, 290]

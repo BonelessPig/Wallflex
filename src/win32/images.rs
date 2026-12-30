@@ -25,10 +25,13 @@ use windows::core::Interface;
 
 use super::http;
 use super::wallpaper::Com;
+use crate::crt::{self, Monitor};
+use crate::deck::{self, Deck};
 use crate::discord::rpc::deadline;
 use crate::image::Image;
 use crate::log;
-use crate::tv::{Choice, Spec, Tv};
+use crate::skin::Choice;
+use crate::tv::{self, Tv};
 
 /// Hosts images may come from, and the size theirs are decoded at.
 /// Discord serves 64 px avatars; `YouTube`'s 480x360 thumbnails have
@@ -214,9 +217,49 @@ fn download(url: &str) -> Result<(Vec<u8>, (u32, u32)), String> {
 /// What's wrong with it, ready to show the user.
 pub fn load_tv(
     choice: &Choice,
-    pixels_wide: impl FnOnce(&Spec) -> u32,
+    pixels_wide: impl FnOnce(&tv::Spec) -> u32,
 ) -> Result<Tv, String> {
-    let source = choice.load()?;
+    let tv::Source { spec, png } = tv::load(choice)?;
+    let image = decode_look(&png, spec.decode_size(pixels_wide(&spec)))?;
+    Ok(Tv { spec, image })
+}
+
+/// Reads the record or tape player the config asks for, with its
+/// picture decoded to be shown `pixels_wide(&spec)` pixels wide.
+///
+/// # Errors
+///
+/// What's wrong with it, ready to show the user.
+pub fn load_deck(
+    choice: &Choice,
+    pixels_wide: impl FnOnce(&deck::Spec) -> u32,
+) -> Result<Deck, String> {
+    let deck::Source { spec, png } = deck::load(choice)?;
+    let image = decode_look(&png, spec.decode_size(pixels_wide(&spec)))?;
+    Ok(Deck { spec, image })
+}
+
+/// Reads the computer monitor the config asks for, with its picture
+/// decoded once for each of the widths in pixels it's shown at,
+/// `widths(&spec)`.
+///
+/// # Errors
+///
+/// What's wrong with it, ready to show the user.
+pub fn load_monitor(
+    choice: &Choice,
+    widths: impl FnOnce(&crt::Spec) -> Vec<u32>,
+) -> Result<Monitor, String> {
+    let crt::Source { spec, png } = crt::load(choice)?;
+    let images = widths(&spec)
+        .into_iter()
+        .map(|width| decode_look(&png, spec.decode_size(width)))
+        .collect::<Result<_, _>>()?;
+    Ok(Monitor { spec, images })
+}
+
+/// Decodes a widget's look (`crate::skin`) at `size`.
+fn decode_look(png: &[u8], size: (u32, u32)) -> Result<Image, String> {
     // Dropped after the factory, which needs it.
     let _com = Com::init()?;
     // SAFETY: creates WIC's factory, an in-process COM object, used only
@@ -225,13 +268,8 @@ pub fn load_tv(
         CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)
     }
     .map_err(|e| e.to_string())?;
-    let size = source.spec.decode_size(pixels_wide(&source.spec));
-    let image = decode(&factory, &source.png, size)
-        .map_err(|e| format!("can't read the TV's picture: {e}"))?;
-    Ok(Tv {
-        spec: source.spec,
-        image,
-    })
+    decode(&factory, png, size)
+        .map_err(|e| format!("can't read its picture: {e}"))
 }
 
 /// Decodes an image file (PNG, JPEG, WebP...) at `size`.

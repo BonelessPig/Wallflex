@@ -316,7 +316,7 @@ const NET_MIN = 10, NET_MAX = 300, NET_DEFAULT = 30;
 /** YouTube widget width range and default, in units, and its button row. */
 const YT_MIN = 330, YT_MAX = 1700, YT_DEFAULT = 400, YT_ROW = 24;
 /** The TV round the YouTube video by default, and having none. */
-const TV_DEFAULT = "vintage", TV_NONE = "none";
+const TV_DEFAULT = "vintage", LOOK_NONE = "none";
 /** Longest channel name. */
 const CHANNEL_NAME_MAX = 40;
 /** What "Add" offers on the Channels tab: button, name and link to start with. */
@@ -373,8 +373,8 @@ let model = null;
 let savedToml = "";
 /** The file's stamp when loaded or last saved. */
 let stamp = "none";
-/** Monitors, GPUs and TVs from `wallflex --info`. */
-let info = { monitors: [], gpus: [], tvs: [] };
+/** Monitors, GPUs and the widgets' looks from `wallflex --info`. */
+let info = { monitors: [], gpus: [], tvs: [], players: [], panels: [] };
 /** Default settings, for "Reset to defaults". */
 let defaults = null;
 /** Preview pictures by widget name: { url, w, h }. */
@@ -446,9 +446,10 @@ function fromConfig(c) {
     panel: {
       cpu: p.cpu ?? true, network: p.network ?? true,
       ram: p.ram ?? true, ssd: p.ssd ?? true,
-      gpus: p.gpus ?? null,
+      gpus: p.gpus ?? null, style: p.style ?? LOOK_NONE,
     },
     network: { seconds: n.seconds ?? NET_DEFAULT, max_mbps: n.max_mbps ?? null },
+    visualizer: { style: c.visualizer?.style ?? LOOK_NONE },
     channels: (c.channel || []).map((ch) => ({ name: ch.name ?? "", link: ch.link ?? "" })),
     youtube: { link: c.youtube?.link ?? "", tv: c.youtube?.tv ?? TV_DEFAULT },
     discordOn: !!d,
@@ -501,6 +502,7 @@ function toToml(m) {
   }
   const p = m.panel;
   const panel = [];
+  if (p.style !== LOOK_NONE) panel.push(`style = ${str(p.style)}`);
   for (const k of ["cpu", "network", "ram", "ssd"]) {
     if (!p[k]) panel.push(`${k} = false`);
   }
@@ -510,6 +512,9 @@ function toToml(m) {
   if (m.network.seconds !== NET_DEFAULT) net.push(`seconds = ${Math.round(m.network.seconds)}`);
   if (m.network.max_mbps != null) net.push(`max_mbps = ${num(m.network.max_mbps)}`);
   if (net.length) out.push("", "[network]", ...net);
+  if (m.visualizer.style !== LOOK_NONE) {
+    out.push("", "[visualizer]", `style = ${str(m.visualizer.style)}`);
+  }
   const yt = [];
   if (m.youtube.link.trim()) yt.push(`link = ${str(m.youtube.link.trim())}`);
   if (m.youtube.tv !== TV_DEFAULT) yt.push(`tv = ${str(m.youtube.tv)}`);
@@ -1423,12 +1428,7 @@ function widgetRow(li, wi) {
         w.width = clamp(Math.round(Number(e.target.value)), YT_MIN, YT_MAX, YT_DEFAULT);
         changed();
       } })) : null;
-  const tv = w.kind === "youtube" ? el("label",
-    { class: "xy", title: "The TV round the video. Add your own to the TVs folder." },
-    el("span", {}, "TV"),
-    el("select", { onchange: (e) => { model.youtube.tv = e.target.value; changed(); } },
-      tvChoices().map(([v, t]) =>
-        el("option", { value: v, selected: v === model.youtube.tv }, t)))) : null;
+  const look = lookField(w.kind);
   const link = w.kind === "youtube" ? textField("Link to start with (optional)",
     () => model.youtube.link, (v) => { model.youtube.link = v; },
     "The first channel if left empty. Paste link on the widget changes it any time.",
@@ -1459,7 +1459,7 @@ function widgetRow(li, wi) {
         onclick: () => { l.widgets.splice(wi, 1); select(li, -1, false); changed(); } }, "✕")),
     el("div", { class: "pos" },
       anchors, el("span", { class: "note" }, w.anchor), xy("x"), xy("y")),
-    tv && el("div", { class: "pos" }, tv),
+    look && el("div", { class: "pos" }, look),
     width && el("div", { class: "pos" }, width), link);
 }
 
@@ -1469,13 +1469,30 @@ function gpuChoices(current) {
   return list;
 }
 
-/** The TVs to pick from: none, then each one, even if it's gone. */
-function tvChoices() {
-  const list = [[TV_NONE, "None (just the video)"],
-    ...(info.tvs || []).map((t) => [t.name, t.label])];
-  const now = model.youtube.tv;
+/** The widgets with looks: what a look is called, what having none is, the
+ *  ones there are, and where the chosen one is kept. */
+const LOOKS = {
+  youtube: { label: "TV", none: "None (just the video)", folder: "TVs",
+    list: () => info.tvs, of: () => model.youtube, key: "tv" },
+  visualizer: { label: "look", none: "Plain bars", folder: "Players",
+    list: () => info.players, of: () => model.visualizer, key: "style" },
+  panel: { label: "look", none: "Plain", folder: "Monitors",
+    list: () => info.panels, of: () => model.panel, key: "style" },
+};
+
+/** The choice of look for a widget kind: none, then each one, and the
+ *  chosen one even if it's gone. */
+function lookField(kind) {
+  const look = LOOKS[kind];
+  if (!look) return null;
+  const now = look.of()[look.key];
+  const list = [[LOOK_NONE, look.none], ...(look.list() || []).map((t) => [t.name, t.label])];
   if (!list.some(([name]) => name === now)) list.push([now, `${now} (not found)`]);
-  return list;
+  return el("label",
+    { class: "xy", title: `How it looks. Add your own to the ${look.folder} folder.` },
+    el("span", {}, look.label),
+    el("select", { onchange: (e) => { look.of()[look.key] = e.target.value; changed(); } },
+      list.map(([v, t]) => el("option", { value: v, selected: v === now }, t))));
 }
 
 function addWidget(li) {
@@ -1890,7 +1907,7 @@ async function revert() {
 
 function schedulePreview() {
   const key = JSON.stringify([model.transparent || model.background, model.panel,
-    model.network.seconds]);
+    model.visualizer, model.network.seconds]);
   if (key === previewKey) return;
   clearTimeout(previewTimer);
   previewTimer = setTimeout(() => refreshPreviews(key), PREVIEW_DELAY_MS);

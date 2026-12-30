@@ -1,0 +1,13 @@
+# "Your own players" in docs/SETUP.md explains these; positions are in
+# pixels of turntable.png.
+name = "Record player"
+width = 400
+bars = [80, 834, 438, 68]
+bars_count = 20
+bars_lamps = 6
+title = [598, 830, 404, 42]
+artist = [598, 872, 404, 34]
+text = "#F3DCAE"
+record = [400, 415, 110]
+arm = [930, 190, 560]
+arm_angles = [4, 33]

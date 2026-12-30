@@ -8,7 +8,9 @@
 
 mod discord;
 mod guides;
+mod meter;
 mod motion;
+mod turning;
 mod visualizer;
 mod youtube;
 
@@ -372,6 +374,8 @@ pub struct Dashboard {
     stepped: (bool, bool, bool),
     /// The pointer is over the guides icon.
     guides_hover: bool,
+    /// The monitor the panel is shown on, if any.
+    monitor: Option<crate::crt::Monitor>,
     /// The `YouTube` widget's state.
     pub youtube: youtube::YoutubeUi,
 }
@@ -691,7 +695,28 @@ impl Dashboard {
         elapsed: Duration,
     ) {
         self.visualizer.feed(samples, rate);
-        self.visualizer.scroll(elapsed);
+        self.visualizer.advance(elapsed);
+    }
+
+    /// Makes the visualizer a record or tape player, or plain (`None`).
+    pub fn set_player(&mut self, player: Option<crate::deck::Deck>) {
+        self.visualizer.set_deck(player);
+    }
+
+    /// Puts the panel on a computer monitor, or not (`None`).
+    pub fn set_monitor(&mut self, monitor: Option<crate::crt::Monitor>) {
+        self.monitor = monitor;
+    }
+
+    /// `areas` of the panel where they are in its widget, which may have
+    /// a monitor round it.
+    fn on_monitor(&self, areas: Vec<Area>) -> Vec<Area> {
+        let Some(monitor) = &self.monitor else {
+            return areas;
+        };
+        let (x, y) = monitor.spec.spot();
+        let moved = |area| shift(shift_x(area, x), y);
+        areas.into_iter().map(moved).collect()
     }
 
     /// What's playing changed.
@@ -773,7 +798,7 @@ impl Dashboard {
                 let mut areas = Vec::new();
                 areas.extend(layout.cpu.map(|x| shift_x(cpu, x)));
                 areas.extend(layout.network.map(|x| shift_x(net, x)));
-                areas
+                self.on_monitor(areas)
             }
             Widget::Cpu => vec![cpu],
             Widget::Network => vec![net],
@@ -820,6 +845,7 @@ impl Dashboard {
                         );
                     }
                 }
+                areas = self.on_monitor(areas);
             }
             Widget::Cpu if fast => areas.push(cpu_columns_area()),
             Widget::Network if net => areas.push(net_plot_area()),
@@ -844,8 +870,11 @@ impl Dashboard {
         match widget {
             Widget::Panel => {
                 let layout = self.panel_layout();
-                let width = if layout.height > 0.0 { PANEL_W } else { 0.0 };
-                (width, layout.height)
+                match &self.monitor {
+                    _ if layout.height <= 0.0 => (0.0, 0.0),
+                    Some(monitor) => monitor.spec.fitted(layout.height),
+                    None => (PANEL_W, layout.height),
+                }
             }
             Widget::Cpu => (COLUMN_W, BODY_TOP + CPU_COLS_H),
             Widget::Network => (COLUMN_W, BODY_TOP + NET_GRAPH_H),
@@ -987,7 +1016,7 @@ impl Dashboard {
     }
 
     /// The panel: CPU and network side by side, GPUs under them, then
-    /// the RAM/SSD line.
+    /// the RAM/SSD line, all on a monitor's screen if there is one.
     ///
     /// Blocks a clipped repaint doesn't reach are skipped: a glide frame
     /// repaints the panel's moving parts one at a time, and drawing the
@@ -995,22 +1024,29 @@ impl Dashboard {
     /// most of what animation cost.
     fn draw_panel(&self, pen: &mut Pen<'_, '_>) {
         let layout = self.panel_layout();
+        let (left, top) = match &self.monitor {
+            Some(monitor) if layout.height > 0.0 => {
+                pen.monitor(monitor, layout.height);
+                monitor.spec.spot()
+            }
+            _ => (0.0, 0.0),
+        };
         if let Some(x) = layout.cpu {
-            pen.origin = (x, 0.0);
+            pen.origin = (left + x, top);
             if pen.reaches(cpu_block_area()) {
                 self.draw_cpu(pen);
             }
         }
         if let Some(x) = layout.network {
-            pen.origin = (x, 0.0);
+            pen.origin = (left + x, top);
             if pen.reaches(net_block_area()) {
                 self.draw_net(pen);
             }
         }
-        pen.origin = (0.0, layout.gpus_top);
+        pen.origin = (left, top + layout.gpus_top);
         self.draw_gpus(pen);
-        if let Some(top) = layout.info_top {
-            pen.origin = (0.0, top);
+        if let Some(info_top) = layout.info_top {
+            pen.origin = (left, top + info_top);
             if pen.reaches(info_block_area()) {
                 self.draw_info(pen);
             }
@@ -1450,7 +1486,7 @@ pub fn format_rate(kbps: f64) -> String {
 }
 
 /// Width of the panel: two widget columns and the gap.
-const PANEL_W: f64 = COLUMN_W * 2.0 + COLUMN_GAP;
+pub const PANEL_W: f64 = COLUMN_W * 2.0 + COLUMN_GAP;
 
 /// How to group `threads` columns into cores: Windows' layout when it
 /// fits the readings, else pairs (or singles for an odd count).
@@ -1977,10 +2013,37 @@ impl Pen<'_, '_> {
             .image_rounded(centre, half * s, corner * s, image);
     }
 
+    /// An image in a circle, turned clockwise by `angle` radians.
+    fn image_turned(
+        &mut self,
+        centre: (f64, f64),
+        radius: f64,
+        angle: f64,
+        image: &crate::image::Image,
+    ) {
+        let centre = self.point(centre);
+        self.canvas
+            .image_turned(centre, radius * self.scale, angle, image);
+    }
+
     /// An image stretched over an area.
     fn image_area(&mut self, area: Area, image: &crate::image::Image) {
         let area = snap_area(self.px(area));
         self.canvas.image_area(area, image);
+    }
+
+    /// A computer monitor round a panel `height` tall.
+    fn monitor(&mut self, monitor: &crate::crt::Monitor, height: f64) {
+        let (wide, tall) = monitor.spec.fitted(height);
+        let area = snap_area(self.px(Area {
+            x0: 0.0,
+            y0: 0.0,
+            x1: wide,
+            y1: tall,
+        }));
+        if let Some(image) = monitor.image(area.x1 - area.x0) {
+            self.canvas.image_grown(area, image, monitor.spec.grows);
+        }
     }
 
     /// Part of a picture stretched over `area`: see
@@ -2078,13 +2141,13 @@ impl Pen<'_, '_> {
         });
     }
 
-    /// Left-aligned text in ink at `alpha`, shown only inside `clip`
+    /// Left-aligned text in `color` at `alpha`, shown only inside `clip`
     /// (units): for text scrolling through a box.
     fn text_clipped(
         &mut self,
         (x, y): (f64, f64),
         size: f64,
-        alpha: f64,
+        (color, alpha): (Rgb, f64),
         clip: Area,
         text: &str,
     ) {
@@ -2097,7 +2160,7 @@ impl Pen<'_, '_> {
             x,
             y,
             size: size * self.scale,
-            color: mix(INK, self.background, alpha),
+            color: mix(color, self.background, alpha),
             alpha,
             align: Align::Left,
             text: text.to_owned(),
@@ -2333,6 +2396,29 @@ mod tests {
             "{} colours: {colours:x?}",
             colours.len()
         );
+    }
+
+    #[test]
+    fn a_monitor_goes_round_the_panel() {
+        let mut dashboard = Dashboard::default();
+        dashboard.update(busy(1));
+        let (plain, areas) = (
+            dashboard.size(Widget::Panel),
+            dashboard.quick_areas(Widget::Panel),
+        );
+        let choice = crate::skin::Choice::named("crt");
+        let spec = crate::crt::load(&choice).unwrap().spec;
+        let (x, y) = spec.spot();
+        let images = Vec::new();
+        dashboard.set_monitor(Some(crate::crt::Monitor { spec, images }));
+        let round = dashboard.size(Widget::Panel);
+        assert!(round.0 > plain.0 + x && round.1 > plain.1 + y);
+        let moved = dashboard.quick_areas(Widget::Panel);
+        assert_eq!(moved.len(), areas.len());
+        for (from, to) in areas.iter().zip(&moved) {
+            assert!((to.x0 - from.x0 - x).abs() < 0.001);
+            assert!((to.y1 - from.y1 - y).abs() < 0.001);
+        }
     }
 
     #[test]

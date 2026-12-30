@@ -4,7 +4,7 @@
 //! to the `TVs` folder next to the config, in the same format.
 
 use std::borrow::Cow;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Deserialize;
 
@@ -12,15 +12,18 @@ use crate::canvas::Area;
 use crate::color::Rgb;
 use crate::image::Image;
 use crate::player::Shape;
+use crate::skin::{self, Choice, Kind, Meter, Spot, area, color, scaled, spot};
 
 /// The TV shown unless the config says otherwise.
 pub const DEFAULT: &str = "vintage";
-/// What the config calls having no TV.
-pub const NONE: &str = "none";
-/// The folder for the user's own TVs, next to the config.
-const FOLDER: &str = "TVs";
+/// The TVs' kind.
+const KIND: Kind = Kind {
+    what: "TV",
+    folder: "TVs",
+    built_in: &BUILT_IN,
+};
 /// The built-in TVs: name, description file and picture.
-const BUILT_IN: [(&str, &str, &[u8]); 2] = [
+const BUILT_IN: [skin::BuiltIn; 2] = [
     (
         "vintage",
         include_str!("../assets/tvs/vintage.toml"),
@@ -32,11 +35,6 @@ const BUILT_IN: [(&str, &str, &[u8]); 2] = [
         include_bytes!("../assets/tvs/hologram.png"),
     ),
 ];
-/// Longest TV name.
-const NAME_MAX: usize = 40;
-/// Most pixels a TV's picture may have each way, so it can't take too
-/// much memory.
-const SIDE_MAX: u32 = 4_000;
 /// Heights a screen may have, as shares of its width. `YouTube` wants
 /// at least 200 pixels each way, and the narrowest video is 330 units.
 const ASPECT_RANGE: std::ops::RangeInclusive<f64> = 0.5..=1.0;
@@ -46,57 +44,6 @@ const CORNER_MAX: u8 = 50;
 const BULGE_MAX: u8 = 20;
 /// Largest `backing`, in percent: solid black.
 const BACKING_MAX: u8 = 100;
-/// How many lamps a bar can be made of.
-const LAMPS_RANGE: std::ops::RangeInclusive<u8> = 2..=20;
-/// What every PNG file starts with, up to its width: the signature, then
-/// the length and name of its first chunk.
-const PNG_START: &[u8; 16] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
-
-/// The TV the config asks for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Choice {
-    /// Its name.
-    name: String,
-    /// Where the user's own TVs are, once the config's folder is known.
-    folder: Option<PathBuf>,
-}
-
-impl Default for Choice {
-    fn default() -> Self {
-        Self {
-            name: DEFAULT.to_owned(),
-            folder: None,
-        }
-    }
-}
-
-impl Choice {
-    /// The TV called `name`, if that can be one's name: it becomes part
-    /// of a file name, so only plain characters.
-    pub fn new(name: &str) -> Option<Self> {
-        is_name(name).then(|| Self {
-            name: name.to_owned(),
-            folder: None,
-        })
-    }
-
-    /// Looks for the user's own TVs next to the config, in `dir`.
-    pub fn set_base_dir(&mut self, dir: &Path) {
-        self.folder = Some(dir.join(FOLDER));
-    }
-
-    /// Reads the TV's description and picture file.
-    ///
-    /// # Errors
-    ///
-    /// What's wrong with it, ready to show the user.
-    pub fn load(&self) -> Result<Source, String> {
-        let name = &self.name;
-        read(name, self.folder.as_deref())
-            .map_err(|error| format!("TV '{name}': {error}"))
-    }
-}
-
 /// A TV's description and its picture file, not yet decoded.
 #[derive(Debug)]
 pub struct Source {
@@ -118,17 +65,15 @@ pub struct Spec {
     /// Where the buttons go; `None`: under the TV.
     controls: Option<Area>,
     /// The dial that changes the channel.
-    channel_dial: Option<Dial>,
+    channel_dial: Option<Spot>,
     /// The dial that changes the volume.
-    volume_dial: Option<Dial>,
+    volume_dial: Option<Spot>,
     /// The power button.
-    power: Option<Dial>,
+    power: Option<Spot>,
     /// Where bars move with the sound.
     bars: Option<Area>,
-    /// The bars' colour, if not the visualizer's.
-    pub bars_color: Option<Rgb>,
-    /// How many lamps are stacked in each bar; `None`: plain bars.
-    pub bars_lamps: Option<u8>,
+    /// How the bars look.
+    pub meter: Meter,
     /// A hologram: everything above this height folds down to it when
     /// it's turned off. `None`: the screen goes black.
     folds_into: Option<f64>,
@@ -138,25 +83,6 @@ pub struct Spec {
     pub backing: f64,
     /// The colour of the dials' pointers, if not the usual one.
     pub pointer: Option<Rgb>,
-}
-
-/// A dial that can be turned: its middle and radius.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Dial {
-    /// Its middle.
-    pub centre: (f64, f64),
-    /// Its radius.
-    pub radius: f64,
-}
-
-impl Dial {
-    /// Its place and size times `scale`.
-    fn scaled(self, scale: f64) -> Self {
-        Self {
-            centre: (self.centre.0 * scale, self.centre.1 * scale),
-            radius: self.radius * scale,
-        }
-    }
 }
 
 /// A TV ready to draw.
@@ -193,9 +119,9 @@ impl Spec {
     }
 
     /// The channel and volume dials, in units, if it has them.
-    pub fn dials(&self, width: u16) -> (Option<Dial>, Option<Dial>) {
+    pub fn dials(&self, width: u16) -> (Option<Spot>, Option<Spot>) {
         let scale = self.scale(width);
-        let dial = |dial: Option<Dial>| dial.map(|d| d.scaled(scale));
+        let dial = |dial: Option<Spot>| dial.map(|d| d.scaled(scale));
         (dial(self.channel_dial), dial(self.volume_dial))
     }
 
@@ -205,7 +131,7 @@ impl Spec {
     }
 
     /// The power button, in units, if it has one.
-    pub fn power(&self, width: u16) -> Option<Dial> {
+    pub fn power(&self, width: u16) -> Option<Spot> {
         self.power.map(|button| button.scaled(self.scale(width)))
     }
 
@@ -223,91 +149,37 @@ impl Spec {
     /// The size to decode the picture at when the TV is shown `pixels`
     /// wide: no bigger than it is.
     pub fn decode_size(&self, pixels: u32) -> (u32, u32) {
-        let (width, height) = self.size;
-        let to = pixels.clamp(1, width.max(1));
-        let tall = u64::from(height)
-            .saturating_mul(u64::from(to))
-            .checked_div(u64::from(width))
-            .and_then(|tall| u32::try_from(tall).ok())
-            .unwrap_or(height);
-        (to, tall.max(1))
+        skin::decode_size(self.size, pixels)
     }
 }
 
-/// `area` with every side times `scale`.
-fn scaled(area: Area, scale: f64) -> Area {
-    Area {
-        x0: area.x0 * scale,
-        y0: area.y0 * scale,
-        x1: area.x1 * scale,
-        y1: area.y1 * scale,
-    }
+/// The TV shown unless the config says otherwise.
+pub fn default_choice() -> Choice {
+    Choice::named(DEFAULT)
+}
+
+/// Reads a TV's description and picture file.
+///
+/// # Errors
+///
+/// What's wrong with it, ready to show the user.
+pub fn load(choice: &Choice) -> Result<Source, String> {
+    choice.load(&KIND, |text, png| {
+        let spec = parse(text, &png)?;
+        Ok(Source { spec, png })
+    })
 }
 
 /// The TVs to choose from: the built-in ones, then the working ones in
 /// the `TVs` folder in `dir`, by name.
 pub fn list(dir: Option<&Path>) -> Vec<(String, Spec)> {
-    let folder = dir.map(|dir| dir.join(FOLDER));
-    let mut own: Vec<String> = folder
-        .as_ref()
-        .and_then(|folder| std::fs::read_dir(folder).ok())
+    skin::list(&KIND, dir)
         .into_iter()
-        .flatten()
-        .filter_map(|entry| {
-            let path = entry.ok()?.path();
-            let is_toml = path.extension()?.eq_ignore_ascii_case("toml");
-            is_toml.then(|| path.file_stem()?.to_str().map(str::to_owned))?
-        })
-        .filter(|name| is_name(name) && built_in(name).is_none())
-        .collect();
-    own.sort_unstable();
-    BUILT_IN
-        .iter()
-        .map(|(name, ..)| (*name).to_owned())
-        .chain(own)
-        .filter_map(|name| {
-            let source = read(&name, folder.as_deref()).ok()?;
-            Some((name, source.spec))
+        .filter_map(|choice| {
+            let spec = load(&choice).ok()?.spec;
+            Some((choice.name().to_owned(), spec))
         })
         .collect()
-}
-
-/// Whether a TV can be called `name`.
-fn is_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= NAME_MAX
-        && name != NONE
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-}
-
-/// The built-in TV called `name`: its description and picture.
-fn built_in(name: &str) -> Option<(&'static str, &'static [u8])> {
-    BUILT_IN
-        .iter()
-        .find(|(known, ..)| *known == name)
-        .map(|&(_, text, png)| (text, png))
-}
-
-/// Reads the TV called `name`: a built-in one, else one in `folder`.
-fn read(name: &str, folder: Option<&Path>) -> Result<Source, String> {
-    if let Some((text, png)) = built_in(name) {
-        let spec = parse(text, png)?;
-        let png = Cow::Borrowed(png);
-        return Ok(Source { spec, png });
-    }
-    let folder = folder.ok_or("there's no such TV")?;
-    let file = |extension: &str| {
-        let path = folder.join(format!("{name}.{extension}"));
-        std::fs::read(&path)
-            .map_err(|e| format!("can't read {}: {e}", path.display()))
-    };
-    let text = String::from_utf8(file("toml")?).map_err(|e| e.to_string())?;
-    let png = file("png")?;
-    let spec = parse(&text, &png)?;
-    let png = Cow::Owned(png);
-    Ok(Source { spec, png })
 }
 
 /// A TV's TOML file, as written.
@@ -351,13 +223,7 @@ struct RawTv {
 /// Checks a description against its picture.
 fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
     let raw: RawTv = toml::from_str(text).map_err(|e| e.to_string())?;
-    let size = png_size(png).ok_or("its picture isn't a PNG file")?;
-    if size.0.max(size.1) > SIDE_MAX {
-        return Err(format!(
-            "its picture is {} x {}; the most is {SIDE_MAX} each way",
-            size.0, size.1
-        ));
-    }
+    let size = skin::picture_size(png)?;
     let screen = area("screen", raw.screen, size)?;
     let aspect = (screen.y1 - screen.y0) / (screen.x1 - screen.x0);
     if !ASPECT_RANGE.contains(&aspect) {
@@ -370,19 +236,12 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
         .map(|c| area("controls", c, size))
         .transpose()?;
     let dial = |what: &str, dial: Option<[u32; 3]>| {
-        dial.map(|d| read_dial(what, d, size)).transpose()
+        dial.map(|d| spot(what, d, size)).transpose()
     };
     let channel_dial = dial("channel_dial", raw.channel_dial)?;
     let volume_dial = dial("volume_dial", raw.volume_dial)?;
     let power = dial("power", raw.power)?;
     let bars = raw.bars.map(|b| area("bars", b, size)).transpose()?;
-    if raw.bars_lamps.is_some_and(|n| !LAMPS_RANGE.contains(&n)) {
-        return Err(format!(
-            "bars_lamps must be from {} to {}",
-            LAMPS_RANGE.start(),
-            LAMPS_RANGE.end()
-        ));
-    }
     if raw.folds_into.is_some_and(|y| y == 0 || y >= size.1) {
         return Err("folds_into isn't inside its picture".to_owned());
     }
@@ -396,7 +255,7 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
         return Err(format!("backing can be up to {BACKING_MAX}"));
     }
     let pointer = color("pointer", raw.pointer.as_deref())?;
-    let bars_color = color("bars_color", raw.bars_color.as_deref())?;
+    let meter = Meter::read(None, raw.bars_lamps, raw.bars_color.as_deref())?;
     Ok(Spec {
         label: raw.name,
         size,
@@ -406,8 +265,7 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
         volume_dial,
         power,
         bars,
-        bars_color,
-        bars_lamps: raw.bars_lamps,
+        meter,
         folds_into: raw.folds_into.map(f64::from),
         shape: Shape {
             corner: raw.corner,
@@ -418,85 +276,15 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
     })
 }
 
-/// `"#RRGGBB"` as a colour, if there is one.
-fn color(what: &str, text: Option<&str>) -> Result<Option<Rgb>, String> {
-    text.map(|text| {
-        Rgb::from_hex(text).ok_or_else(|| {
-            format!("{what}: '{text}' isn't a colour like \"#RRGGBB\"")
-        })
-    })
-    .transpose()
-}
-
-/// `[across, down, radius]` as a dial, if it's inside a picture of
-/// `size`.
-fn read_dial(
-    what: &str,
-    [x, y, radius]: [u32; 3],
-    size: (u32, u32),
-) -> Result<Dial, String> {
-    let inside = |at: u32, most: u32| {
-        radius <= at && at.checked_add(radius).is_some_and(|end| end <= most)
-    };
-    if radius == 0 || !inside(x, size.0) || !inside(y, size.1) {
-        return Err(format!(
-            "{what} isn't inside its {} x {} picture",
-            size.0, size.1
-        ));
-    }
-    Ok(Dial {
-        centre: (f64::from(x), f64::from(y)),
-        radius: f64::from(radius),
-    })
-}
-
-/// `[left, top, width, height]` as an area, if it's inside a picture of
-/// `size`.
-fn area(
-    what: &str,
-    [left, top, width, height]: [u32; 4],
-    size: (u32, u32),
-) -> Result<Area, String> {
-    let right = left.checked_add(width).filter(|r| *r <= size.0);
-    let bottom = top.checked_add(height).filter(|b| *b <= size.1);
-    match (right, bottom) {
-        (Some(right), Some(bottom)) if width > 0 && height > 0 => Ok(Area {
-            x0: f64::from(left),
-            y0: f64::from(top),
-            x1: f64::from(right),
-            y1: f64::from(bottom),
-        }),
-        _ => Err(format!(
-            "{what} isn't inside its {} x {} picture",
-            size.0, size.1
-        )),
-    }
-}
-
-/// A PNG file's width and height, from its header.
-fn png_size(png: &[u8]) -> Option<(u32, u32)> {
-    let (width, rest) = png.strip_prefix(PNG_START)?.split_first_chunk()?;
-    let (height, _) = rest.split_first_chunk()?;
-    let size = (u32::from_be_bytes(*width), u32::from_be_bytes(*height));
-    (size.0 > 0 && size.1 > 0).then_some(size)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{BUILT_IN, Choice, PNG_START, list, parse};
-
-    /// The start of a `width` x `height` PNG file.
-    fn png(width: u32, height: u32) -> Vec<u8> {
-        let mut file = PNG_START.to_vec();
-        file.extend(width.to_be_bytes());
-        file.extend(height.to_be_bytes());
-        file
-    }
+    use super::{BUILT_IN, list, load, parse};
+    use crate::skin::{Choice, tests::png};
 
     #[test]
     fn built_in_tvs_are_valid() {
         for (name, ..) in BUILT_IN {
-            let source = Choice::new(name).unwrap().load().unwrap();
+            let source = load(&Choice::new(name).unwrap()).unwrap();
             assert!(source.spec.controls(400).is_some());
             let (channel, volume) = source.spec.dials(400);
             assert!(channel.is_some() && volume.is_some());
@@ -558,7 +346,7 @@ mod tests {
             assert!(Choice::new(name).is_none(), "{name}");
         }
         assert!(Choice::new("space-age_2").is_some());
-        assert!(Choice::new("missing").unwrap().load().is_err());
+        assert!(load(&Choice::new("missing").unwrap()).is_err());
     }
 
     #[test]
@@ -574,7 +362,7 @@ mod tests {
             list(Some(&dir)).into_iter().map(|(n, _)| n).collect();
         let mut choice = Choice::new("mine").unwrap();
         choice.set_base_dir(&dir);
-        let loaded = choice.load().map(|s| s.spec.label);
+        let loaded = load(&choice).map(|s| s.spec.label);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(names, ["vintage", "hologram", "mine"]);
         assert_eq!(loaded, Ok("Mine".to_owned()));

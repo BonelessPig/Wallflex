@@ -14,6 +14,8 @@ mod bmp;
 mod canvas;
 mod color;
 mod config;
+mod crt;
+mod deck;
 mod discord;
 mod edid;
 mod geometry;
@@ -25,6 +27,7 @@ mod media;
 mod pace;
 mod player;
 mod sensors;
+mod skin;
 mod source;
 mod text;
 mod tv;
@@ -168,7 +171,15 @@ fn base_dir(options: &Options) -> Option<PathBuf> {
 fn check(options: &Options) -> ExitCode {
     let checked = load_settings(options).and_then(|settings| {
         let tv = settings.tv.as_ref();
-        tv.map(|tv| win32::images::load_tv(tv, |_| 1)).transpose()
+        tv.map(|tv| win32::images::load_tv(tv, |_| 1)).transpose()?;
+        let player = settings.player.as_ref();
+        player
+            .map(|p| win32::images::load_deck(p, |_| 1))
+            .transpose()?;
+        let monitor = settings.monitor.as_ref();
+        monitor
+            .map(|m| win32::images::load_monitor(m, |_| vec![1]))
+            .transpose()
     });
     match checked {
         Ok(_) => {
@@ -234,7 +245,48 @@ fn info(options: &Options) -> serde_json::Value {
             })
         })
         .collect();
-    serde_json::json!({ "monitors": monitors, "gpus": gpus, "tvs": tvs })
+    let players: Vec<_> = deck::list(base_dir(options).as_deref())
+        .into_iter()
+        .map(|(name, spec)| {
+            serde_json::json!({ "name": name, "label": spec.label })
+        })
+        .collect();
+    let panels: Vec<_> = crt::list(base_dir(options).as_deref())
+        .into_iter()
+        .map(|(name, spec)| {
+            serde_json::json!({ "name": name, "label": spec.label })
+        })
+        .collect();
+    serde_json::json!({
+        "monitors": monitors, "gpus": gpus, "tvs": tvs, "players": players,
+        "panels": panels,
+    })
+}
+
+/// Gives the visualizer and the panel the looks `settings` ask for, for a
+/// preview on a monitor `height` pixels tall.
+fn preview_looks(
+    dashboard: &mut widgets::Dashboard,
+    settings: &config::Settings,
+    height: u32,
+) {
+    let height = i32::try_from(height).unwrap_or(i32::MAX);
+    if let Some(player) = &settings.player {
+        let wide =
+            |spec: &deck::Spec| win32::paint::pixels(spec.size.0, height);
+        match win32::images::load_deck(player, wide) {
+            Ok(player) => dashboard.set_player(Some(player)),
+            Err(error) => eprintln!("wallflex: {error}"),
+        }
+    }
+    if let Some(monitor) = &settings.monitor {
+        let widths =
+            |spec: &crt::Spec| vec![win32::paint::pixels(spec.width(), height)];
+        match win32::images::load_monitor(monitor, widths) {
+            Ok(monitor) => dashboard.set_monitor(Some(monitor)),
+            Err(error) => eprintln!("wallflex: {error}"),
+        }
+    }
 }
 
 /// Renders the widgets with live readings, as they'd look on a monitor
@@ -265,7 +317,7 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
     }
     let tv = settings
         .as_ref()
-        .map_or_else(|| Some(tv::Choice::default()), |s| s.tv.clone());
+        .map_or_else(|| Some(tv::default_choice()), |s| s.tv.clone());
     if let Some(tv) = tv {
         let monitor = i32::try_from(height).unwrap_or(i32::MAX);
         let wide = |spec: &tv::Spec| {
@@ -276,6 +328,9 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
             Ok(tv) => dashboard.youtube.set_tv(Some(tv)),
             Err(error) => eprintln!("wallflex: {error}"),
         }
+    }
+    if let Some(settings) = &settings {
+        preview_looks(&mut dashboard, settings, height);
     }
     for _ in 0..PREVIEW_READINGS {
         dashboard.update(sensors.sample());

@@ -1,0 +1,12 @@
+# "Your own players" in docs/SETUP.md explains these; positions are in
+# pixels of portable.png.
+name = "Pocket cassette player"
+width = 215
+bars = [94, 670, 556, 140]
+bars_count = 16
+bars_lamps = 9
+title = [254, 247, 367, 54]
+artist = [254, 307, 367, 41]
+text = "#2B2620"
+cover = [123, 241, 116, 116]
+reels = [[264, 415, 33], [480, 415, 33]]
