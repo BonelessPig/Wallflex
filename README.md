@@ -52,9 +52,10 @@ wallpaper shows through), with widgets placed by a layout per monitor:
   from, a telephone, and books that each hold a note.
 
 Most have a retro and a futuristic look, two from the 2000s (see-through
-candy plastic, and lime and black) and an Art Deco one. A **theme** puts one of
-those on everything, wallpaper included, and **scenes** switch between
-whole setups in a click.
+candy plastic, and lime and black), an Art Deco one, a pirate one, a Wild
+West one and one for the beach. A **theme** puts one of those on
+everything, wallpaper included, and **scenes** switch between whole
+setups in a click.
 
 Everything glides smoothly while your PC has room and eases off when
 it's busy (or set `performance = "light"`). Sizes follow the monitor's

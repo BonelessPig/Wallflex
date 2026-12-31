@@ -72,7 +72,7 @@ const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
 
 impl Prop {
     /// Each of them, with the config's kind and style for it.
-    pub const ALL: [(Self, &'static str, &'static str); 22] = [
+    pub const ALL: [(Self, &'static str, &'static str); 34] = [
         (Self::Lamp(Lamp::Banker), "lamp", NONE),
         (Self::Lamp(Lamp::Ring), "lamp", "ring"),
         (Self::Lamp(Lamp::Tube), "lamp", "tube"),
@@ -80,21 +80,33 @@ impl Prop {
         (Self::Lamp(Lamp::Lava), "lamp", "jelly"),
         (Self::Lamp(Lamp::Plasma), "lamp", "brat"),
         (Self::Lamp(Lamp::Fan), "lamp", "deco"),
+        (Self::Lamp(Lamp::Lantern), "lamp", "pirate"),
+        (Self::Lamp(Lamp::Oil), "lamp", "west"),
+        (Self::Lamp(Lamp::Pineapple), "lamp", "beach"),
         (Self::Mug(Mug::Mug), "mug", NONE),
         (Self::Mug(Mug::Cup), "mug", "hologram"),
         (Self::Mug(Mug::Tumbler), "mug", "jelly"),
         (Self::Mug(Mug::Lime), "mug", "brat"),
         (Self::Mug(Mug::Coupe), "mug", "deco"),
+        (Self::Mug(Mug::Tankard), "mug", "pirate"),
+        (Self::Mug(Mug::Tin), "mug", "west"),
+        (Self::Mug(Mug::Coconut), "mug", "beach"),
         (Self::Books(Books::Row), "books", NONE),
         (Self::Books(Books::Pile), "books", "pile"),
         (Self::Books(Books::Crystals), "books", "crystals"),
         (Self::Books(Books::Cases), "books", "jelly"),
         (Self::Books(Books::Stack), "books", "brat"),
         (Self::Books(Books::Deco), "books", "deco"),
+        (Self::Books(Books::Bottles), "books", "pirate"),
+        (Self::Books(Books::Ledgers), "books", "west"),
+        (Self::Books(Books::Boards), "books", "beach"),
         (Self::Phone(Phone::Rotary), "phone", NONE),
         (Self::Phone(Phone::Clear), "phone", "jelly"),
         (Self::Phone(Phone::Flip), "phone", "brat"),
         (Self::Phone(Phone::Ivory), "phone", "deco"),
+        (Self::Phone(Phone::Bell), "phone", "pirate"),
+        (Self::Phone(Phone::Candlestick), "phone", "west"),
+        (Self::Phone(Phone::Shell), "phone", "beach"),
     ];
 
     /// The one the config calls this; `None` if it isn't one of these

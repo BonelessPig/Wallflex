@@ -1,13 +1,14 @@
 //! The clock widget: the PC's time, in one of several looks, retro
 //! (walnut, a sunburst, a flip clock) or futuristic (a hologram, planets
 //! in orbit, glowing segments), from the 2000s (see-through plastic)
-//! or Art Deco.
+//! Art Deco, or a ship's wheel, a sheriff's star or a lifebuoy.
 
 mod deco;
 mod digital;
 mod dock;
 mod glow;
 mod jelly;
+mod rustic;
 mod walnut;
 
 use super::Pen;
@@ -49,11 +50,17 @@ pub enum Look {
     Dock,
     /// A stepped tower of lacquer and brass.
     Deco,
+    /// A ship's wheel.
+    Pirate,
+    /// A sheriff's star.
+    West,
+    /// A lifebuoy.
+    Beach,
 }
 
 impl Look {
     /// Every one, the usual one first.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 13] = [
         Self::Walnut,
         Self::Sunburst,
         Self::Flip,
@@ -64,6 +71,9 @@ impl Look {
         Self::Brat,
         Self::Dock,
         Self::Deco,
+        Self::Pirate,
+        Self::West,
+        Self::Beach,
     ];
 
     /// What the config calls it, and what the settings app does.
@@ -79,6 +89,9 @@ impl Look {
             Self::Brat => Gel::Brat.names(),
             Self::Dock => ("dock", "Player dock (2000s)"),
             Self::Deco => Gel::Deco.names(),
+            Self::Pirate => Gel::Pirate.names(),
+            Self::West => Gel::West.names(),
+            Self::Beach => Gel::Beach.names(),
         }
     }
 
@@ -155,6 +168,7 @@ pub fn size(look: Look) -> (f64, f64) {
         Look::Jelly => jelly::SIZE,
         Look::Dock => dock::SIZE,
         Look::Deco => deco::SIZE,
+        Look::Pirate | Look::West | Look::Beach => rustic::SIZE,
     }
 }
 
@@ -194,6 +208,9 @@ pub fn draw(pen: &mut Pen<'_, '_>, look: Look, time: Time) {
         Look::Jelly => jelly::draw(pen, time),
         Look::Dock => dock::draw(pen, time),
         Look::Deco => deco::draw(pen, time),
+        Look::Pirate => rustic::draw_pirate(pen, time),
+        Look::West => rustic::draw_west(pen, time),
+        Look::Beach => rustic::draw_beach(pen, time),
     }
 }
 

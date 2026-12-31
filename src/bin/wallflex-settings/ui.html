@@ -1852,7 +1852,10 @@ function updateWidgetFields(li, wi) {
 /** The themes' looks, which every widget has. */
 const GELS = [{ name: "jelly", label: "Jelly (2000s, see-through)" },
   { name: "brat", label: "Brat (2000s cyber)" },
-  { name: "deco", label: "Art Deco (lacquer and brass)" }];
+  { name: "deco", label: "Art Deco (lacquer and brass)" },
+  { name: "pirate", label: "Pirate (timber and rope)" },
+  { name: "west", label: "Wild West (barn wood and leather)" },
+  { name: "beach", label: "Beach (bamboo and straw)" }];
 /** The other looks of the widgets that open something. */
 const OPENERS = [{ name: "book", label: "Book for a desk or shelf" },
   { name: "hologram", label: "Hologram (futuristic)" }, ...GELS];
@@ -1884,22 +1887,34 @@ const LOOKS = {
     { name: "terrarium", label: "Plant under a dome (futuristic)" },
     { name: "jelly", label: "Lava lamp (2000s)" },
     { name: "brat", label: "Plasma ball (2000s cyber)" },
-    { name: "deco", label: "Fan of glass (Art Deco)" }] },
+    { name: "deco", label: "Fan of glass (Art Deco)" },
+    { name: "pirate", label: "Ship's lantern (pirate)" },
+    { name: "west", label: "Oil lamp (Wild West)" },
+    { name: "beach", label: "Pineapple (beach)" }] },
   mug: { none: "Coffee mug (retro)", of: (w) => w, key: "style",
     list: () => [{ name: "hologram", label: "Glowing cup (futuristic)" },
       { name: "jelly", label: "Pink fizz (2000s)" },
       { name: "brat", label: "Lime cup (2000s cyber)" },
-      { name: "deco", label: "Champagne (Art Deco)" }] },
+      { name: "deco", label: "Champagne (Art Deco)" },
+      { name: "pirate", label: "Tankard of ale (pirate)" },
+      { name: "west", label: "Tin cup of coffee (Wild West)" },
+      { name: "beach", label: "Coconut (beach)" }] },
   books: { none: "Standing (retro)", of: (w) => w, key: "style", list: () => [
     { name: "pile", label: "In a pile (retro)" },
     { name: "crystals", label: "Crystals (futuristic)" },
     { name: "jelly", label: "Candy disc cases (2000s)" },
     { name: "brat", label: "Stack of discs (2000s cyber)" },
-    { name: "deco", label: "Patterned spines (Art Deco)" }] },
+    { name: "deco", label: "Patterned spines (Art Deco)" },
+    { name: "pirate", label: "Messages in bottles (pirate)" },
+    { name: "west", label: "Leather ledgers (Wild West)" },
+    { name: "beach", label: "Surfboards (beach)" }] },
   phone: { none: "Rotary (retro)", of: (w) => w, key: "style", list: () => [
     { name: "jelly", label: "See-through (2000s)" },
     { name: "brat", label: "Flip phone (2000s cyber)" },
-    { name: "deco", label: "Ivory and brass (Art Deco)" }] },
+    { name: "deco", label: "Ivory and brass (Art Deco)" },
+    { name: "pirate", label: "Ship's bell (pirate)" },
+    { name: "west", label: "Candlestick (Wild West)" },
+    { name: "beach", label: "Seashell (beach)" }] },
 };
 
 function lookOf(w) {
@@ -2701,6 +2716,9 @@ const THEMES = [
   { name: "jelly", label: "Jelly", about: "See-through electronics in candy colours", keeps: Y2K },
   { name: "brat", label: "Brat", about: "Lime, black and pink, from the cyber 2000s", keeps: Y2K },
   { name: "deco", label: "Art Deco", about: "Lacquer, brass and emerald, from the 1920s", keeps: [] },
+  { name: "pirate", label: "Pirate", about: "Timber, rope and brass, on a moonlit sea", keeps: [] },
+  { name: "west", label: "Wild West", about: "Barn wood, leather and tin stars, at sunset", keeps: [] },
+  { name: "beach", label: "Beach", about: "Bamboo, straw and seashells, on holiday", keeps: [] },
 ];
 
 /** The settings `m` with every widget in this theme, in front of

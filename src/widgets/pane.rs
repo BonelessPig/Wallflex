@@ -3,7 +3,7 @@
 //! dark screen in see-through plastic (`gel.rs`).
 
 use super::gel::{self, Gel, Tint};
-use super::{INK, Pen, Widget, deco};
+use super::{INK, Pen, Widget, deco, rustic};
 use crate::canvas::{Area, Paint, mix};
 use crate::color::Rgb;
 
@@ -12,17 +12,20 @@ use crate::color::Rgb;
 pub enum Glass {
     /// Glowing glass.
     Hologram,
-    /// A dark screen in see-through plastic, or black lacquer.
+    /// A dark screen in see-through plastic, black lacquer or boards.
     Gel(Gel),
 }
 
 impl Glass {
     /// Each of them.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 7] = [
         Self::Hologram,
         Self::Gel(Gel::Jelly),
         Self::Gel(Gel::Brat),
         Self::Gel(Gel::Deco),
+        Self::Gel(Gel::Pirate),
+        Self::Gel(Gel::West),
+        Self::Gel(Gel::Beach),
     ];
 
     /// What the config calls it.
@@ -45,6 +48,9 @@ impl Glass {
             Self::Gel(Gel::Jelly) => gel::TANGERINE.body,
             Self::Gel(Gel::Brat) => gel::LIME.body,
             Self::Gel(Gel::Deco) => deco::BRASS.body,
+            Self::Gel(Gel::Pirate) => rustic::PIRATE.light,
+            Self::Gel(Gel::West) => rustic::WEST.light,
+            Self::Gel(Gel::Beach) => rustic::BEACH.light,
         }
     }
 }

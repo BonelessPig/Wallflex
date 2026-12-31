@@ -18,6 +18,12 @@ pub enum Look {
     Lime,
     /// A champagne glass.
     Coupe,
+    /// A wooden tankard of ale.
+    Tankard,
+    /// A tin cup of coffee.
+    Tin,
+    /// A drink in a coconut.
+    Coconut,
 }
 
 /// How many sips are in one.
@@ -66,6 +72,13 @@ pub fn art(look: Look) -> Art {
                 include_bytes!("../../../assets/props/lime-cup.png")
             }
             Look::Coupe => include_bytes!("../../../assets/props/coupe.png"),
+            Look::Tankard => {
+                include_bytes!("../../../assets/props/tankard.png")
+            }
+            Look::Tin => include_bytes!("../../../assets/props/tin-cup.png"),
+            Look::Coconut => {
+                include_bytes!("../../../assets/props/coconut.png")
+            }
         },
         area: area(x - half, y - half, x + half, y + half),
     }
@@ -79,6 +92,9 @@ fn colors(look: Look) -> (Rgb, Rgb) {
         Look::Tumbler => (rgb(0xc4, 0xdf, 0xea), rgb(0xff, 0x6a, 0x9c)),
         Look::Lime => (rgb(0x3f, 0x66, 0x00), rgb(0xc8, 0xff, 0x2e)),
         Look::Coupe => (rgb(0xb9, 0xcd, 0xc4), rgb(0xf0, 0xc9, 0x5c)),
+        Look::Tankard => (rgb(0x2b, 0x18, 0x0b), rgb(0xf0, 0xd9, 0x9a)),
+        Look::Tin => (rgb(0x16, 0x2c, 0x46), rgb(0x3a, 0x21, 0x12)),
+        Look::Coconut => (rgb(0xff, 0xf7, 0xe6), rgb(0xff, 0xd9, 0x7a)),
     }
 }
 
@@ -133,8 +149,8 @@ pub fn draw(
         let share = smaller * (0.6 + 0.4 * level);
         oval((1.0 - level) * deep * 0.4, share, drink);
     }
-    // Champagne is cold.
-    if sip.is_none() && look != Look::Coupe {
+    let cold = matches!(look, Look::Coupe | Look::Tankard | Look::Coconut);
+    if sip.is_none() && !cold {
         draw_steam(pen, level);
     }
 }

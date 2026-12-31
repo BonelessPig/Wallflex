@@ -93,6 +93,12 @@
   pane and button over. Its sign is a rising sun. Its TV has dials, so it
   has no remote. The lamp's petals are drawn twice, in `deco-lamp.svg` and
   by `FAN` in `props/lamp.rs`: change both.
+- `src/widgets/rustic.rs`: `Gel::Pirate`, `Gel::West` and `Gel::Beach`,
+  which also go through `Gel` (`rustic::of`). They share their shapes and
+  differ by their `Boards`: colours, and a `Trim` that says what frames,
+  buttons and signs are made of. Their clocks are in `clock/rustic.rs`.
+  The lamps' flames (`FLAMES`) and the pineapple's glow (`PINE`) in
+  `props/lamp.rs` must stay where the pictures have the wicks and body.
 - `src/widgets/youtube/remote.rs`: the remote of the TVs with a `remote`
   place in their TOML, which then have no buttons in their row. There
   `draw_lying` draws it from the side, unless it's in the hand

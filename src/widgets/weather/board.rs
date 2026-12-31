@@ -119,6 +119,51 @@ pub const DECO: Style = Style {
         outline: None,
     },
 };
+/// Lantern light on the pirate's pane.
+pub const PIRATE: Style = Style {
+    ground: None,
+    ink: rgb(0xF4, 0xE8, 0xCC),
+    quiet: rgb(0xBF, 0xA9, 0x7E),
+    title: rgb(0xFF, 0xD9, 0x86),
+    rule: rgb(0xB0, 0x2C, 0x2C),
+    icons: Colors {
+        sun: rgb(0xFF, 0xC0, 0x4A),
+        moon: rgb(0xFF, 0xF0, 0xC4),
+        cloud: rgb(0xD9, 0xD6, 0xCC),
+        drops: rgb(0x6F, 0xB4, 0xC4),
+        outline: None,
+    },
+};
+/// Sunset on the western pane.
+pub const WEST: Style = Style {
+    ground: None,
+    ink: rgb(0xFF, 0xF0, 0xD8),
+    quiet: rgb(0xCD, 0xA8, 0x83),
+    title: rgb(0xFF, 0xB8, 0x62),
+    rule: rgb(0xD8, 0x5A, 0x32),
+    icons: Colors {
+        sun: rgb(0xFF, 0xA2, 0x3C),
+        moon: rgb(0xFF, 0xE8, 0xB8),
+        cloud: rgb(0xEB, 0xDC, 0xC8),
+        drops: rgb(0x7F, 0xB6, 0xCC),
+        outline: None,
+    },
+};
+/// Sea and coral on the beach's pane.
+pub const BEACH: Style = Style {
+    ground: None,
+    ink: rgb(0xFF, 0xFF, 0xFF),
+    quiet: rgb(0xA9, 0xDC, 0xDC),
+    title: rgb(0x4F, 0xE3, 0xD6),
+    rule: rgb(0xFF, 0x6B, 0x57),
+    icons: Colors {
+        sun: rgb(0xFF, 0xD2, 0x4A),
+        moon: rgb(0xFF, 0xF6, 0xBD),
+        cloud: rgb(0xF6, 0xFC, 0xFF),
+        drops: rgb(0x5F, 0xC8, 0xFF),
+        outline: None,
+    },
+};
 
 /// Where the big icon is, and its radius.
 const ICON: ((f64, f64), f64) = ((62.0, 86.0), 42.0);

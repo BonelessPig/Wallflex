@@ -483,7 +483,7 @@ fn on_panes(
     widgets.iter().filter_map(on_pane).flatten().collect()
 }
 
-/// The guides, settings and camera of the 2000s and in Art Deco, and the
+/// The guides, settings and camera in the looks of [`widgets::Gel`], and the
 /// weather on each pane, with their names.
 fn preview_gels() -> Vec<(String, widgets::Widget)> {
     use widgets::{BookLook, CameraLook, Gel, Glass, WeatherLook, Widget};

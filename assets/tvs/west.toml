@@ -1,0 +1,14 @@
+# "Your own TVs" in docs/SETUP.md explains these; positions are in
+# pixels of west.png.
+name = "Wild West (barn wood and leather)"
+screen = [117, 309, 960, 540]
+corner = 4
+controls = [99, 888, 996, 60]
+channel_dial = [1277, 378, 63]
+volume_dial = [1277, 561, 63]
+pointer = "#FFE6BD"
+power = [1277, 849, 24]
+bars = [1176, 687, 201, 102]
+bars_lamps = 9
+bars_color = "#FF8A3C"
+buttons = "west"

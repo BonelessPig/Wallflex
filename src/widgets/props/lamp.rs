@@ -1,6 +1,6 @@
 //! The lights: a banker's lamp, a ring of light, light held in a glass
 //! tube, a plant under a dome that's lit from below, a lava lamp, a
-//! plasma ball and a fan of glass. Their pictures show them off; the light is drawn over that.
+//! plasma ball, a fan of glass, two with a flame and a pineapple. Their pictures show them off; the light is drawn over that.
 
 use super::{Area, Art, Pen, Rgb, area, ellipse, rgb};
 use crate::canvas::{Paint, mix};
@@ -22,6 +22,12 @@ pub enum Look {
     Plasma,
     /// An Art Deco fan of frosted glass.
     Fan,
+    /// A ship's lantern.
+    Lantern,
+    /// An oil lamp.
+    Oil,
+    /// A pineapple.
+    Pineapple,
 }
 
 /// What one is made of. Places are in units, from the middle of its foot,
@@ -119,6 +125,30 @@ const PETAL: [(f64, Rgb, f64); 3] =
 /// Points along a petal's round end.
 const PETAL_STEPS: u32 = 8;
 
+/// The flame in the lantern and in the oil lamp: its foot, its height, and
+/// the radii of the light round it.
+const FLAMES: [Flame; 2] = [
+    ((0.0, -52.0), 30.0, (44.0, 58.0)),
+    ((0.0, -103.0), 36.0, (30.0, 46.0)),
+];
+/// A flame, as [`FLAMES`] says.
+type Flame = ((f64, f64), f64, (f64, f64));
+/// A flame's outline on its right, from its foot to its tip: how far
+/// across and up, as shares of its height.
+const FLAME: [(f64, f64); 6] = [
+    (0.1, 0.0),
+    (0.2, 0.14),
+    (0.23, 0.3),
+    (0.16, 0.52),
+    (0.06, 0.78),
+    (0.0, 1.0),
+];
+/// The layers of a flame from the outside in: how much of it, and colour.
+const FLAME_LAYERS: [(f64, Rgb); 3] =
+    [(1.0, rgb(0xff, 0x9a, 0x2e)), (0.74, WARM), (0.44, WHITE)];
+/// The pineapple's body: its middle and radii.
+const PINE: ((f64, f64), (f64, f64)) = ((0.0, -82.0), (54.0, 64.0));
+
 /// What `look` is made of.
 const fn spec(look: Look) -> Spec {
     match look {
@@ -171,6 +201,27 @@ const fn spec(look: Look) -> Spec {
             glow: ((0.0, -135.0), (150.0, 135.0), WARM, 0.45),
             body: area(-118.0, -216.0, 118.0, 4.0),
         },
+        Look::Lantern => Spec {
+            png: include_bytes!("../../../assets/props/lantern.png"),
+            picture: area(-122.0, -238.0, 122.0, 14.0),
+            room: area(-125.0, -265.0, 125.0, 16.0),
+            glow: ((0.0, -90.0), (125.0, 125.0), WARM, 0.5),
+            body: area(-54.0, -226.0, 54.0, 4.0),
+        },
+        Look::Oil => Spec {
+            png: include_bytes!("../../../assets/props/oil-lamp.png"),
+            picture: area(-122.0, -238.0, 122.0, 14.0),
+            room: area(-125.0, -265.0, 125.0, 16.0),
+            glow: ((0.0, -120.0), (125.0, 125.0), WARM, 0.5),
+            body: area(-50.0, -228.0, 50.0, 4.0),
+        },
+        Look::Pineapple => Spec {
+            png: include_bytes!("../../../assets/props/pineapple.png"),
+            picture: area(-122.0, -238.0, 122.0, 14.0),
+            room: area(-125.0, -265.0, 125.0, 16.0),
+            glow: ((0.0, -90.0), (125.0, 125.0), WARM, 0.5),
+            body: area(-58.0, -234.0, 58.0, 4.0),
+        },
     }
 }
 
@@ -217,7 +268,10 @@ pub fn draw_glow(pen: &mut Pen<'_, '_>, look: Look, light: f64) {
         alpha: alpha * light,
     };
     pen.glow(at(middle), radii, paint(color, alpha));
-    if matches!(look, Look::Banker | Look::Fan) {
+    if matches!(
+        look,
+        Look::Banker | Look::Fan | Look::Lantern | Look::Oil | Look::Pineapple
+    ) {
         let (middle, radii, alpha) = POOL;
         pen.glow(at(middle), radii, paint(WARM, alpha));
     }
@@ -281,6 +335,18 @@ pub fn draw_light(pen: &mut Pen<'_, '_>, look: Look, light: f64) {
             let (middle, core, _) = BALL;
             pen.glow(at(middle), (core * 2.4, core * 2.4), paint(WHITE, 0.9));
         }
+        Look::Lantern | Look::Oil => {
+            let [lantern, oil] = FLAMES;
+            let is_lantern = look == Look::Lantern;
+            draw_flame(pen, if is_lantern { lantern } else { oil }, at, light);
+        }
+        Look::Pineapple => {
+            let (middle, radii) = PINE;
+            let body = ellipse(at(middle), radii);
+            pen.polygon(&body, paint(WARM, 0.3));
+            let heart = (radii.0 * 0.95, radii.1 * 0.95);
+            pen.glow(at(middle), heart, paint(BULB, 0.85));
+        }
         Look::Fan => {
             for petal in 0..FAN.4 {
                 for (share, color, alpha) in PETAL {
@@ -290,6 +356,38 @@ pub fn draw_light(pen: &mut Pen<'_, '_>, look: Look, light: f64) {
                 }
             }
         }
+    }
+}
+
+/// Draws a flame and the light round it, as [`draw_spark`] does a spark.
+fn draw_flame(
+    pen: &mut Pen<'_, '_>,
+    ((x, y), tall, radii): Flame,
+    at: impl Fn((f64, f64)) -> (f64, f64),
+    light: f64,
+) {
+    let glow = Paint {
+        color: WARM,
+        alpha: 0.75 * light,
+    };
+    let middle = at((x, y - tall * 0.45));
+    pen.glow(middle, radii, glow);
+    for (share, color) in FLAME_LAYERS {
+        let tall = tall * share;
+        let side = |way: f64| {
+            FLAME.map(|(across, up)| {
+                at((x + across * tall * way, y - up * tall))
+            })
+        };
+        let right = side(1.0).into_iter();
+        let flame: Vec<_> = right.chain(side(-1.0).into_iter().rev()).collect();
+        pen.polygon(
+            &flame,
+            Paint {
+                color,
+                alpha: light,
+            },
+        );
     }
 }
 

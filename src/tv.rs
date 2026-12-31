@@ -24,7 +24,7 @@ const KIND: Kind = Kind {
     built_in: &BUILT_IN,
 };
 /// The built-in TVs: name, description file and picture.
-const BUILT_IN: [skin::BuiltIn; 5] = [
+const BUILT_IN: [skin::BuiltIn; 8] = [
     (
         "vintage",
         include_str!("../assets/tvs/vintage.toml"),
@@ -49,6 +49,21 @@ const BUILT_IN: [skin::BuiltIn; 5] = [
         "deco",
         include_str!("../assets/tvs/deco.toml"),
         include_bytes!("../assets/tvs/deco.png"),
+    ),
+    (
+        "pirate",
+        include_str!("../assets/tvs/pirate.toml"),
+        include_bytes!("../assets/tvs/pirate.png"),
+    ),
+    (
+        "west",
+        include_str!("../assets/tvs/west.toml"),
+        include_bytes!("../assets/tvs/west.png"),
+    ),
+    (
+        "beach",
+        include_str!("../assets/tvs/beach.toml"),
+        include_bytes!("../assets/tvs/beach.png"),
     ),
 ];
 /// Heights a screen may have, as shares of its width. `YouTube` wants
@@ -78,6 +93,12 @@ pub enum Buttons {
     Brat,
     /// Black lacquer in rings of brass.
     Deco,
+    /// Doubloons.
+    Pirate,
+    /// Patches of leather.
+    West,
+    /// Lifebuoys.
+    Beach,
 }
 
 impl Buttons {
@@ -90,6 +111,9 @@ impl Buttons {
             Self::Jelly => Some(Glass::Gel(Gel::Jelly)),
             Self::Brat => Some(Glass::Gel(Gel::Brat)),
             Self::Deco => Some(Glass::Gel(Gel::Deco)),
+            Self::Pirate => Some(Glass::Gel(Gel::Pirate)),
+            Self::West => Some(Glass::Gel(Gel::West)),
+            Self::Beach => Some(Glass::Gel(Gel::Beach)),
         }
     }
 }
@@ -289,7 +313,7 @@ struct RawTv {
     /// The colour of the dials' pointers, `"#RRGGBB"`.
     pointer: Option<String>,
     /// How the buttons look: `"plain"`, `"ivory"`, `"glow"`, `"jelly"`,
-    /// `"brat"` or `"deco"`.
+    /// `"brat"`, `"deco"`, `"pirate"`, `"west"` or `"beach"`.
     #[serde(default)]
     buttons: Buttons,
 }
@@ -448,7 +472,7 @@ mod tests {
         choice.set_base_dir(&dir);
         let loaded = load(&choice).map(|s| s.spec.label);
         std::fs::remove_dir_all(&dir).unwrap();
-        let built_in = ["vintage", "hologram", "jelly", "brat", "deco"];
+        let built_in = BUILT_IN.map(|(name, ..)| name);
         assert_eq!(names[..built_in.len()], built_in);
         assert_eq!(names[built_in.len()..], ["mine"]);
         assert_eq!(loaded, Ok("Mine".to_owned()));

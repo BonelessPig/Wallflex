@@ -1107,18 +1107,12 @@ fn parse_widget(
             Widget::Settings(book_look(raw.style.as_deref())?)
         }
         ("camera", None) => Widget::Camera(
-            CameraLook::named(raw.style.as_deref()).ok_or_else(|| {
-                "style isn't \"hologram\", \"jelly\", \"brat\", \"deco\" or \
-                 \"none\""
-                    .to_owned()
-            })?,
+            CameraLook::named(raw.style.as_deref())
+                .ok_or_else(|| bad_style(&["none", "hologram"]))?,
         ),
         ("weather", None) => Widget::Weather(
-            WeatherLook::named(raw.style.as_deref()).ok_or_else(|| {
-                "style isn't \"newspaper\", \"hologram\", \"jelly\", \
-                 \"brat\" or \"deco\""
-                    .to_owned()
-            })?,
+            WeatherLook::named(raw.style.as_deref())
+                .ok_or_else(|| bad_style(&["newspaper", "hologram"]))?,
         ),
         ("youtube", None) => {
             let width = raw.width.unwrap_or(YOUTUBE_DEFAULT_WIDTH);
@@ -1179,13 +1173,16 @@ fn parse_widget(
     })
 }
 
+/// Says that a `style` is none of `own` nor of the looks every widget has.
+fn bad_style(own: &[&str]) -> String {
+    let all = crate::widgets::Gel::ALL.map(|gel| gel.names().0);
+    format!("style isn't one of: {}", [own, &all].concat().join(", "))
+}
+
 /// The look a guides or settings widget's `style` asks for.
 fn book_look(style: Option<&str>) -> Result<BookLook, String> {
-    BookLook::named(style).ok_or_else(|| {
-        "style isn't \"book\", \"hologram\", \"jelly\", \"brat\", \"deco\" \
-         or \"none\""
-            .to_owned()
-    })
+    BookLook::named(style)
+        .ok_or_else(|| bad_style(&["none", "book", "hologram"]))
 }
 
 /// The widget showing `content` with this `style`: plain, or on a pane.
@@ -1621,6 +1618,7 @@ x = 5";
         assert!(is("style = \"hologram\"", BookLook::Hologram));
         assert!(is("style = \"jelly\"", BookLook::Gel(Gel::Jelly)));
         assert!(is("style = \"deco\"", BookLook::Gel(Gel::Deco)));
+        assert!(is("style = \"west\"", BookLook::Gel(Gel::West)));
         assert!(kind("style = \"cassette\"").is_err());
     }
 

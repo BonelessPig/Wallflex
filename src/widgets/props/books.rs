@@ -1,10 +1,12 @@
 //! Books that hold notes, one each: standing on a shelf, lying in a pile
 //! as crystals, or as see-through cases of discs. One with a note has a slip of paper sticking out (or a
-//! light inside); pointing at it shows the note's first line.
+//! light inside); pointing at it shows the note's first line. Bottles hold
+//! their notes too, and surfboards have them tucked behind.
 
 use super::{Area, Pen, Rgb, area, ellipse, rgb, turned};
 use crate::canvas::{Paint, mix};
 use crate::widgets::gel::{self, Tint};
+use crate::widgets::rustic::star;
 use crate::widgets::{Action, Align, INK};
 
 /// How they look.
@@ -22,6 +24,12 @@ pub enum Look {
     Stack,
     /// Books standing in a row, bound in Art Deco patterns.
     Deco,
+    /// Bottles, to put messages in.
+    Bottles,
+    /// Ledgers bound in leather, with stars.
+    Ledgers,
+    /// Surfboards standing in the sand.
+    Boards,
 }
 
 /// The size of a row, a pile and the crystals.
@@ -44,6 +52,60 @@ const DECO: [Standing; 5] = [
     (23.0, 116.0, rgb(0x7c, 0x22, 0x2c)),
     (25.0, 122.0, rgb(0x15, 0x3a, 0x58)),
 ];
+/// The western ones.
+const LEDGERS: [Standing; 5] = [
+    (26.0, 122.0, rgb(0x7a, 0x3e, 0x1c)),
+    (22.0, 108.0, rgb(0x8f, 0x2f, 0x22)),
+    (28.0, 132.0, rgb(0x4a, 0x2a, 0x18)),
+    (22.0, 114.0, rgb(0x2f, 0x4d, 0x52)),
+    (24.0, 120.0, rgb(0x9a, 0x6a, 0x32)),
+];
+/// The bottles, and the colour of their glass.
+const BOTTLES: [Standing; 5] = [
+    (29.0, 112.0, rgb(0x3f, 0x8f, 0x5a)),
+    (25.0, 126.0, rgb(0xa8, 0x62, 0x22)),
+    (32.0, 104.0, rgb(0x3a, 0x7f, 0x98)),
+    (26.0, 130.0, rgb(0x2f, 0x6b, 0x46)),
+    (29.0, 110.0, rgb(0x8a, 0x3a, 0x2a)),
+];
+/// A bottle's right side from the top down: how far across, as a share of
+/// half its width, and how far down, as a share of its height.
+const BOTTLE: [(f64, f64); 9] = [
+    (0.42, 0.0),
+    (0.42, 0.05),
+    (0.32, 0.06),
+    (0.32, 0.26),
+    (0.5, 0.33),
+    (0.9, 0.4),
+    (1.0, 0.47),
+    (1.0, 0.97),
+    (0.92, 1.0),
+];
+/// Cork.
+const CORK: Rgb = rgb(0xc9, 0x9a, 0x5c);
+/// The surfboards.
+const BOARDS: [Standing; 5] = [
+    (28.0, 134.0, rgb(0xff, 0x6b, 0x57)),
+    (26.0, 122.0, rgb(0x2b, 0xb8, 0xb3)),
+    (29.0, 140.0, rgb(0xff, 0xd2, 0x4a)),
+    (26.0, 126.0, rgb(0xff, 0x9a, 0x2e)),
+    (28.0, 132.0, rgb(0x3f, 0x8f, 0xe0)),
+];
+/// The stripes across a surfboard, from and to where as shares of its
+/// height, and how wide it is just short of its ends.
+const STRIPES: ([(f64, f64); 2], f64) = ([(0.2, 0.32), (0.36, 0.4)], 0.6);
+/// Points along each side of a surfboard, or of one of its stripes.
+const SIDE_STEPS: u8 = 16;
+/// What's on the spines of the books in a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Spine {
+    /// Gilded lines.
+    Lines,
+    /// Those with chevrons and a diamond.
+    Deco,
+    /// Those with a star.
+    Star,
+}
 /// The chevrons on their spines: how many, how far apart and how tall
 /// each is, the first one's place as a share of the height, and how wide
 /// the lines are.
@@ -128,7 +190,12 @@ const TIP: (f64, f64, f64) = (20.0, 12.0, 0.56);
 pub fn size(look: Look) -> (f64, f64) {
     let [row, pile, crystals] = SIZES;
     match look {
-        Look::Row | Look::Cases | Look::Deco => row,
+        Look::Row
+        | Look::Cases
+        | Look::Deco
+        | Look::Bottles
+        | Look::Ledgers
+        | Look::Boards => row,
         Look::Pile | Look::Stack => pile,
         Look::Crystals => crystals,
     }
@@ -143,6 +210,9 @@ pub fn count(look: Look) -> u8 {
         Look::Cases => CASES.0.len(),
         Look::Stack => STACK.len(),
         Look::Deco => DECO.len(),
+        Look::Bottles => BOTTLES.len(),
+        Look::Ledgers => LEDGERS.len(),
+        Look::Boards => BOARDS.len(),
     };
     u8::try_from(count).unwrap_or(u8::MAX)
 }
@@ -159,8 +229,11 @@ pub fn draw(
     let note = |n: u8| notes.get(usize::from(n)).and_then(Option::as_ref);
     let state = |n: u8| (note(n).is_some(), pointed == Some(n));
     let areas = match look {
-        Look::Row => draw_row(pen, &ROW, false, state),
-        Look::Deco => draw_row(pen, &DECO, true, state),
+        Look::Row => draw_row(pen, &ROW, Spine::Lines, state),
+        Look::Deco => draw_row(pen, &DECO, Spine::Deco, state),
+        Look::Ledgers => draw_row(pen, &LEDGERS, Spine::Star, state),
+        Look::Bottles => draw_each(pen, &BOTTLES, draw_bottle, state),
+        Look::Boards => draw_each(pen, &BOARDS, draw_surfboard, state),
         Look::Pile => draw_pile(pen, state),
         Look::Crystals => draw_crystals(pen, state),
         Look::Cases => draw_cases(pen, state),
@@ -210,13 +283,13 @@ fn patterns(book: Area) -> (Vec<Chevron>, [(f64, f64); 4]) {
     (chevrons.collect(), diamond)
 }
 
-/// Draws the standing `books`, maybe with Art Deco `patterned` spines.
+/// Draws the standing `books`, with this on their `spines`.
 /// `state` says whether each has a note and is pointed at. Returns where
 /// each is.
 fn draw_row(
     pen: &mut Pen<'_, '_>,
     books: &[Standing],
-    patterned: bool,
+    spines: Spine,
     state: impl Fn(u8) -> (bool, bool),
 ) -> Vec<Area> {
     let (mut left, floor, gap) = ROW_AT;
@@ -267,7 +340,13 @@ fn draw_row(
             let band = area(left, y, left + width, y + thick);
             part(band, paint(GOLD, 0.85));
         }
-        if patterned {
+        if spines == Spine::Star {
+            let at = (left + width / 2.0, top + height * 0.5);
+            let corners = star(at, width * 0.38, (5, 0.44));
+            let corners = turned(&corners, pivot, angle);
+            pen.polygon(&corners, paint(GOLD, 1.0));
+        }
+        if spines == Spine::Deco {
             let (chevrons, diamond) = patterns(book);
             for line in chevrons {
                 let line = turned(&line, pivot, angle);
@@ -283,6 +362,111 @@ fn draw_row(
         left += width + gap;
     }
     areas
+}
+
+/// Draws a row of other things with `draw_one`, as [`draw_row`] does the
+/// books. That gets where one is, its colour, and whether it has a note.
+fn draw_each(
+    pen: &mut Pen<'_, '_>,
+    things: &[Standing],
+    draw_one: impl Fn(&mut Pen<'_, '_>, Area, Rgb, bool),
+    state: impl Fn(u8) -> (bool, bool),
+) -> Vec<Area> {
+    let (mut left, floor, gap) = ROW_AT;
+    let middle = size(Look::Row).0 / 2.0;
+    pen.glow((middle, floor), (middle, 6.0), paint(Rgb::BLACK, 0.6));
+    let mut areas = Vec::new();
+    for (n, &(width, height, color)) in (0_u8..).zip(things) {
+        let (has_note, pointed) = state(n);
+        let foot = floor - if pointed { OUT } else { 0.0 };
+        let color = if pointed {
+            mix(INK, color, 0.15)
+        } else {
+            color
+        };
+        let one = area(left, foot - height, left + width, foot);
+        draw_one(pen, one, color, has_note);
+        areas.push(area(left, floor - height, left + width, floor));
+        left += width + gap;
+    }
+    areas
+}
+
+/// Draws a corked bottle, with a scroll in it if it has a note.
+fn draw_bottle(pen: &mut Pen<'_, '_>, bottle: Area, glass: Rgb, note: bool) {
+    let (wide, tall) = (bottle.x1 - bottle.x0, bottle.y1 - bottle.y0);
+    let x = bottle.x0 + wide / 2.0;
+    let half = wide / 2.0 - 1.0;
+    let y = |share: f64| bottle.y0 + tall * share;
+    let cork = area(x - half * 0.28, y(0.0) - 5.0, x + half * 0.28, y(0.04));
+    pen.fill(cork, paint(CORK, 1.0));
+    let side = |way: f64| {
+        BOTTLE.map(|(across, down)| (x + across * half * way, y(down)))
+    };
+    let (right, left) = (side(1.0), side(-1.0));
+    let outline: Vec<_> =
+        right.into_iter().chain(left.into_iter().rev()).collect();
+    pen.polygon(&outline, paint(mix(Rgb::BLACK, glass, 0.35), 0.72));
+    if note {
+        let scroll = area(x - half * 0.5, y(0.5), x + half * 0.5, y(0.93));
+        pen.shaded_box(scroll, 2.0, |_| SLIP.0);
+        for share in [0.52, 0.9] {
+            let end = area(
+                scroll.x0 - 1.5,
+                y(share),
+                scroll.x1 + 1.5,
+                y(share) + 2.0,
+            );
+            pen.fill(end, paint(CORK, 1.0));
+        }
+        let tie = area(scroll.x0, y(0.7), scroll.x1, y(0.7) + 3.0);
+        pen.fill(tie, paint(rgb(0xb0, 0x2c, 0x2c), 1.0));
+    }
+    pen.polygon(&outline, paint(glass, 0.38));
+    let mut edge = outline;
+    edge.extend(edge.first().copied());
+    pen.line_width(&edge, 1.2, paint(mix(INK, glass, 0.4), 0.85));
+    let shine = area(x - half * 0.72, y(0.5), x - half * 0.52, y(0.9));
+    pen.fill(shine, paint(INK, 0.5));
+}
+
+/// The outline of a surfboard between two shares of its height.
+fn surfboard(board: Area, from: f64, to: f64) -> Vec<(f64, f64)> {
+    let (wide, tall) = (board.x1 - board.x0, board.y1 - board.y0);
+    let x = board.x0 + wide / 2.0;
+    let side = |way: f64| {
+        (0..=SIDE_STEPS).map(move |n| {
+            let share = f64::from(n) / f64::from(SIDE_STEPS);
+            let down = from + (to - from) * share;
+            let round = (down * std::f64::consts::PI).sin().max(0.0);
+            let half = (wide / 2.0 - 1.0) * round.powf(STRIPES.1);
+            (x + half * way, board.y0 + tall * down)
+        })
+    };
+    side(1.0).chain(side(-1.0).rev()).collect()
+}
+
+/// Draws a surfboard on its end, with a slip behind it if it has a note.
+fn draw_surfboard(pen: &mut Pen<'_, '_>, board: Area, color: Rgb, note: bool) {
+    let x = f64::midpoint(board.x0, board.x1);
+    if note {
+        let (paper, across, out) = SLIP;
+        let half = across / 2.0;
+        let top = board.y0;
+        let slip = area(x - half, top - out, x + half, top + 12.0);
+        pen.fill(slip, paint(paper, 1.0));
+    }
+    let white = rgb(0xff, 0xfa, 0xf0);
+    let edge = surfboard(board, 0.0, 1.0);
+    pen.polygon(&edge, paint(mix(Rgb::BLACK, color, 0.35), 1.0));
+    let face = surfboard(gel::inset(board, 1.3), 0.0, 1.0);
+    pen.polygon(&face, paint(color, 1.0));
+    for (from, to) in STRIPES.0 {
+        let stripe = surfboard(gel::inset(board, 1.3), from, to);
+        pen.polygon(&stripe, paint(white, 1.0));
+    }
+    let middle = [(x, board.y0 + 4.0), (x, board.y1 - 3.0)];
+    pen.line_width(&middle, 1.0, paint(Rgb::BLACK, 0.3));
 }
 
 /// Draws the lying books, as [`draw_row`] does the standing ones.

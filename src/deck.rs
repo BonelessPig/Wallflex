@@ -19,7 +19,7 @@ const KIND: Kind = Kind {
     built_in: &BUILT_IN,
 };
 /// The built-in players: name, description file and picture.
-const BUILT_IN: [skin::BuiltIn; 9] = [
+const BUILT_IN: [skin::BuiltIn; 12] = [
     (
         "turntable",
         include_str!("../assets/players/turntable.toml"),
@@ -64,6 +64,21 @@ const BUILT_IN: [skin::BuiltIn; 9] = [
         "deco",
         include_str!("../assets/players/deco.toml"),
         include_bytes!("../assets/players/deco.png"),
+    ),
+    (
+        "pirate",
+        include_str!("../assets/players/pirate.toml"),
+        include_bytes!("../assets/players/pirate.png"),
+    ),
+    (
+        "west",
+        include_str!("../assets/players/west.toml"),
+        include_bytes!("../assets/players/west.png"),
+    ),
+    (
+        "beach",
+        include_str!("../assets/players/beach.toml"),
+        include_bytes!("../assets/players/beach.png"),
     ),
 ];
 /// What's behind a tape or record unless the description says.
@@ -429,6 +444,9 @@ mod tests {
         for (name, buttons) in [
             ("turntable", &[Button::PlayStop][..]),
             ("deco", &[Button::PlayStop]),
+            ("pirate", &[Button::PlayStop]),
+            ("west", &[Button::PlayStop]),
+            ("beach", &[Button::PlayStop]),
             (
                 "portable",
                 &[Button::Play, Button::Stop, Button::Rewind, Button::Forward],

@@ -4,9 +4,9 @@
 use super::{Area, INK, Paint, Pen, QUIET, Rgb};
 use crate::canvas::mix;
 use crate::tv::Buttons;
-use crate::widgets::deco;
 use crate::widgets::gel::{self, Gel, Tint};
 use crate::widgets::props::ellipse;
+use crate::widgets::{deco, rustic};
 
 /// How big a push button is, as a share of the row's height.
 const CAP: f64 = 0.46;
@@ -310,6 +310,18 @@ pub fn draw(
         Buttons::Brat => {
             draw_gel(pen, (centre, half), icon, Gel::Brat, hovered);
         }
+        Buttons::Pirate => {
+            let boards = &rustic::PIRATE;
+            draw_rustic(pen, (centre, half), icon, boards, hovered);
+        }
+        Buttons::West => {
+            let boards = &rustic::WEST;
+            draw_rustic(pen, (centre, half), icon, boards, hovered);
+        }
+        Buttons::Beach => {
+            let boards = &rustic::BEACH;
+            draw_rustic(pen, (centre, half), icon, boards, hovered);
+        }
         Buttons::Deco => {
             // Lacquer in two rings of brass.
             let brass = deco::BRASS;
@@ -322,6 +334,22 @@ pub fn draw(
             icon.draw(pen, centre, size, (WEIGHT, paint));
         }
     }
+}
+
+/// Draws a button that goes with boards, `half` from its middle to each
+/// side.
+fn draw_rustic(
+    pen: &mut Pen<'_, '_>,
+    (centre, half): ((f64, f64), f64),
+    icon: Icon,
+    boards: &rustic::Boards,
+    hovered: bool,
+) {
+    // Its usual size is just under that of a widget's button.
+    let share = half / (gel::BUTTON_SIZE.0 * 0.46);
+    let ink = rustic::draw_disc(pen, centre, share, boards, hovered);
+    let paint = rustic::solid(ink);
+    icon.draw(pen, centre, half * SIGN, (WEIGHT, paint));
 }
 
 /// Draws a button of plastic, `half` from its middle to each side.

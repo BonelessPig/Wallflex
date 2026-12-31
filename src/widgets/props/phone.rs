@@ -13,6 +13,12 @@ pub enum Look {
     Flip,
     /// An ivory one with a dial, from the 1930s.
     Ivory,
+    /// A ship's bell, which rings as well as any.
+    Bell,
+    /// One to hold up and speak into.
+    Candlestick,
+    /// One in a seashell.
+    Shell,
 }
 
 /// Room to rattle on each side.
@@ -35,6 +41,17 @@ pub fn art(look: Look) -> Art {
         Look::Ivory => {
             (include_bytes!("../../../assets/props/deco-phone.png"), DESK)
         }
+        Look::Bell => {
+            (include_bytes!("../../../assets/props/ship-bell.png"), DESK)
+        }
+        Look::Candlestick => (
+            include_bytes!("../../../assets/props/candlestick-phone.png"),
+            DESK,
+        ),
+        Look::Shell => (
+            include_bytes!("../../../assets/props/shell-phone.png"),
+            DESK,
+        ),
         Look::Flip => {
             (include_bytes!("../../../assets/props/flip-phone.png"), FLIP)
         }

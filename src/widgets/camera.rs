@@ -5,7 +5,8 @@
 use super::book::ICON;
 use super::gel::{self, Gel};
 use super::props::ellipse;
-use super::{Action, Align, INK, Pen, deco, projector};
+use super::rustic::{Boards, Trim};
+use super::{Action, Align, INK, Pen, deco, projector, rustic};
 use crate::canvas::{Area, Paint, mix};
 use crate::color::Rgb;
 
@@ -17,18 +18,22 @@ pub enum CameraLook {
     Wall,
     /// One in light, above a small projector.
     Hologram,
-    /// A ball of see-through plastic on a stand, or a sun of brass.
+    /// A ball of see-through plastic on a stand, or what goes with the
+    /// other looks.
     Gel(Gel),
 }
 
 impl CameraLook {
     /// Each of them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::Wall,
         Self::Hologram,
         Self::Gel(Gel::Jelly),
         Self::Gel(Gel::Brat),
         Self::Gel(Gel::Deco),
+        Self::Gel(Gel::Pirate),
+        Self::Gel(Gel::West),
+        Self::Gel(Gel::Beach),
     ];
 
     /// The one the config calls `style`, if there is one.
@@ -201,7 +206,10 @@ pub fn draw(pen: &mut Pen<'_, '_>, look: CameraLook, on: bool, hovered: bool) {
     match look {
         CameraLook::Wall => draw_wall(pen, on, hovered),
         CameraLook::Gel(Gel::Deco) => draw_sun(pen, on, hovered),
-        CameraLook::Gel(gel) => draw_ball(pen, gel, on, hovered),
+        CameraLook::Gel(gel) => match rustic::of(gel) {
+            Some(boards) => draw_rustic(pen, boards, on, hovered),
+            None => draw_ball(pen, gel, on, hovered),
+        },
         CameraLook::Hologram => {
             projector::draw(pen, hovered, Action::Camera, draw_lines);
             let (x, y) = LIGHT_LAMP;
@@ -315,6 +323,44 @@ fn draw_sun(pen: &mut Pen<'_, '_>, on: bool, hovered: bool) {
     for (radius, color) in FACE {
         pen.circle(middle, radius, lit(color), 1.0);
     }
+    let origin = pen.origin;
+    pen.origin.1 += y - LENS.1;
+    for (radius, color) in BARREL {
+        pen.circle(LENS, radius * EYE, lit(color), 1.0);
+    }
+    draw_glass(pen, on);
+    pen.origin = origin;
+    draw_lamp(pen, SUN_LAMP, on);
+    draw_words(pen, on, hovered);
+}
+
+/// Draws the same lens in a ship's wheel, a sheriff's star or a starfish,
+/// on a board, looking at you.
+fn draw_rustic(
+    pen: &mut Pen<'_, '_>,
+    boards: &Boards,
+    on: bool,
+    hovered: bool,
+) {
+    let glow = if hovered { GLOW } else { 0.0 };
+    let lit = |color| mix(INK, color, glow);
+    let (middle, _) = BALL;
+    let (x, y) = middle;
+    let foot = area(x - 27.0, 74.0, x + 27.0, 83.0);
+    rustic::board(pen, foot, boards.wood, false);
+    match boards.trim {
+        Trim::Rope => {
+            let wheel = (16.0, 27.0, 6.5, 35.0);
+            rustic::draw_wheel(pen, middle, wheel, hovered);
+        }
+        trim => {
+            let soft = trim == Trim::Bamboo;
+            let star = (x, y + 1.0);
+            rustic::draw_star(pen, star, 37.0, soft, hovered);
+        }
+    }
+    pen.circle(middle, 21.6, boards.metal.deep, 1.0);
+    pen.circle(middle, 20.6, lit(boards.metal.body), 1.0);
     let origin = pen.origin;
     pen.origin.1 += y - LENS.1;
     for (radius, color) in BARREL {

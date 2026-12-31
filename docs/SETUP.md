@@ -63,9 +63,10 @@ with the widgets where they'll appear, drawn with live readings.
 
 To change the look of everything at once, open the **Scenes** tab and use
 a theme: **Jelly** (see-through electronics in candy colours), **Brat**
-(lime, black and pink) or **Art Deco** (black lacquer, brass and
-emerald). It changes every widget's look and the wallpaper,
-and leaves your widgets where they are.
+(lime, black and pink), **Art Deco** (black lacquer, brass and emerald),
+**Pirate** (timber, rope and brass), **Wild West** (barn wood, leather
+and tin stars) or **Beach** (bamboo, straw and seashells). It changes
+every widget's look and the wallpaper, and leaves your widgets where they are.
 
 To go back and forth between setups, open the **Scenes** tab, name what's
 set up now and choose **Save scene**. **Switch to it** puts a scene on
@@ -161,6 +162,8 @@ Each visualizer has its own.
 - `brat`: a lime one with a big square button.
 - `deco`: an Art Deco gramophone in lacquer and brass, which works as the
   `turntable` does.
+- `pirate`, `west` and `beach`: record players on a treasure map, on
+  leather and on the sand, which work the same way.
 - `cd-player`: a see-through portable CD player. The disc turns, with the
   album art in its middle.
 - `none`: plain bars.
@@ -283,7 +286,8 @@ TV at once.
 
 A widget with `kind = "camera"` (**Security camera** in the settings app;
 `style = "hologram"` for a futuristic one, `"jelly"` or `"brat"` for one
-from the 2000s, `"deco"` for an Art Deco one) shows the PC's webcam on a TV.
+from the 2000s, `"deco"` for an Art Deco one, or
+`"pirate"`, `"west"` or `"beach"`) shows the PC's webcam on a TV.
 It's **off** until you click it, each time Wallflex starts. Then:
 
 1. Click the camera: its lamp turns red.
@@ -372,16 +376,17 @@ rest); the TV adds to that. A `[youtube]` section with `link = "..."`
 sets what it shows first, instead of the first channel. The last video
 you picked or pasted is remembered.
 
-`tv = "hologram"` in `[youtube]` swaps the vintage TV for a futuristic
-one, a glowing pane above a projector. `"jelly"` is a see-through candy
-TV and `"brat"` a lime one (`"deco"` is an Art Deco one, with dials):
-these two have a **remote** instead of dials
-and buttons, lying at the TV's base. Click it and a hand pulls it up: channels,
+`tv = "hologram"` in `[youtube]` swaps the vintage TV for a futuristic one,
+a glowing pane above a projector. `"jelly"` is a see-through candy TV and
+`"brat"` a lime one; these two have a **remote** instead of dials and
+buttons, lying at the TV's base. Click it and a hand pulls it up: channels,
 volume, a number pad, the channel guide, search and the rest are on it.
-With it up, the mouse wheel changes the volume, and the keyboard's
-arrows and digits work too. Click anywhere else, or press Esc, to put it
-back. The settings app has all the TVs under **Look**. To have just the video, without the TV, add `tv = "none"` to
-`[youtube]`, or pick **Just the video** there.
+`"deco"` is an Art Deco TV, `"pirate"` one built like a ship, `"west"` one
+on wagon wheels and `"beach"` one under a straw roof; these have dials. With
+it up, the mouse wheel changes the volume, and the keyboard's arrows and
+digits work too. Click anywhere else, or press Esc, to put it back. The
+settings app has all the TVs under **Look**. To have just the video, without
+the TV, add `tv = "none"` to `[youtube]`, or pick **Just the video** there.
 
 The hand that holds up the vintage TV's channel guide, or the remote, can
 have your skin colour: pick a tone, or any colour, among the TV's options in the
@@ -425,7 +430,8 @@ bars_color = "#5FF4FF"          # optional: green to red if left out
 bars_lamps = 9                  # optional: bars made of this many lamps
 folds_into = 996                # optional: for a hologram, see below
 buttons = "ivory"               # optional: "ivory", "glow", "jelly",
-                                # "brat", "deco" or "plain"
+                                # "brat", "deco", "pirate", "west",
+                                # "beach" or "plain"
 ```
 
 A TV can have a remote instead of dials and buttons. Leave a place for it in
@@ -470,6 +476,9 @@ the settings app) picks how:
 - `jelly`: a see-through wall clock with its gears showing.
 - `brat`: black digits on a lime display.
 - `deco`: an Art Deco clock in a stepped tower of lacquer and brass.
+- `pirate`: a ship's wheel.
+- `west`: a sheriff's star.
+- `beach`: a lifebuoy.
 - `dock`: a digital clock between two speakers, with a little music
   player standing in it. The seconds fill the line on the player's screen.
 
@@ -479,7 +488,8 @@ Digits count to 12 or 24 as Windows is set to.
 
 A widget with `kind = "weather"` shows the weather now and for the next
 five days: as a newspaper, or on a pane with `style = "hologram"`
-(futuristic), `"jelly"` or `"brat"` (2000s) or `"deco"` (Art Deco). It's also:
+(futuristic), `"jelly"` or `"brat"` (2000s), `"deco"` (Art Deco),
+`"pirate"`, `"west"` or `"beach"`. It's also:
 
 - a channel, **Weather**, on every TV, after your own channels;
 - the other page of the panel's computer monitors: click **PAGE** on the
@@ -511,24 +521,28 @@ they're under **Desk and shelf**. Each remembers how you left it.
 
 - `kind = "lamp"`: click it to switch it on or off. A banker's lamp, or
   with `style` a `"ring"` of light, a glass `"tube"`, a plant in a
-  `"terrarium"`, a lava lamp (`"jelly"`), a plasma ball (`"brat"`)
-  or an Art Deco fan of glass (`"deco"`).
+  `"terrarium"`, a lava lamp (`"jelly"`), a plasma ball (`"brat"`),
+  an Art Deco fan of glass (`"deco"`), a ship's lantern (`"pirate"`), an
+  oil lamp (`"west"`) or a pineapple (`"beach"`).
 - `kind = "mug"`: click it to take a sip. When it's empty, a click fills
   it. `style = "hologram"` is a glowing cup, `"jelly"` a clear one of pink
-  fizz, `"brat"` a lime one and `"deco"` a glass of champagne.
+  fizz, `"brat"` a lime one, `"deco"` a glass of champagne, `"pirate"` a
+  tankard of ale, `"west"` a tin cup of coffee and `"beach"` a coconut.
 - `kind = "books"`: each book holds a note. Click one to write in it;
   click anywhere else (or press Esc) and it's saved. A slip of paper
   marks the books with a note, and pointing at one shows its first line.
   They stand in a row, or with `style` lie in a `"pile"`, or are
   `"crystals"`, which glow when they hold a note, or disc cases, standing
   (`"jelly"`) or in a stack (`"brat"`), or books with Art Deco spines
-  (`"deco"`). The notes are text
+  (`"deco"`), bottles with the notes inside (`"pirate"`), leather ledgers
+  (`"west"`) or surfboards (`"beach"`). The notes are text
   files in the `Notes` folder next to `config.toml`, named after the
   monitor and the book, so they stay when you change the look or the
   scene.
 - `kind = "phone"`: click it and it rattles as it rings. An old one with a
   dial, or with `style` a see-through one (`"jelly"`) or a flip phone
-  (`"brat"`), or an ivory one from the 1930s (`"deco"`).
+  (`"brat"`), an ivory one from the 1930s (`"deco"`), a ship's bell
+  (`"pirate"`), a candlestick one (`"west"`) or a seashell (`"beach"`).
 
 ### Settings button
 
@@ -536,8 +550,9 @@ A widget with `kind = "settings"` is a gear that opens the settings app
 (or brings it to the front). With `style = "book"` it's a green leather
 book that stacks with the guides one: place it 38 units lower. With
 `style = "hologram"` it's a gear of light above a small projector,
-`"jelly"` and `"brat"` are shiny plastic buttons, and `"deco"` is a
-lacquer one.
+`"jelly"` and `"brat"` are shiny plastic buttons, `"deco"` is a
+lacquer one, `"pirate"` a doubloon, `"west"` a patch of leather and
+`"beach"` a lifebuoy.
 
 ### Guides
 
@@ -554,7 +569,9 @@ With `style = "book"` (**Look** in the settings app) it's a leather book
 instead, to put on the desk or shelf of a wallpaper. The reader opens on
 the side of the monitor the book is on. `style = "hologram"` is a
 futuristic one, a book of light above a small projector, `"jelly"`
-and `"brat"` are shiny plastic buttons, and `"deco"` is a lacquer one.
+and `"brat"` are shiny plastic buttons, `"deco"` is a lacquer one,
+`"pirate"` a doubloon, `"west"` a patch of leather and `"beach"` a
+lifebuoy.
 
 The reader covers any widgets under it, pinned or not; they stay where
 the settings app shows them.
@@ -618,13 +635,15 @@ shows the panel on an old computer monitor, as tall as the panel needs.
 Its power button turns it off and on; it stays off after a restart if you
 left it off.
 `style = "hologram"` shows it on glowing glass above a projector,
-`"jelly"` on a see-through computer, `"brat"` on a lime flat screen and
-`"deco"` on an Art Deco one.
+`"jelly"` on a see-through computer, `"brat"` on a lime flat screen,
+`"deco"` on an Art Deco one, `"pirate"` on one of ship's timber,
+`"west"` on one on wagon wheels and `"beach"` on one of driftwood.
 
 The `cpu`, `network`, `gpus`, `gpu`, `info` and `discord` widgets can be
 on glowing glass too: add `style = "hologram"` to the widget, or pick it
 under **Look** in the settings app. `"jelly"` and `"brat"` put them on a
-screen in shiny plastic, and `"deco"` on lacquer edged in brass. These
+screen in shiny plastic, `"deco"` on lacquer edged in brass, `"pirate"`
+and `"west"` in a frame of boards and `"beach"` in one of bamboo. These
 looks make them 40 units wider and taller.
 
 #### Your own monitors

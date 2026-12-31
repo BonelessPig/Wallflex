@@ -2,9 +2,10 @@
 //! candy colours ("jelly") or in lime and black ("brat"). What's here
 //! draws the plastic; each widget says what it makes of it. A third look
 //! goes the same ways but is of black lacquer and brass: see `deco.rs`.
+//! So do three made of boards: see `rustic.rs`.
 
 use super::book::ICON;
-use super::{Action, Align, INK, Pen, deco, whole};
+use super::{Action, Align, INK, Pen, deco, rustic, whole};
 use crate::canvas::{Area, Paint, mix};
 use crate::color::Rgb;
 
@@ -17,6 +18,12 @@ pub enum Gel {
     Brat,
     /// Art Deco: no plastic, but black lacquer and brass.
     Deco,
+    /// A pirate's ship: timber, rope and brass.
+    Pirate,
+    /// The Wild West: barn wood, leather and tin stars.
+    West,
+    /// A hut on the beach: driftwood and bamboo.
+    Beach,
 }
 
 /// A colour of plastic: where it's lit, on the whole, and in the shade.
@@ -169,7 +176,14 @@ pub const BUTTON_SIZE: (f64, f64) = (BUTTON.0, BUTTON.0);
 
 impl Gel {
     /// Each of them.
-    pub const ALL: [Self; 3] = [Self::Jelly, Self::Brat, Self::Deco];
+    pub const ALL: [Self; 6] = [
+        Self::Jelly,
+        Self::Brat,
+        Self::Deco,
+        Self::Pirate,
+        Self::West,
+        Self::Beach,
+    ];
 
     /// What the config calls it, and what the settings app does.
     pub fn names(self) -> (&'static str, &'static str) {
@@ -177,6 +191,9 @@ impl Gel {
             Self::Jelly => ("jelly", "Jelly (2000s, see-through)"),
             Self::Brat => ("brat", "Brat (2000s cyber)"),
             Self::Deco => ("deco", "Art Deco (lacquer and brass)"),
+            Self::Pirate => ("pirate", "Pirate (timber and rope)"),
+            Self::West => ("west", "Wild West (barn wood and leather)"),
+            Self::Beach => ("beach", "Beach (bamboo and straw)"),
         }
     }
 
@@ -191,6 +208,9 @@ impl Gel {
             Self::Jelly => own,
             Self::Brat => LIME,
             Self::Deco => deco::BRASS,
+            Self::Pirate => rustic::PIRATE.wood,
+            Self::West => rustic::WEST.wood,
+            Self::Beach => rustic::BEACH.wood,
         }
     }
 
@@ -200,6 +220,9 @@ impl Gel {
             Self::Jelly => mix(tint.deep, Rgb::BLACK, SCREEN_SHADE),
             Self::Brat => NIGHT,
             Self::Deco => deco::LACQUER,
+            Self::Pirate => rustic::PIRATE.screen,
+            Self::West => rustic::WEST.screen,
+            Self::Beach => rustic::BEACH.screen,
         }
     }
 
@@ -208,6 +231,9 @@ impl Gel {
         match self {
             Self::Jelly => INK,
             Self::Brat | Self::Deco => NIGHT,
+            Self::Pirate => rustic::PIRATE.button.1,
+            Self::West => rustic::WEST.button.1,
+            Self::Beach => rustic::BEACH.button.1,
         }
     }
 }
@@ -293,6 +319,10 @@ pub(super) fn draw_pane(
         deco::draw_pane(pen, (width, height));
         return;
     }
+    if let Some(boards) = rustic::of(gel) {
+        rustic::draw_pane(pen, (width, height), boards);
+        return;
+    }
     let tint = gel.tint(own);
     let (room, corner, rim, screen_corner) = PANE;
     let all = Area {
@@ -367,6 +397,11 @@ fn draw_sign(pen: &mut Pen<'_, '_>, gel: Gel, (x, y): (f64, f64)) {
             pen.text_in(color, foot, words, 1.0, Align::Center, "brat");
         }
         Gel::Deco => deco::draw_sun(pen, (x, y)),
+        Gel::Pirate | Gel::West | Gel::Beach => {
+            if let Some(boards) = rustic::of(gel) {
+                rustic::draw_sign(pen, (x, y), pear, boards);
+            }
+        }
     }
 }
 
@@ -398,6 +433,10 @@ pub(super) fn draw_button(
 ) {
     if gel == Gel::Deco {
         deco::draw_button(pen, hovered, action, icon);
+        return;
+    }
+    if let Some(boards) = rustic::of(gel) {
+        rustic::draw_button(pen, boards, hovered, action, icon);
         return;
     }
     let (size, face, corner) = BUTTON;

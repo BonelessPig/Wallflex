@@ -18,6 +18,12 @@ patch number (0.x.**y**) for fixes only.
   and emerald. Among them are a TV with a sunrise on its roof, a
   gramophone, a skyscraper clock, a lamp with a fan of glass, an ivory
   telephone and a glass of champagne.
+- Three more looks for every widget: `pirate` (timber, rope and brass),
+  `west`, the Wild West (barn wood, leather and tin stars), and `beach`
+  (bamboo, straw and seashells). Among them are ship's wheel, sheriff's
+  star and lifebuoy clocks, a TV under a straw roof, a lantern, an oil
+  lamp and a pineapple that light up, a ship's bell that rings, and notes
+  kept in bottles, leather ledgers or surfboards.
 - **Themes** in the settings app's Scenes tab: one click puts one of these
   looks on every widget, with a wallpaper to match.
 - A portable CD player for the visualizer (`style = "cd-player"`), whose

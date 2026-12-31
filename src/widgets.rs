@@ -19,6 +19,7 @@ mod motion;
 mod pane;
 mod projector;
 mod props;
+mod rustic;
 mod screens;
 mod settings;
 mod turning;

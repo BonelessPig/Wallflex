@@ -88,8 +88,9 @@ size = 1.0
 # style = "hologram" puts a "cpu", "network", "gpus", "gpu", "info" or
 # "discord" widget on a pane of glowing glass.
 # Every kind also has style = "jelly" (see-through electronics of the
-# 2000s, in candy colours), "brat" (lime, black and pink) and "deco" (Art
-# Deco, in black lacquer and brass); the TV's
+# 2000s, in candy colours), "brat" (lime, black and pink), "deco" (Art
+# Deco, in black lacquer and brass), "pirate" (timber and rope), "west"
+# (the Wild West) and "beach" (bamboo and straw); the TV's
 # and the panel's are set in [youtube] and [panel].
 # "size" makes just that widget bigger or smaller (0.25 to 4; 1 if left
 # out), on top of the layout's.
@@ -152,8 +153,8 @@ y = 64
 #
 # style shows the panel on an old computer monitor, "crt", on glowing
 # glass, "hologram", on a see-through one, "jelly", a lime one, "brat",
-# an Art Deco one, "deco",
-# or on one of your own: its name in the Monitors
+# an Art Deco one, "deco", a pirate's, "pirate", a Wild West one, "west",
+# one at the beach, "beach", or on one of your own: its name in the Monitors
 # folder next to this file (SETUP.md says how to make one). "none" if
 # left out.
 #
@@ -163,7 +164,8 @@ y = 64
 # What "visualizer" widgets look like: "turntable" (a record player),
 # "portable" (a pocket cassette player), "cassette" (a cassette deck),
 # "eight-track", "hologram" (a futuristic one), "jelly" and "brat" (pocket
-# players), "deco" (an Art Deco gramophone), "cd-player" (a portable one), the name of one of your
+# players), "deco" (an Art Deco gramophone), "pirate", "west" and "beach"
+# (record players), "cd-player" (a portable one), the name of one of your
 # own in the Players folder next to this file, or "none" for plain bars
 # (if left out). A widget can have its own instead: add
 # style = "cassette" to it.
@@ -216,7 +218,8 @@ y = 64
 # The "youtube" widget: link is what it shows first, instead of the
 # first channel, until you pick another (which it remembers). tv is
 # the TV round the video: "vintage" (if left out), "hologram", "jelly" or
-# "brat" (these two have a remote to click), "deco" (Art Deco), "none" for
+# "brat" (these two have a remote to click), "deco" (Art Deco),
+# "pirate", "west" (the Wild West), "beach", "none" for
 # just the video, or the name of one of your own in the TVs folder next
 # to this file (SETUP.md says how to make one). hand is the skin colour of
 # the hand that holds up the channel guide (click the middle of the
