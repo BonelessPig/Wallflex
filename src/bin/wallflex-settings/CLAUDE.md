@@ -40,7 +40,11 @@ config (`GET`/`POST /api/scenes`, with a stamp like the config's):
 each is a name and TOML of the layouts, backgrounds, `[panel]`, TV
 look and graph seconds. It refuses a `[discord]` table, so secrets
 never get in. `withScene` in the page lays one over the current
-`model`, keeping everything else, and switching saves at once. "Real size" draws
+`model`, keeping everything else, and switching saves at once. The same tab's **Themes** (`withTheme`) set every look and the
+wallpaper, unsaved until Save. The pictures (`assets/wallpapers/`, drawn
+with `render-tv.ps1 <name> wallpapers`) are in this exe only, and
+`POST /api/theme/import` copies one into the library when it's used.
+"Real size" draws
 each monitor shrunk by its pitch about its shared edges (from
 `--info`'s `mm`), so a span lines up there as on the desk. `window.rs` opens Edge with
 `--app=`, else the default browser. The tray's "Open settings"

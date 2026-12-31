@@ -82,6 +82,21 @@
   stops the camera while it's covered. Keep all of that. Test with
   `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--use-fake-device-for-media-stream`,
   never the user's real webcam.
+- `src/widgets/gel.rs`: the looks of the 2000s, `Gel::Jelly` (each widget
+  its own `Tint`; signed with a pear) and `Gel::Brat` (lime; signed
+  "brat"): plastic, shine, panes and icon buttons, all vector. A widget
+  that draws itself carries the `Gel` in its look; `Prop`s and PNG looks
+  have pictures. Our own shapes only: no real maker's logo or device.
+  `Buttons::glass` says what a TV's channel guide is drawn on.
+- `src/widgets/youtube/remote.rs`: the remote of the TVs with a `remote`
+  place in their TOML, which then have no buttons in their row. There
+  `draw_lying` draws it from the side, unless it's in the hand
+  (`set_remote_out`). Held, it's a
+  PNG with the hand (`assets/guide/remote-*.svg`; `remote-skin.svg` is
+  the mask for both, so change the hand in all three); `keys()` must
+  match where the PNG has the buttons. `win32/guide.rs` shows it in the
+  guide's window (`InHand`); a press comes back as `WM_REMOTE`, and
+  `YoutubeUi::press_key` says which click on the TV that equals.
 - `src/skin.rs`: what every look shares (a PNG plus a TOML, built in or
   from a folder next to the config): `Kind`, `Choice`, loading, listing
   and checking places. A monitor with `power` can be turned off
@@ -137,9 +152,9 @@
   settings app, or raises its window (`focus_settings`).
   `src/widgets/projector.rs` is their futuristic look (`Look::Hologram`):
   the same icon functions, drawn as light above a small projector.
-- `src/widgets/pane.rs`: the futuristic look of the widgets without art
-  (CPU, network, GPUs, info, Discord): `Widget::Pane(Content)` is one of
-  them on a pane of glass, all vector. `Widget::bare()` is the widget
+- `src/widgets/pane.rs`: the panes (`Glass`) for the widgets without art
+  (CPU, network, GPUs, info, Discord): `Widget::Pane(Content, Glass)` is one
+  of them on a pane of glass or plastic, all vector. `Widget::bare()` is the widget
   itself; compare with that where a pane doesn't matter (hovering,
   repainting Discord). Sizes, areas and drawing are shifted by `PAD` in
   `Dashboard`, so nothing else knows about it. `PANE_ROOM` in `ui.html`

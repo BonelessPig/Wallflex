@@ -1,12 +1,48 @@
-//! The futuristic look of the widgets that are otherwise bare shapes and
-//! text: a pane of glowing glass behind them, in the hologram TV's style.
+//! The looks of the widgets that are otherwise bare shapes and text: a
+//! pane behind them, of glowing glass in the hologram TV's style, or a
+//! dark screen in see-through plastic (`gel.rs`).
 
+use super::gel::{self, Gel, Tint};
 use super::{INK, Pen, Widget};
 use crate::canvas::{Area, Paint, mix};
 use crate::color::Rgb;
 
-/// The name of the look in the config, and in the settings app.
-pub const NAMES: (&str, &str) = ("hologram", "Hologram (futuristic)");
+/// What a pane is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Glass {
+    /// Glowing glass.
+    Hologram,
+    /// A dark screen in see-through plastic.
+    Gel(Gel),
+}
+
+impl Glass {
+    /// Each of them.
+    pub const ALL: [Self; 3] =
+        [Self::Hologram, Self::Gel(Gel::Jelly), Self::Gel(Gel::Brat)];
+
+    /// What the config calls it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Hologram => "hologram",
+            Self::Gel(gel) => gel.names().0,
+        }
+    }
+
+    /// The one the config calls `style`, if there is one.
+    pub fn named(style: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|glass| glass.name() == style)
+    }
+
+    /// The colour of what stands out on it.
+    pub fn light(self) -> Rgb {
+        match self {
+            Self::Hologram => EDGE.0,
+            Self::Gel(Gel::Jelly) => gel::TANGERINE.body,
+            Self::Gel(Gel::Brat) => gel::LIME.body,
+        }
+    }
+}
 
 /// A widget that can be on a pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +86,20 @@ impl Content {
             Self::Discord => Widget::Discord,
         }
     }
+
+    /// The colour of its plastic, where each has its own.
+    pub fn tint(self) -> Tint {
+        match self {
+            Self::Cpu => gel::BONDI,
+            Self::Network => gel::LEAF,
+            Self::Gpus => gel::GRAPE,
+            // Each card in another.
+            Self::Gpu(index) if index.is_multiple_of(2) => gel::GRAPE,
+            Self::Gpu(_) => gel::BLUE,
+            Self::Info => gel::TANGERINE,
+            Self::Discord => gel::BERRY,
+        }
+    }
 }
 
 /// How far the widget is in from the pane's edges, the glow included.
@@ -86,8 +136,6 @@ const EDGE: (Rgb, Rgb) = (
         b: 0xFF,
     },
 );
-/// The light of what stands out on it.
-pub const LIGHT: Rgb = EDGE.0;
 /// The edge's lines, the glow first: width and opacity.
 const LINES: [(f64, f64); 4] =
     [(9.0, 0.08), (6.0, 0.12), (3.4, 0.2), (1.4, 1.0)];
@@ -108,8 +156,21 @@ pub fn size((width, height): (f64, f64)) -> (f64, f64) {
     (width + PAD * 2.0, height + PAD * 2.0)
 }
 
-/// Draws an empty pane of this size.
-pub fn draw(pen: &mut Pen<'_, '_>, (width, height): (f64, f64)) {
+/// Draws an empty pane of this size; `tint` is its plastic's colour.
+pub(super) fn draw(
+    pen: &mut Pen<'_, '_>,
+    size: (f64, f64),
+    glass: Glass,
+    tint: Tint,
+) {
+    match glass {
+        Glass::Hologram => draw_hologram(pen, size),
+        Glass::Gel(gel) => gel::draw_pane(pen, size, gel, tint),
+    }
+}
+
+/// Draws an empty pane of glowing glass.
+fn draw_hologram(pen: &mut Pen<'_, '_>, (width, height): (f64, f64)) {
     if width <= 0.0 || height <= 0.0 {
         return;
     }
@@ -211,7 +272,7 @@ fn draw_brackets(pen: &mut Pen<'_, '_>, pane: Area) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Content, PAD, size};
+    use super::{Content, Glass, PAD, size};
     use crate::widgets::Widget;
 
     /// Every widget that can be on a pane.
@@ -230,7 +291,8 @@ mod tests {
             assert_eq!(Content::of(content.widget()), Some(content));
         }
         assert_eq!(Content::of(Widget::Panel(0)), None);
-        assert_eq!(Content::of(Widget::Pane(Content::Cpu)), None);
+        let pane = Widget::Pane(Content::Cpu, Glass::Hologram);
+        assert_eq!(Content::of(pane), None);
     }
 
     #[test]

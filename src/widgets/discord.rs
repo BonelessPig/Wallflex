@@ -219,6 +219,8 @@ pub enum Action {
     YoutubeMirror,
     /// The `YouTube` widget: open the channel guide, or close it.
     YoutubeGuide,
+    /// Takes out a TV's remote, or puts it back.
+    YoutubeRemote,
     /// The `YouTube` widget: mute it, or unmute it.
     YoutubeMute,
     /// The security camera: turn the PC's camera on or off.
@@ -619,6 +621,7 @@ impl DiscordUi {
             | Action::YoutubeSignIn
             | Action::YoutubeMirror
             | Action::YoutubeGuide
+            | Action::YoutubeRemote
             | Action::YoutubeMute
             | Action::PanelPower(_)
             | Action::PanelPage(_)

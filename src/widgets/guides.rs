@@ -1,12 +1,12 @@
 //! The guides widget: an open book drawn in thin ink lines, a leather one
-//! lying on its side, to stand on a wallpaper's desk or shelf, or one of
-//! light above a projector. A click on it opens the guides reader
+//! lying on its side, to stand on a wallpaper's desk or shelf, one of
+//! light above a projector, or one on a plastic button. A click on it opens the guides reader
 //! (`wallflex-reader.exe`); the app does that, this only draws the book
 //! and marks it clickable. It brightens while the pointer is over it, the
 //! icon on a faint rounded backdrop.
 
 use super::book::{self, Cover, ICON as SIZE, LINE, Look};
-use super::{Action, INK, Pen, QUIET, projector};
+use super::{Action, INK, Pen, QUIET, gel, projector};
 use crate::canvas::Paint;
 use crate::color::Rgb;
 
@@ -55,6 +55,11 @@ pub fn draw(pen: &mut Pen<'_, '_>, look: Look, hovered: bool) {
         }
         Look::Hologram => {
             projector::draw(pen, hovered, Action::OpenGuides, draw_icon);
+        }
+        Look::Gel(gel) => {
+            let plastic = (gel, gel::TANGERINE);
+            let action = Action::OpenGuides;
+            gel::draw_button(pen, plastic, hovered, action, draw_icon);
         }
         Look::Book => book::draw(pen, COVER, hovered, Action::OpenGuides),
     }

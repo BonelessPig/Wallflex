@@ -3,6 +3,8 @@
 //! camera. Another click turns it off, which closes that at once.
 
 use super::book::ICON;
+use super::gel::{self, Gel};
+use super::props::ellipse;
 use super::{Action, Align, INK, Pen, projector};
 use crate::canvas::{Area, Paint, mix};
 use crate::color::Rgb;
@@ -15,18 +17,25 @@ pub enum CameraLook {
     Wall,
     /// One in light, above a small projector.
     Hologram,
+    /// A ball of see-through plastic on a stand.
+    Gel(Gel),
 }
 
 impl CameraLook {
     /// Each of them.
-    pub const ALL: [Self; 2] = [Self::Wall, Self::Hologram];
+    pub const ALL: [Self; 4] = [
+        Self::Wall,
+        Self::Hologram,
+        Self::Gel(Gel::Jelly),
+        Self::Gel(Gel::Brat),
+    ];
 
     /// The one the config calls `style`, if there is one.
     pub fn named(style: Option<&str>) -> Option<Self> {
         match style {
             None | Some(crate::skin::NONE) => Some(Self::Wall),
             Some("hologram") => Some(Self::Hologram),
-            Some(_) => None,
+            Some(style) => Gel::named(style).map(Self::Gel),
         }
     }
 }
@@ -147,6 +156,16 @@ const LAMP_COLOR: (Rgb, Rgb) = (
 const GLOW: f64 = 0.2;
 /// What it says underneath: where and how big.
 const WORDS: ((f64, f64), f64) = ((46.0, 95.0), 11.0);
+/// The plastic one: the ball's middle and radius.
+const BALL: ((f64, f64), f64) = ((46.0, 39.0), 35.0);
+/// How big its lens' barrel is beside the old camera's.
+const EYE: f64 = 0.86;
+/// The shine on the ball: how far over its middle, and its radii.
+const BALL_SHINE: (f64, f64, f64) = (26.0, 19.0, 6.0);
+/// Where its lamp is.
+const BALL_LAMP: (f64, f64) = (69.0, 60.0);
+/// What it stands on.
+const STAND: Area = area(24.0, 68.0, 68.0, 83.0);
 /// The hologram's lamp, in the icon's square.
 const LIGHT_LAMP: (f64, f64) = (34.0, 16.0);
 /// The hologram's lens: its middle, and the radius of each ring.
@@ -155,7 +174,7 @@ const LIGHT_LENS: ((f64, f64), [f64; 2]) = ((22.0, 25.0), [8.5, 3.5]);
 /// The widget's size in design units.
 pub fn size(look: CameraLook) -> (f64, f64) {
     match look {
-        CameraLook::Wall => SIZE,
+        CameraLook::Wall | CameraLook::Gel(_) => SIZE,
         CameraLook::Hologram => projector::SIZE,
     }
 }
@@ -165,6 +184,7 @@ pub fn size(look: CameraLook) -> (f64, f64) {
 pub fn draw(pen: &mut Pen<'_, '_>, look: CameraLook, on: bool, hovered: bool) {
     match look {
         CameraLook::Wall => draw_wall(pen, on, hovered),
+        CameraLook::Gel(gel) => draw_ball(pen, gel, on, hovered),
         CameraLook::Hologram => {
             projector::draw(pen, hovered, Action::Camera, draw_lines);
             let (x, y) = LIGHT_LAMP;
@@ -202,12 +222,51 @@ fn draw_wall(pen: &mut Pen<'_, '_>, on: bool, hovered: bool) {
     }
     draw_glass(pen, on);
     draw_lamp(pen, LAMP.0, on);
+    draw_words(pen, on, hovered);
+}
+
+/// Says whether it's `on`, if it is or it's `hovered`, and makes it all
+/// clickable.
+fn draw_words(pen: &mut Pen<'_, '_>, on: bool, hovered: bool) {
     if on || hovered {
         let words = if on { "CAMERA ON" } else { "CAMERA OFF" };
         let (at, size) = WORDS;
         pen.text(at, size, 1.0, Align::Center, words);
     }
     pen.hit(area(0.0, 0.0, SIZE.0, SIZE.1), Action::Camera);
+}
+
+/// Draws the ball of see-through plastic with the same lens, looking at
+/// you.
+fn draw_ball(pen: &mut Pen<'_, '_>, gel: Gel, on: bool, hovered: bool) {
+    let glow = if hovered { GLOW } else { 0.0 };
+    let tint = gel.tint(gel::BERRY);
+    let foot = gel.tint(gel::BLUE);
+    gel::plastic(pen, STAND, 5.0, foot, 0.85);
+    let (middle, radius) = BALL;
+    let (x, y) = middle;
+    pen.circle(middle, radius, tint.deep, 0.9);
+    let body = mix(INK, tint.body, glow);
+    pen.circle(middle, radius - 1.2, body, 0.82);
+    let light = Paint {
+        color: tint.light,
+        alpha: 0.9,
+    };
+    pen.glow((x, y + radius * 0.5), (radius * 0.8, radius * 0.5), light);
+    pen.ring(middle, radius - 1.8, 1.0, tint.light, 0.8);
+    let origin = pen.origin;
+    pen.origin.1 += y - LENS.1;
+    for (radius, color) in BARREL {
+        pen.circle(LENS, radius * EYE, mix(INK, color, glow), 1.0);
+    }
+    draw_glass(pen, on);
+    pen.origin = origin;
+    let (up, across, down) = BALL_SHINE;
+    let gloss = ellipse((x, y - up), (across, down));
+    let color = INK;
+    pen.polygon(&gloss, Paint { color, alpha: 0.6 });
+    draw_lamp(pen, BALL_LAMP, on);
+    draw_words(pen, on, hovered);
 }
 
 /// Draws the glass of its lens, or while it's off the shutter behind that.

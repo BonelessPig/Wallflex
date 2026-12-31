@@ -1,0 +1,18 @@
+# "Your own players" in docs/SETUP.md explains these; positions are in
+# pixels of cd-player.png.
+name = "Portable CD player (2000s)"
+width = 290
+bars = [604, 900, 188, 60]
+bars_count = 12
+bars_lamps = 6
+title = [210, 892, 376, 42]
+artist = [210, 934, 376, 34]
+text = "#B6FF5C"
+record = [500, 452, 118]
+disc = [500, 452, 354]
+empty = "#1A2A5C"
+rewind = [190, 1008, 140, 72]
+play_stop = [344, 1008, 170, 72]
+forward = [528, 1008, 140, 72]
+eject = [682, 1008, 128, 72]
+button_corner = 36

@@ -444,8 +444,8 @@ const KINDS = [
     "Music and video"],
   ["camera", "Security camera", "Click it to show the PC's camera on the TV; starts off",
     "Music and video"],
-  ["clock", "Clock", "Wall clocks, a flip clock and futuristic ones", "Everyday"],
-  ["weather", "Weather", "Your area or a place you pick, in a newspaper or a hologram", "Everyday"],
+  ["clock", "Clock", "Wall clocks, a flip clock, futuristic ones and a player dock", "Everyday"],
+  ["weather", "Weather", "Your area or a place you pick, in a newspaper or on a screen", "Everyday"],
   ["discord", "Discord", "Your call, a server, friends and notifications", "Everyday"],
   ["guides", "Guides", "Opens your notes and guides", "Everyday"],
   ["settings", "Settings button", "Opens this window", "Everyday"],
@@ -456,7 +456,8 @@ const KINDS = [
 ];
 /** The kinds with a `style` of their own. */
 const STYLED = ["visualizer", "guides", "settings", "clock", "camera",
-  "cpu", "network", "gpus", "gpu", "info", "discord", "weather", "lamp", "mug", "books"];
+  "cpu", "network", "gpus", "gpu", "info", "discord", "weather", "lamp", "mug", "books",
+  "phone"];
 /** Where places are looked up: the weather service's own list. */
 const PLACES_URL = "https://geocoding-api.open-meteo.com/v1/search";
 /** How many places a search shows. */
@@ -822,6 +823,8 @@ function backdropOf(li) {
 
 // ---- Pictures, placed as wallflex places them (backdrop.rs) ----
 
+/** What stands for the path of a theme's picture until the theme is used. */
+const THEME_PICTURE = "theme:";
 /** Pictures by path: { url, w, h } once loaded, else "loading" or "failed". */
 const pictures = {};
 
@@ -834,7 +837,10 @@ function loadPicture(path) {
     renderDesk();
     showPickedPictures();
   };
-  api("/api/picture", path).then(async (res) => {
+  const theme = path.startsWith(THEME_PICTURE);
+  const asked = theme ? api("/api/theme/picture", path.slice(THEME_PICTURE.length))
+    : api("/api/picture", path);
+  asked.then(async (res) => {
     if (!res.ok) throw new Error(await res.text());
     const url = URL.createObjectURL(await res.blob());
     const img = new Image();
@@ -1843,13 +1849,16 @@ function updateWidgetFields(li, wi) {
   ANCHORS.forEach((a, i) => spots[i]?.classList.toggle("on", a === w.anchor));
 }
 
+/** The looks of the 2000s, which every widget has. */
+const GELS = [{ name: "jelly", label: "Jelly (2000s, see-through)" },
+  { name: "brat", label: "Brat (2000s cyber)" }];
 /** The other looks of the widgets that open something. */
 const OPENERS = [{ name: "book", label: "Book for a desk or shelf" },
-  { name: "hologram", label: "Hologram (futuristic)" }];
-/** The other look of the widgets that are only shapes and text. */
-const PANES = [{ name: "hologram", label: "Hologram (futuristic)" }];
+  { name: "hologram", label: "Hologram (futuristic)" }, ...GELS];
+/** The other looks of the widgets that are only shapes and text. */
+const PANES = [{ name: "hologram", label: "Hologram (futuristic)" }, ...GELS];
 const inPane = () => PANES;
-/** How much wider and taller the hologram makes those, in units. */
+/** How much wider and taller those looks make them, in units. */
 const PANE_ROOM = 40;
 const PLAIN = { none: "Plain", list: inPane, of: (w) => w, key: "style" };
 /** The widgets with looks: what having none is, the ones there are, where
@@ -1871,13 +1880,21 @@ const LOOKS = {
   lamp: { none: "Banker's lamp (retro)", of: (w) => w, key: "style", list: () => [
     { name: "ring", label: "Ring of light (futuristic)" },
     { name: "tube", label: "Glass tube (futuristic)" },
-    { name: "terrarium", label: "Plant under a dome (futuristic)" }] },
+    { name: "terrarium", label: "Plant under a dome (futuristic)" },
+    { name: "jelly", label: "Lava lamp (2000s)" },
+    { name: "brat", label: "Plasma ball (2000s cyber)" }] },
   mug: { none: "Coffee mug (retro)", of: (w) => w, key: "style",
-    list: () => [{ name: "hologram", label: "Glowing cup (futuristic)" }] },
+    list: () => [{ name: "hologram", label: "Glowing cup (futuristic)" },
+      { name: "jelly", label: "Pink fizz (2000s)" },
+      { name: "brat", label: "Lime cup (2000s cyber)" }] },
   books: { none: "Standing (retro)", of: (w) => w, key: "style", list: () => [
     { name: "pile", label: "In a pile (retro)" },
-    { name: "crystals", label: "Crystals (futuristic)" }] },
-  phone: { none: "Rotary (retro)", of: (w) => w, key: "style", list: () => [] },
+    { name: "crystals", label: "Crystals (futuristic)" },
+    { name: "jelly", label: "Candy disc cases (2000s)" },
+    { name: "brat", label: "Stack of discs (2000s cyber)" }] },
+  phone: { none: "Rotary (retro)", of: (w) => w, key: "style", list: () => [
+    { name: "jelly", label: "See-through (2000s)" },
+    { name: "brat", label: "Flip phone (2000s cyber)" }] },
 };
 
 function lookOf(w) {
@@ -2080,7 +2097,7 @@ function buttonFields(w) {
   ];
 }
 
-/** The skin of the hand that holds the channel guide: as drawn, and the
+/** The skin of the hand that holds the channel guide or the remote: as drawn, and the
  *  tones offered, light to dark. */
 const HAND_DEFAULT = "#D9A078";
 const HAND_TONES = [["Very light", "#F3CFB3"], ["Light", "#E6B591"], ["Medium", HAND_DEFAULT],
@@ -2092,13 +2109,15 @@ function handColor(text) {
   return /^[0-9A-F]{6}$/.test(hex) ? `#${hex}` : HAND_DEFAULT;
 }
 
-/** The hand's skin colour, for TVs whose guide a hand holds up. */
+/** The hand's skin colour, for TVs whose guide or remote a hand holds. */
 function handFields() {
-  if (!(info.tvs || []).find((t) => t.name === model.youtube.tv)?.hand) return [];
+  const tv = (info.tvs || []).find((t) => t.name === model.youtube.tv);
+  if (!tv?.hand) return [];
   const now = model.youtube.hand;
   return [
-    el("h2", {}, "Hand holding the channel guide"),
-    el("p", {}, "Click the middle of the TV's channel dial to see it."),
+    el("h2", {}, tv.remote ? "Hand holding the remote" : "Hand holding the channel guide"),
+    el("p", {}, tv.remote ? "Click the remote at the TV's base to see it."
+      : "Click the middle of the TV's channel dial to see it."),
     el("div", { class: "tones" }, HAND_TONES.map(([name, color]) =>
       el("button", { class: color === now ? "on" : "", title: name, ariaLabel: name,
         ariaPressed: String(color === now), style: `background: ${color}`,
@@ -2668,9 +2687,62 @@ function sceneCard(scene, shown) {
       el("button", { onclick: () => deleteScene(scene) }, "Delete")));
 }
 
+/** The themes: the look each widget gets, and what it's called. */
+const THEMES = [
+  { name: "jelly", label: "Jelly", about: "See-through electronics in candy colours" },
+  { name: "brat", label: "Brat", about: "Lime, black and pink, from the cyber 2000s" },
+];
+
+/** The settings `m` with every widget in the theme `name`, in front of
+ *  `image`. Where the widgets are stays the same. */
+function withTheme(m, name, image) {
+  const all = JSON.parse(JSON.stringify(m));
+  Object.assign(all, { image, image_fit: "fill", transparent: false });
+  all.youtube.tv = name;
+  all.panel.style = name;
+  for (const l of all.layouts) {
+    Object.assign(l, { background: null, imageMode: "inherit", image: "",
+      image_fit: null, image_zoom: null, image_offset: [0, 0] });
+    for (const w of l.widgets) {
+      if (STYLED.includes(w.kind) && !THEME_KEEPS.includes(w.style)) w.style = name;
+    }
+  }
+  return all;
+}
+
+/** Looks that fit every theme, so a theme leaves them as they are. */
+const THEME_KEEPS = ["dock", "cd-player"];
+
+/** Puts a theme on every monitor. */
+async function applyTheme(theme) {
+  try {
+    const res = await (await api("/api/theme/import", theme.name)).json();
+    if (!res.ok) throw new Error(res.error);
+    model = withTheme(model, theme.name, res.path);
+    changed();
+    toast(`${theme.label} is on everything. Save to see it on the desktop.`);
+  } catch (e) {
+    banner(`Can't use ${theme.label}: ${e.message}`);
+  }
+}
+
+function themeSection() {
+  return [
+    el("h2", {}, "Themes"),
+    el("p", {}, "A theme changes every widget's look and the wallpaper. Your widgets stay "
+      + "where they are. Save what's set up now as a scene first to be able to go back to it."),
+    ...THEMES.map((theme) => el("div", { class: "card scene" },
+      miniDesk(withTheme(model, theme.name, THEME_PICTURE + theme.name)),
+      el("div", { class: "title" }, el("h2", {}, theme.label)),
+      el("p", {}, theme.about),
+      el("div", { class: "wrap" },
+        el("button", { onclick: () => applyTheme(theme) }, `Use ${theme.label}`)))),
+  ];
+}
+
 function paneScenes() {
   if (scenes.error) {
-    return [el("h2", {}, "Scenes"), el("p", {}, "The scenes can't be read: " + scenes.error)];
+    return [...themeSection(), el("h2", {}, "Scenes"), el("p", {}, "The scenes can't be read: " + scenes.error)];
   }
   const shown = sceneShown();
   if (waitingScene && (shown || !sceneNamed(waitingScene))) waitingScene = null;
@@ -2689,6 +2761,7 @@ function paneScenes() {
         oninput: (e) => { sceneName = e.target.value; add.disabled = !sceneName.trim(); },
         onkeydown: (e) => { if (e.key === "Enter") addScene(); } }),
       add),
+    ...themeSection(),
   ];
 }
 

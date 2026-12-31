@@ -35,21 +35,25 @@ wallpaper shows through), with widgets placed by a layout per monitor:
   server's voice channels, and which friends are online.
 - **Music visualizer** (optional): 32 bands from 20 Hz to 20 kHz for
   whatever your speakers play, with the song's art, title and artist.
-  Plain, or as a record player, pocket cassette player, cassette deck or
-  8-track player, whose buttons work the TV.
+  Plain, or as a record player, pocket cassette player, cassette deck,
+  8-track player, portable CD player or pocket music player, whose buttons
+  work the TV.
 - **TV** (optional): YouTube, Twitch, Kick and other sites, playing
   behind your icons on a vintage TV (or your own, or none) whose dials
   change the channel and the volume. The player is a separate program that uses
   Windows' own WebView2 (about 300 MB), only while a video is open.
-- **Weather:** your area or a place you pick, as a newspaper, a hologram
-  or a TV channel.
-- **Clocks:** wall clocks, a flip clock and futuristic ones.
+- **Weather:** your area or a place you pick, as a newspaper, on a
+  screen or as a TV channel.
+- **Clocks:** wall clocks, a flip clock, futuristic ones and a speaker dock
+  with a music player in it.
 - **Guides** (optional): a book that opens your notes, PDFs and web pages
   in a reader beside your work.
 - **For the desk and shelf:** lamps that switch on and off, a mug to sip
   from, a telephone, and books that each hold a note.
 
-Most have a retro and a futuristic look, and **scenes** switch between
+Most have a retro and a futuristic look and two from the 2000s
+(see-through candy plastic, and lime and black). A **theme** puts one of
+those on everything, wallpaper included, and **scenes** switch between
 whole setups in a click.
 
 Everything glides smoothly while your PC has room and eases off when

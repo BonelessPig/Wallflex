@@ -8,6 +8,23 @@ patch number (0.x.**y**) for fixes only.
 
 ## [Unreleased]
 
+### Added
+
+- Two looks from the 2000s for every widget: `jelly`, see-through
+  electronics in candy colours, and `brat`, lime with black and pink.
+  Among them are a click-wheel player, a lava lamp, a plasma ball, a flip
+  phone and stacks of disc cases.
+- **Themes** in the settings app's Scenes tab: one click puts either look
+  on every widget, with a wallpaper to match.
+- A portable CD player for the visualizer (`style = "cd-player"`), whose
+  disc you can take out and scratch.
+- A digital clock with speakers and a pocket music player standing in it
+  (`style = "dock"`).
+- The two new TVs have a remote instead of dials and buttons. It lies at
+  the TV's base: click it and a hand pulls it up, with a number pad, a
+  channel and volume wheel and everything else on it. Your own TVs can
+  have it too (`remote`).
+
 ## [0.8.0] - 2026-12-30
 
 ### Added

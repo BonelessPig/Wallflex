@@ -19,7 +19,7 @@ const KIND: Kind = Kind {
     built_in: &BUILT_IN,
 };
 /// The built-in players: name, description file and picture.
-const BUILT_IN: [skin::BuiltIn; 5] = [
+const BUILT_IN: [skin::BuiltIn; 8] = [
     (
         "turntable",
         include_str!("../assets/players/turntable.toml"),
@@ -44,6 +44,21 @@ const BUILT_IN: [skin::BuiltIn; 5] = [
         "hologram",
         include_str!("../assets/players/hologram.toml"),
         include_bytes!("../assets/players/hologram.png"),
+    ),
+    (
+        "jelly",
+        include_str!("../assets/players/jelly.toml"),
+        include_bytes!("../assets/players/jelly.png"),
+    ),
+    (
+        "brat",
+        include_str!("../assets/players/brat.toml"),
+        include_bytes!("../assets/players/brat.png"),
+    ),
+    (
+        "cd-player",
+        include_str!("../assets/players/cd-player.toml"),
+        include_bytes!("../assets/players/cd-player.png"),
     ),
 ];
 /// What's behind a tape or record unless the description says.
@@ -424,11 +439,29 @@ mod tests {
             ),
             ("eight-track", &[]),
             ("hologram", &[]),
+            (
+                "jelly",
+                &[Button::PlayStop, Button::Rewind, Button::Forward],
+            ),
+            ("brat", &[Button::PlayStop, Button::Rewind, Button::Forward]),
+            (
+                "cd-player",
+                &[
+                    Button::PlayStop,
+                    Button::Rewind,
+                    Button::Forward,
+                    Button::Eject,
+                ],
+            ),
         ] {
             let spec = load(&Choice::named(name)).unwrap().spec;
             let found: Vec<_> = spec.keys.iter().map(|k| k.button).collect();
             assert_eq!(found, buttons, "{name}");
-            assert!(spec.tape.is_some() != spec.disc.is_some(), "{name}");
+            let loads = usize::from(spec.tape.is_some())
+                .saturating_add(usize::from(spec.disc.is_some()));
+            // These two have their music built in.
+            let holds = usize::from(!["jelly", "brat"].contains(&name));
+            assert_eq!(loads, holds, "{name}");
         }
     }
 

@@ -16,10 +16,12 @@ use crate::skin::NONE;
 mod books;
 mod lamp;
 mod mug;
+mod phone;
 
 pub use books::Look as Books;
 pub use lamp::Look as Lamp;
 pub use mug::Look as Mug;
+pub use phone::Look as Phone;
 
 /// One of the things.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,16 +33,9 @@ pub enum Prop {
     /// Books, or crystals, each with a note in it.
     Books(Books),
     /// A telephone.
-    Phone,
+    Phone(Phone),
 }
 
-/// The telephone's picture.
-const PHONE: Art = Art {
-    png: include_bytes!("../../assets/props/phone.png"),
-    area: area(4.0, 0.0, 240.0, 158.0),
-};
-/// The telephone widget's size: it needs some room to rattle.
-const PHONE_SIZE: (f64, f64) = (244.0, 158.0);
 /// How long it rings, in seconds.
 const RING: f64 = 1.8;
 /// How long each of its two rings takes, with the pause after it.
@@ -77,17 +72,25 @@ const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
 
 impl Prop {
     /// Each of them, with the config's kind and style for it.
-    pub const ALL: [(Self, &'static str, &'static str); 10] = [
+    pub const ALL: [(Self, &'static str, &'static str); 18] = [
         (Self::Lamp(Lamp::Banker), "lamp", NONE),
         (Self::Lamp(Lamp::Ring), "lamp", "ring"),
         (Self::Lamp(Lamp::Tube), "lamp", "tube"),
         (Self::Lamp(Lamp::Terrarium), "lamp", "terrarium"),
+        (Self::Lamp(Lamp::Lava), "lamp", "jelly"),
+        (Self::Lamp(Lamp::Plasma), "lamp", "brat"),
         (Self::Mug(Mug::Mug), "mug", NONE),
         (Self::Mug(Mug::Cup), "mug", "hologram"),
+        (Self::Mug(Mug::Tumbler), "mug", "jelly"),
+        (Self::Mug(Mug::Lime), "mug", "brat"),
         (Self::Books(Books::Row), "books", NONE),
         (Self::Books(Books::Pile), "books", "pile"),
         (Self::Books(Books::Crystals), "books", "crystals"),
-        (Self::Phone, "phone", NONE),
+        (Self::Books(Books::Cases), "books", "jelly"),
+        (Self::Books(Books::Stack), "books", "brat"),
+        (Self::Phone(Phone::Rotary), "phone", NONE),
+        (Self::Phone(Phone::Clear), "phone", "jelly"),
+        (Self::Phone(Phone::Flip), "phone", "brat"),
     ];
 
     /// The one the config calls this; `None` if it isn't one of these
@@ -118,7 +121,7 @@ impl Prop {
             Self::Lamp(look) => Some(lamp::art(look)),
             Self::Mug(look) => Some(mug::art(look)),
             Self::Books(_) => None,
-            Self::Phone => Some(PHONE),
+            Self::Phone(look) => Some(phone::art(look)),
         }
     }
 
@@ -128,7 +131,7 @@ impl Prop {
             Self::Lamp(look) => lamp::size(look),
             Self::Mug(_) => mug::SIZE,
             Self::Books(look) => books::size(look),
-            Self::Phone => PHONE_SIZE,
+            Self::Phone(look) => phone::size(look),
         }
     }
 
@@ -285,7 +288,7 @@ impl Props {
                 }
                 true
             }
-            Prop::Phone => {
+            Prop::Phone(_) => {
                 // Another click quiets it.
                 item.ring = item.ring.is_none().then_some(0.0);
                 false
@@ -370,9 +373,9 @@ impl Props {
             Prop::Books(look) => {
                 books::draw(pen, look, &item.notes, pointed, hit);
             }
-            Prop::Phone => {
+            Prop::Phone(look) => {
                 self.draw_art(pen, prop, item.ring.map_or(0.0, rattle));
-                pen.hit(PHONE.area, hit(0));
+                pen.hit(phone::art(look).area, hit(0));
             }
         }
     }
@@ -415,7 +418,10 @@ fn rattle(seconds: f64) -> f64 {
 const CORNERS: u32 = 40;
 
 /// The corners of an ellipse with these radii.
-fn ellipse((x, y): (f64, f64), (across, down): (f64, f64)) -> Vec<(f64, f64)> {
+pub(super) fn ellipse(
+    (x, y): (f64, f64),
+    (across, down): (f64, f64),
+) -> Vec<(f64, f64)> {
     (0..CORNERS)
         .map(|corner| {
             let turn = f64::from(corner) / f64::from(CORNERS);
@@ -443,7 +449,7 @@ fn turned(
 mod tests {
     use std::time::Duration;
 
-    use super::{Books, Kept, Lamp, Mug, Prop, Props, mug};
+    use super::{Books, Kept, Lamp, Mug, Phone, Prop, Props, mug};
     use crate::canvas::Canvas;
     use crate::color::Rgb;
     use crate::skin::NONE;
@@ -451,6 +457,7 @@ mod tests {
 
     const LAMP: Prop = Prop::Lamp(Lamp::Banker);
     const MUG: Prop = Prop::Mug(Mug::Mug);
+    const PHONE: Prop = Prop::Phone(Phone::Rotary);
 
     fn placed(places: &[&str]) -> Props {
         let mut props = Props::default();
@@ -516,12 +523,12 @@ mod tests {
     #[test]
     fn a_telephone_rings_for_a_while() {
         let mut props = placed(&["A phone"]);
-        assert!(!props.click(Prop::Phone, 0), "nothing to keep");
+        assert!(!props.click(PHONE, 0), "nothing to keep");
         assert!(props.is_moving());
         props.advance(Duration::from_secs(5), true);
         assert!(!props.is_moving());
-        props.click(Prop::Phone, 0);
-        props.click(Prop::Phone, 0);
+        props.click(PHONE, 0);
+        props.click(PHONE, 0);
         assert!(!props.is_moving(), "quieted");
     }
 

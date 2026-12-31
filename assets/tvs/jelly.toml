@@ -1,0 +1,10 @@
+# The candy TV. "Your own TVs" in docs/SETUP.md explains these;
+# positions are in pixels of jelly.png.
+name = "Jelly (2000s, see-through)"
+screen = [120, 225, 960, 540]
+corner = 10
+controls = [114, 840, 879, 60]
+remote = [434, 1060, 332, 48]
+pointer = "#FFFFFF"
+power = [1062, 870, 24]
+buttons = "jelly"

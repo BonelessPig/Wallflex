@@ -1,7 +1,9 @@
 //! What the widgets that open something (the guides, the settings) share:
 //! they're a line icon, a leather book lying on its side to put on a
-//! wallpaper's desk or shelf, or the icon in light above a projector.
+//! wallpaper's desk or shelf, the icon in light above a projector, or on
+//! a button of see-through plastic.
 
+use super::gel::{self, Gel};
 use super::{Action, Align, INK, Pen, projector};
 use crate::canvas::{Area, Paint, mix};
 use crate::color::Rgb;
@@ -27,11 +29,19 @@ pub enum Look {
     Book,
     /// The icon in light, above a small projector.
     Hologram,
+    /// The icon on a shiny plastic button.
+    Gel(Gel),
 }
 
 impl Look {
     /// Each of them.
-    pub const ALL: [Self; 3] = [Self::Icon, Self::Book, Self::Hologram];
+    pub const ALL: [Self; 5] = [
+        Self::Icon,
+        Self::Book,
+        Self::Hologram,
+        Self::Gel(Gel::Jelly),
+        Self::Gel(Gel::Brat),
+    ];
 
     /// The one the config calls `style`, if there is one.
     pub fn named(style: Option<&str>) -> Option<Self> {
@@ -39,7 +49,7 @@ impl Look {
             None | Some(crate::skin::NONE) => Some(Self::Icon),
             Some("book") => Some(Self::Book),
             Some("hologram") => Some(Self::Hologram),
-            Some(_) => None,
+            Some(style) => Gel::named(style).map(Self::Gel),
         }
     }
 }
@@ -95,6 +105,7 @@ pub fn size(look: Look) -> (f64, f64) {
         Look::Icon => (ICON, ICON),
         Look::Book => BOOK,
         Look::Hologram => projector::SIZE,
+        Look::Gel(_) => gel::BUTTON_SIZE,
     }
 }
 
@@ -191,6 +202,7 @@ mod tests {
     use super::{BODY, BOOK, ICON, Look};
     use crate::canvas::Canvas;
     use crate::color::Rgb;
+    use crate::widgets::gel::{self, Gel};
     use crate::widgets::projector;
     use crate::widgets::{Action, Dashboard, Hit, Widget};
 
@@ -200,7 +212,7 @@ mod tests {
     const SIDE: usize = 344;
 
     /// Each widget that opens something, and what a click on it is.
-    fn all() -> [(Widget, Action); 6] {
+    fn all() -> [(Widget, Action); 8] {
         [
             (Widget::Guides(Look::Icon), Action::OpenGuides),
             (Widget::Guides(Look::Book), Action::OpenGuides),
@@ -208,6 +220,8 @@ mod tests {
             (Widget::Settings(Look::Book), Action::OpenSettings),
             (Widget::Guides(Look::Hologram), Action::OpenGuides),
             (Widget::Settings(Look::Hologram), Action::OpenSettings),
+            (Widget::Guides(Look::Gel(Gel::Jelly)), Action::OpenGuides),
+            (Widget::Settings(Look::Gel(Gel::Brat)), Action::OpenSettings),
         ]
     }
 
@@ -231,6 +245,10 @@ mod tests {
                 Widget::Guides(Look::Hologram)
                 | Widget::Settings(Look::Hologram) => {
                     (projector::SIZE, projector::SIZE.0)
+                }
+                Widget::Guides(Look::Gel(_))
+                | Widget::Settings(Look::Gel(_)) => {
+                    (gel::BUTTON_SIZE, gel::BUTTON_SIZE.0)
                 }
                 _ => ((ICON, ICON), ICON),
             };

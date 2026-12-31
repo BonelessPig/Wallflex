@@ -13,6 +13,7 @@ use crate::color::Rgb;
 use crate::image::Image;
 use crate::player::Shape;
 use crate::skin::{self, Choice, Kind, Meter, Spot, area, color, scaled, spot};
+use crate::widgets::{Gel, Glass};
 
 /// The TV shown unless the config says otherwise.
 pub const DEFAULT: &str = "vintage";
@@ -23,7 +24,7 @@ const KIND: Kind = Kind {
     built_in: &BUILT_IN,
 };
 /// The built-in TVs: name, description file and picture.
-const BUILT_IN: [skin::BuiltIn; 2] = [
+const BUILT_IN: [skin::BuiltIn; 4] = [
     (
         "vintage",
         include_str!("../assets/tvs/vintage.toml"),
@@ -33,6 +34,16 @@ const BUILT_IN: [skin::BuiltIn; 2] = [
         "hologram",
         include_str!("../assets/tvs/hologram.toml"),
         include_bytes!("../assets/tvs/hologram.png"),
+    ),
+    (
+        "jelly",
+        include_str!("../assets/tvs/jelly.toml"),
+        include_bytes!("../assets/tvs/jelly.png"),
+    ),
+    (
+        "brat",
+        include_str!("../assets/tvs/brat.toml"),
+        include_bytes!("../assets/tvs/brat.png"),
     ),
 ];
 /// Heights a screen may have, as shares of its width. `YouTube` wants
@@ -56,6 +67,23 @@ pub enum Buttons {
     Ivory,
     /// Glowing outlines in the pointers' colour.
     Glow,
+    /// Shiny candy-coloured ones.
+    Jelly,
+    /// Lime ones.
+    Brat,
+}
+
+impl Buttons {
+    /// The glass the channel guide is on, for a TV with these; `None` for
+    /// paper.
+    pub fn glass(self) -> Option<Glass> {
+        match self {
+            Self::Plain | Self::Ivory => None,
+            Self::Glow => Some(Glass::Hologram),
+            Self::Jelly => Some(Glass::Gel(Gel::Jelly)),
+            Self::Brat => Some(Glass::Gel(Gel::Brat)),
+        }
+    }
 }
 
 /// A TV's description and its picture file, not yet decoded.
@@ -82,6 +110,8 @@ pub struct Spec {
     channel_dial: Option<Spot>,
     /// The dial that changes the volume.
     volume_dial: Option<Spot>,
+    /// Where its remote lies.
+    remote: Option<Area>,
     /// The power button.
     power: Option<Spot>,
     /// Where bars move with the sound.
@@ -139,6 +169,19 @@ impl Spec {
         let scale = self.scale(width);
         let dial = |dial: Option<Spot>| dial.map(|d| d.scaled(scale));
         (dial(self.channel_dial), dial(self.volume_dial))
+    }
+
+    /// Where its remote lies, in units, if it has one: then what works it
+    /// is on that.
+    pub fn remote(&self, width: u16) -> Option<Area> {
+        Some(scaled(self.remote?, self.scale(width)))
+    }
+
+    /// Whether a hand holds something up over it: the printed channel
+    /// guide or the remote.
+    pub fn has_hand(&self) -> bool {
+        self.remote.is_some()
+            || (self.channel_dial.is_some() && self.buttons.glass().is_none())
     }
 
     /// Whether it has a power button.
@@ -219,6 +262,9 @@ struct RawTv {
     channel_dial: Option<[u32; 3]>,
     /// Middle (across, down) and radius of the volume dial.
     volume_dial: Option<[u32; 3]>,
+    /// Where its remote lies: left, top, width and height. It has the
+    /// buttons then.
+    remote: Option<[u32; 4]>,
     /// Middle (across, down) and radius of the power button.
     power: Option<[u32; 3]>,
     /// Left, top, width and height of the bars that move with the sound.
@@ -234,7 +280,8 @@ struct RawTv {
     backing: Option<u8>,
     /// The colour of the dials' pointers, `"#RRGGBB"`.
     pointer: Option<String>,
-    /// How the buttons look: `"plain"`, `"ivory"` or `"glow"`.
+    /// How the buttons look: `"plain"`, `"ivory"`, `"glow"`, `"jelly"` or
+    /// `"brat"`.
     #[serde(default)]
     buttons: Buttons,
 }
@@ -260,6 +307,10 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
     let channel_dial = dial("channel_dial", raw.channel_dial)?;
     let volume_dial = dial("volume_dial", raw.volume_dial)?;
     let power = dial("power", raw.power)?;
+    let remote = raw
+        .remote
+        .map(|remote| area("remote", remote, size))
+        .transpose()?;
     let bars = raw.bars.map(|b| area("bars", b, size)).transpose()?;
     if raw.folds_into.is_some_and(|y| y == 0 || y >= size.1) {
         return Err("folds_into isn't inside its picture".to_owned());
@@ -282,6 +333,7 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
         controls,
         channel_dial,
         volume_dial,
+        remote,
         power,
         bars,
         meter,
@@ -307,7 +359,9 @@ mod tests {
             let source = load(&Choice::new(name).unwrap()).unwrap();
             assert!(source.spec.controls(400).is_some());
             let (channel, volume) = source.spec.dials(400);
-            assert!(channel.is_some() && volume.is_some());
+            let has_remote = source.spec.remote(400).is_some();
+            assert_ne!(channel.is_some(), has_remote);
+            assert_ne!(volume.is_some(), has_remote);
             assert!(source.spec.power(400).is_some());
         }
         assert_eq!(list(None).len(), BUILT_IN.len());
@@ -352,6 +406,7 @@ mod tests {
             "name = \"T\"\nscreen = [0, 0, 160, 90]\nbars_lamps = 1",
             "name = \"T\"\nscreen = [0, 0, 160, 90]\nbuttons = \"x\"",
             "name = \"T\"\nscreen = [0, 0, 160, 90]\nchannel_dial = [9, 9, 0]",
+            "name = \"T\"\nscreen = [0, 0, 160, 90]\nremote = [9000, 0, 20, 9]",
         ] {
             assert!(parse(text, &picture).is_err(), "{text}");
         }
@@ -385,7 +440,7 @@ mod tests {
         choice.set_base_dir(&dir);
         let loaded = load(&choice).map(|s| s.spec.label);
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(names, ["vintage", "hologram", "mine"]);
+        assert_eq!(names, ["vintage", "hologram", "jelly", "brat", "mine"]);
         assert_eq!(loaded, Ok("Mine".to_owned()));
     }
 }

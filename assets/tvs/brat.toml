@@ -1,0 +1,11 @@
+# The lime TV. "Your own TVs" in docs/SETUP.md explains these;
+# positions are in pixels of brat.png.
+name = "Brat (2000s cyber)"
+screen = [120, 165, 960, 540]
+corner = 4
+controls = [108, 769, 894, 60]
+remote = [780, 1066, 332, 48]
+pointer = "#FF4FB8"
+power = [1065, 800, 24]
+bars_color = "#8ACE00"
+buttons = "brat"

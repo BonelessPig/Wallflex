@@ -4,6 +4,8 @@
 use super::{Area, INK, Paint, Pen, QUIET, Rgb};
 use crate::canvas::mix;
 use crate::tv::Buttons;
+use crate::widgets::gel::{self, Gel, Tint};
+use crate::widgets::props::ellipse;
 
 /// How big a push button is, as a share of the row's height.
 const CAP: f64 = 0.46;
@@ -62,6 +64,9 @@ const ENGRAVED: (Rgb, Rgb) = (
         b: 0x14,
     },
 );
+/// The shine on a plastic button: how far over its middle, and its radii,
+/// as shares of the button's size.
+const GEL_SHINE: (f64, f64, f64) = (0.42, 0.66, 0.42);
 /// Points a circle is drawn through.
 const CIRCLE_STEPS: u32 = 20;
 
@@ -208,6 +213,17 @@ impl Icon {
         }
     }
 
+    /// The colour of its button in candy.
+    fn tint(self) -> Tint {
+        match self {
+            Self::Search | Self::Quieter | Self::Louder => gel::TANGERINE,
+            Self::Browse | Self::Down | Self::Up => gel::LEAF,
+            Self::Paste | Self::Stop => gel::BERRY,
+            Self::SignIn | Self::Back => gel::BLUE,
+            Self::Mirror => gel::GRAPE,
+        }
+    }
+
     /// Draws just the icon, `size` from its middle to each side.
     fn draw(
         self,
@@ -287,7 +303,46 @@ pub fn draw(
             icon.draw(pen, centre, size, (GLOW_WEIGHT.1, glow));
             icon.draw(pen, centre, size, (GLOW_WEIGHT.0, line));
         }
+        Buttons::Jelly => {
+            draw_gel(pen, (centre, half), icon, Gel::Jelly, hovered);
+        }
+        Buttons::Brat => {
+            draw_gel(pen, (centre, half), icon, Gel::Brat, hovered);
+        }
     }
+}
+
+/// Draws a button of plastic, `half` from its middle to each side.
+fn draw_gel(
+    pen: &mut Pen<'_, '_>,
+    (centre, half): ((f64, f64), f64),
+    icon: Icon,
+    gel: Gel,
+    hovered: bool,
+) {
+    let tint = gel.tint(icon.tint());
+    let body = if hovered {
+        mix(INK, tint.body, 0.3)
+    } else {
+        tint.body
+    };
+    let (x, y) = centre;
+    pen.circle(centre, half * 0.96, tint.deep, 1.0);
+    pen.circle(centre, half * 0.88, body, 1.0);
+    let light = Paint {
+        color: tint.light,
+        alpha: 0.8,
+    };
+    pen.glow((x, y + half * 0.45), (half * 0.7, half * 0.42), light);
+    let paint = Paint {
+        color: gel.print(),
+        alpha: 1.0,
+    };
+    icon.draw(pen, centre, half * SIGN, (WEIGHT, paint));
+    let (up, across, down) = GEL_SHINE;
+    let gloss = ellipse((x, y - half * up), (half * across, half * down));
+    let color = INK;
+    pen.polygon(&gloss, Paint { color, alpha: 0.35 });
 }
 
 #[cfg(test)]

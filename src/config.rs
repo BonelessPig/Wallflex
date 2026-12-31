@@ -18,8 +18,8 @@ use crate::source::{Channel, Lineup, Source};
 use crate::tv;
 use crate::weather::{self, Units};
 use crate::widgets::{
-    BookLook, CameraLook, ClockLook, Content, PANE_NAMES, Parts, Prop,
-    WeatherLook, Widget, YOUTUBE_DEFAULT_WIDTH, YOUTUBE_WIDTH_RANGE,
+    BookLook, CameraLook, ClockLook, Content, Glass, Parts, Prop, WeatherLook,
+    Widget, YOUTUBE_DEFAULT_WIDTH, YOUTUBE_WIDTH_RANGE,
 };
 
 /// The commented default config, written on first run.
@@ -1106,14 +1106,16 @@ fn parse_widget(
         ("settings", None) => {
             Widget::Settings(book_look(raw.style.as_deref())?)
         }
-        ("camera", None) => {
-            Widget::Camera(CameraLook::named(raw.style.as_deref()).ok_or_else(
-                || "style isn't \"hologram\" or \"none\"".to_owned(),
-            )?)
-        }
+        ("camera", None) => Widget::Camera(
+            CameraLook::named(raw.style.as_deref()).ok_or_else(|| {
+                "style isn't \"hologram\", \"jelly\", \"brat\" or \"none\""
+                    .to_owned()
+            })?,
+        ),
         ("weather", None) => Widget::Weather(
             WeatherLook::named(raw.style.as_deref()).ok_or_else(|| {
-                "style isn't \"newspaper\" or \"hologram\"".to_owned()
+                "style isn't \"newspaper\", \"hologram\", \"jelly\" or \"brat\""
+                    .to_owned()
             })?,
         ),
         ("youtube", None) => {
@@ -1178,17 +1180,22 @@ fn parse_widget(
 /// The look a guides or settings widget's `style` asks for.
 fn book_look(style: Option<&str>) -> Result<BookLook, String> {
     BookLook::named(style).ok_or_else(|| {
-        "style isn't \"book\", \"hologram\" or \"none\"".to_owned()
+        "style isn't \"book\", \"hologram\", \"jelly\", \"brat\" or \"none\""
+            .to_owned()
     })
 }
 
 /// The widget showing `content` with this `style`: plain, or on a pane.
 fn paned(content: Content, style: Option<&str>) -> Result<Widget, String> {
-    let (name, _) = PANE_NAMES;
     match style {
         None | Some(crate::skin::NONE) => Ok(content.widget()),
-        Some(style) if style == name => Ok(Widget::Pane(content)),
-        Some(_) => Err(format!("style isn't \"{name}\" or \"none\"")),
+        Some(style) => {
+            let glass = Glass::named(style).ok_or_else(|| {
+                let names = Glass::ALL.map(Glass::name);
+                format!("style isn't one of: none, {}", names.join(", "))
+            })?;
+            Ok(Widget::Pane(content, glass))
+        }
     }
 }
 
@@ -1255,7 +1262,8 @@ mod tests {
     use crate::color::Rgb;
     use crate::geometry::Rect;
     use crate::widgets::{
-        BookLook, CameraLook, ClockLook, Content, WeatherLook, Widget,
+        BookLook, CameraLook, ClockLook, Content, Gel, Glass, WeatherLook,
+        Widget,
     };
 
     const MONITOR: Rect = Rect {
@@ -1608,6 +1616,7 @@ x = 5";
         assert!(is("style = \"none\"", BookLook::Icon));
         assert!(is("style = \"book\"", BookLook::Book));
         assert!(is("style = \"hologram\"", BookLook::Hologram));
+        assert!(is("style = \"jelly\"", BookLook::Gel(Gel::Jelly)));
         assert!(kind("style = \"cassette\"").is_err());
     }
 
@@ -1627,13 +1636,19 @@ x = 5";
         ] {
             let name = format!("kind = \"{name}\"\n");
             let on = kind(&(name.clone() + pane));
-            assert_eq!(on, Ok(Widget::Pane(content)));
+            assert_eq!(on, Ok(Widget::Pane(content, Glass::Hologram)));
+            for glass in Glass::ALL {
+                let style = format!("style = \"{}\"", glass.name());
+                let on = kind(&(name.clone() + &style));
+                assert_eq!(on, Ok(Widget::Pane(content, glass)));
+            }
             let off = kind(&(name.clone() + "style = \"none\""));
             assert_eq!(off, Ok(content.widget()));
             assert!(kind(&(name + "style = \"book\"")).is_err());
         }
         let gpu = kind(&format!("kind = \"gpu\"\ngpu = 2\n{pane}"));
-        assert_eq!(gpu, Ok(Widget::Pane(Content::Gpu(1))));
+        let second = Widget::Pane(Content::Gpu(1), Glass::Hologram);
+        assert_eq!(gpu, Ok(second));
         assert!(kind(&format!("kind = \"panel\"\n{pane}")).is_err());
         assert!(kind(&format!("kind = \"youtube\"\n{pane}")).is_err());
     }
@@ -1729,7 +1744,8 @@ x = 5";
         assert_eq!(settings.weather.place, place);
         assert_eq!(settings.weather.units, Some(Units::Celsius));
         let widget = settings.layouts[0].widgets[0].widget;
-        assert_eq!(widget, Widget::Weather(WeatherLook::Hologram));
+        let pane = WeatherLook::Pane(Glass::Hologram);
+        assert_eq!(widget, Widget::Weather(pane));
         for bad in [
             "place = \"Leeds\"",
             "latitude = 53.8\nlongitude = -1.55",

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 1920 1080">
+<!-- The Brat theme's wallpaper. Original artwork, same licence as the rest.
+     tools\render-tv.ps1 brat wallpapers turns it into brat.png. -->
+<defs><radialGradient id="i1" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#b6f000" stop-opacity="0.9"/><stop offset="1" stop-color="#b6f000" stop-opacity="0"/></radialGradient>
+<radialGradient id="i2" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#5f9a00" stop-opacity="0.9"/><stop offset="1" stop-color="#5f9a00" stop-opacity="0"/></radialGradient>
+<linearGradient id="i3" x2="0.25" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="1"/><stop offset="0.3" stop-color="#8f9a9f" stop-opacity="1"/><stop offset="0.46" stop-color="#2c3336" stop-opacity="1"/><stop offset="0.52" stop-color="#eef6d8" stop-opacity="1"/><stop offset="0.78" stop-color="#b6e650" stop-opacity="1"/><stop offset="1" stop-color="#f4ffe0" stop-opacity="1"/></linearGradient>
+<filter id="b9" x="-.5" y="-.5" width="2" height="2"><feGaussianBlur stdDeviation="9"/></filter>
+<filter id="b3_2" x="-.5" y="-.5" width="2" height="2"><feGaussianBlur stdDeviation="3.2"/></filter></defs>
+<rect width="1920" height="1080" fill="#8ace00"/>
+<circle cx="420" cy="160" r="760" fill="url(#i1)"/>
+<circle cx="1600" cy="980" r="820" fill="url(#i2)"/>
+<path d="M144 760L-4080 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M178 760L-3870 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M212 760L-3660 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M246 760L-3450 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M280 760L-3240 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M314 760L-3030 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M348 760L-2820 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M382 760L-2610 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M416 760L-2400 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M450 760L-2190 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M484 760L-1980 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M518 760L-1770 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M552 760L-1560 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M586 760L-1350 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M620 760L-1140 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M654 760L-930 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M688 760L-720 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M722 760L-510 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M756 760L-300 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M790 760L-90 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M824 760L120 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M858 760L330 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M892 760L540 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M926 760L750 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M960 760L960 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M994 760L1170 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1028 760L1380 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1062 760L1590 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1096 760L1800 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1130 760L2010 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1164 760L2220 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1198 760L2430 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1232 760L2640 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1266 760L2850 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1300 760L3060 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1334 760L3270 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1368 760L3480 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1402 760L3690 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1436 760L3900 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1470 760L4110 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1504 760L4320 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1538 760L4530 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1572 760L4740 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1606 760L4950 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1640 760L5160 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1674 760L5370 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1708 760L5580 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1742 760L5790 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M1776 760L6000 1080" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M0 760H1920" stroke="#0a0d07" stroke-width="1.0" opacity=".34"/>
+<path d="M0 766H1920" stroke="#0a0d07" stroke-width="1.2" opacity=".34"/>
+<path d="M0 783H1920" stroke="#0a0d07" stroke-width="1.4" opacity=".34"/>
+<path d="M0 810H1920" stroke="#0a0d07" stroke-width="1.6" opacity=".34"/>
+<path d="M0 846H1920" stroke="#0a0d07" stroke-width="1.8" opacity=".34"/>
+<path d="M0 891H1920" stroke="#0a0d07" stroke-width="2.0" opacity=".34"/>
+<path d="M0 945H1920" stroke="#0a0d07" stroke-width="2.2" opacity=".34"/>
+<path d="M0 1008H1920" stroke="#0a0d07" stroke-width="2.4" opacity=".34"/>
+<path d="M0 1080H1920" stroke="#0a0d07" stroke-width="2.6" opacity=".34"/>
+<path d="M250.00 110.00L271.50 278.50L440.00 300.00L271.50 321.50L250.00 490.00L228.50 321.50L60.00 300.00L228.50 278.50Z" fill="#0a0d07" opacity=".35" transform="translate(10 14)" filter="url(#b9)"/><path d="M250.00 110.00L271.50 278.50L440.00 300.00L271.50 321.50L250.00 490.00L228.50 321.50L60.00 300.00L228.50 278.50Z" fill="url(#i3)" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M1690.00 120.00L1704.71 235.29L1820.00 250.00L1704.71 264.71L1690.00 380.00L1675.29 264.71L1560.00 250.00L1675.29 235.29Z" fill="#0a0d07" opacity=".35" transform="translate(10 14)" filter="url(#b9)"/><path d="M1690.00 120.00L1704.71 235.29L1820.00 250.00L1704.71 264.71L1690.00 380.00L1675.29 264.71L1560.00 250.00L1675.29 235.29Z" fill="url(#i3)" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M1590.00 620.00L1613.76 806.24L1800.00 830.00L1613.76 853.76L1590.00 1040.00L1566.24 853.76L1380.00 830.00L1566.24 806.24Z" fill="#0a0d07" opacity=".35" transform="translate(10 14)" filter="url(#b9)"/><path d="M1590.00 620.00L1613.76 806.24L1800.00 830.00L1613.76 853.76L1590.00 1040.00L1566.24 853.76L1380.00 830.00L1566.24 806.24Z" fill="url(#i3)" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M420.00 810.00L428.91 891.09L510.00 900.00L428.91 908.91L420.00 990.00L411.09 908.91L330.00 900.00L411.09 891.09Z" fill="#0a0d07" opacity=".35" transform="translate(10 14)" filter="url(#b9)"/><path d="M420.00 810.00L428.91 891.09L510.00 900.00L428.91 908.91L420.00 990.00L411.09 908.91L330.00 900.00L411.09 891.09Z" fill="url(#i3)" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M1330.00 96.00L1335.35 144.65L1384.00 150.00L1335.35 155.35L1330.00 204.00L1324.65 155.35L1276.00 150.00L1324.65 144.65Z" fill="#0a0d07" opacity=".35" transform="translate(10 14)" filter="url(#b9)"/><path d="M1330.00 96.00L1335.35 144.65L1384.00 150.00L1335.35 155.35L1330.00 204.00L1324.65 155.35L1276.00 150.00L1324.65 144.65Z" fill="url(#i3)" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M90.00 640.00L95.94 694.06L150.00 700.00L95.94 705.94L90.00 760.00L84.06 705.94L30.00 700.00L84.06 694.06Z" fill="#0a0d07" opacity=".35" transform="translate(10 14)" filter="url(#b9)"/><path d="M90.00 640.00L95.94 694.06L150.00 700.00L95.94 705.94L90.00 760.00L84.06 705.94L30.00 700.00L84.06 694.06Z" fill="url(#i3)" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+<g transform="rotate(-24 1640 330)"><ellipse cx="1640" cy="330" rx="250" ry="70" fill="none" stroke="url(#i3)" stroke-width="15"/><ellipse cx="1640" cy="330" rx="250" ry="70" fill="none" stroke="#fff" stroke-width="2.5" opacity=".8"/></g>
+<g transform="rotate(18 330 640)"><ellipse cx="330" cy="640" rx="250" ry="70" fill="none" stroke="url(#i3)" stroke-width="15"/><ellipse cx="330" cy="640" rx="250" ry="70" fill="none" stroke="#fff" stroke-width="2.5" opacity=".8"/></g>
+<path d="M1120.00 830.00L1122.55 847.45L1140.00 850.00L1122.55 852.55L1120.00 870.00L1117.45 852.55L1100.00 850.00L1117.45 847.45Z" fill="#ff4fb8"/>
+<path d="M700.00 154.00L703.31 176.69L726.00 180.00L703.31 183.31L700.00 206.00L696.69 183.31L674.00 180.00L696.69 176.69Z" fill="#ff4fb8"/>
+<path d="M1800.00 538.00L1802.80 557.20L1822.00 560.00L1802.80 562.80L1800.00 582.00L1797.20 562.80L1778.00 560.00L1797.20 557.20Z" fill="#ff4fb8"/>
+<text x="960" y="585" font-size="190" text-anchor="middle" font-family="Arial Narrow,Arial" fill="#0a0d07" textLength="400" lengthAdjust="spacingAndGlyphs" filter="url(#b3_2)">brat</text>
+</svg>

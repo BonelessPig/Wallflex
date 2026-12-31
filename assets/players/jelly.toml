@@ -1,0 +1,15 @@
+# "Your own players" in docs/SETUP.md explains these; positions are in
+# pixels of jelly.png.
+name = "Jelly (2000s click wheel)"
+width = 215
+bars = [142, 400, 476, 124]
+bars_count = 16
+bars_lamps = 9
+title = [310, 212, 312, 54]
+artist = [310, 272, 312, 42]
+text = "#FFFFFF"
+cover = [142, 196, 150, 150]
+rewind = [176, 806, 108, 88]
+forward = [476, 806, 108, 88]
+play_stop = [326, 974, 108, 88]
+button_corner = 40

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="756" viewBox="-70 -238 140 252">
+<!-- A lava lamp, off. Original artwork, same licence as the rest.
+     tools\render-tv.ps1 lava props turns it into lava.png. -->
+<defs><filter id="b2_4" x="-.5" y="-.5" width="2" height="2"><feGaussianBlur stdDeviation="2.4"/></filter>
+<clipPath id="i1"><path d="M-36 -64H36Q30 -44 20 -34Q38 -10 44 2H-44Q-38 -10 -20 -34Q-30 -44 -36 -64Z"/></clipPath>
+<linearGradient id="i2" x2="0" y2="1"><stop offset="0" stop-color="#e6c8ff" stop-opacity="0.8"/><stop offset="0.22" stop-color="#9a4fe0" stop-opacity="0.7000000000000001"/><stop offset="0.75" stop-color="#9a4fe0" stop-opacity="0.6000000000000001"/><stop offset="1" stop-color="#45128c" stop-opacity="0.8"/></linearGradient>
+<pattern id="i3" width="2.5" height="2.5" patternUnits="userSpaceOnUse"><rect width="1.25" height="2.5" fill="#fff" opacity="0.1"/></pattern>
+<filter id="b2_25" x="-.5" y="-.5" width="2" height="2"><feGaussianBlur stdDeviation="2.25"/></filter>
+<filter id="b0_65" x="-.5" y="-.5" width="2" height="2"><feGaussianBlur stdDeviation="0.65"/></filter>
+<clipPath id="i4"><path d="M-22 -206H22Q46 -110 36 -62H-36Q-46 -110 -22 -206Z"/></clipPath>
+<linearGradient id="i5" x2="0" y2="1"><stop offset="0" stop-color="#c4d8ff" stop-opacity="0.5"/><stop offset="0.22" stop-color="#4a7dff" stop-opacity="0.4"/><stop offset="0.75" stop-color="#4a7dff" stop-opacity="0.3"/><stop offset="1" stop-color="#1430a0" stop-opacity="0.5"/></linearGradient>
+<filter id="b1_8" x="-.5" y="-.5" width="2" height="2"><feGaussianBlur stdDeviation="1.8"/></filter>
+<filter id="b0_52" x="-.5" y="-.5" width="2" height="2"><feGaussianBlur stdDeviation="0.52"/></filter>
+<clipPath id="i6"><path d="M-23 -204Q-18 -232 0 -232T23 -204Z"/></clipPath>
+<linearGradient id="i7" x2="0" y2="1"><stop offset="0" stop-color="#e6c8ff" stop-opacity="0.8"/><stop offset="0.22" stop-color="#9a4fe0" stop-opacity="0.7000000000000001"/><stop offset="0.75" stop-color="#9a4fe0" stop-opacity="0.6000000000000001"/><stop offset="1" stop-color="#45128c" stop-opacity="0.8"/></linearGradient>
+<pattern id="i8" width="2.0" height="2.0" patternUnits="userSpaceOnUse"><rect width="1.0" height="2.0" fill="#fff" opacity="0.1"/></pattern>
+<linearGradient id="i9" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.7"/><stop offset="1" stop-color="#fff" stop-opacity="0.04"/></linearGradient>
+<linearGradient id="i10" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.6"/><stop offset="1" stop-color="#fff" stop-opacity="0.04"/></linearGradient></defs>
+<ellipse cx="0" cy="2" rx="50" ry="7" fill="#000" opacity="0.5" filter="url(#b2_4)"/>
+<g clip-path="url(#i1)"><path d="M-36 -64H36Q30 -44 20 -34Q38 -10 44 2H-44Q-38 -10 -20 -34Q-30 -44 -36 -64Z" fill="#45128c" opacity=".5"/><path d="M-36 -64H36Q30 -44 20 -34Q38 -10 44 2H-44Q-38 -10 -20 -34Q-30 -44 -36 -64Z" fill="url(#i2)"/>
+<path d="M-36 -64H36Q30 -44 20 -34Q38 -10 44 2H-44Q-38 -10 -20 -34Q-30 -44 -36 -64Z" fill="url(#i3)"/>
+<path d="M-36 -64H36Q30 -44 20 -34Q38 -10 44 2H-44Q-38 -10 -20 -34Q-30 -44 -36 -64Z" fill="none" stroke="#45128c" stroke-width="8.0" opacity=".55" filter="url(#b2_25)"/><path d="M-36 -64H36Q30 -44 20 -34Q38 -10 44 2H-44Q-38 -10 -20 -34Q-30 -44 -36 -64Z" fill="none" stroke="#e6c8ff" stroke-width="3.5" opacity=".75" filter="url(#b0_65)"/></g><path d="M-36 -64H36Q30 -44 20 -34Q38 -10 44 2H-44Q-38 -10 -20 -34Q-30 -44 -36 -64Z" fill="none" stroke="#45128c" stroke-width="0.6" opacity=".8"/>
+<g clip-path="url(#i4)"><path d="M-22 -206H22Q46 -110 36 -62H-36Q-46 -110 -22 -206Z" fill="#1430a0" opacity=".5"/><path d="M-22 -206H22Q46 -110 36 -62H-36Q-46 -110 -22 -206Z" fill="url(#i5)"/>
+<path d="M-22 -206H22Q46 -110 36 -62H-36Q-46 -110 -22 -206Z" fill="none" stroke="#1430a0" stroke-width="6.4" opacity=".55" filter="url(#b1_8)"/><path d="M-22 -206H22Q46 -110 36 -62H-36Q-46 -110 -22 -206Z" fill="none" stroke="#c4d8ff" stroke-width="2.8" opacity=".75" filter="url(#b0_52)"/></g><path d="M-22 -206H22Q46 -110 36 -62H-36Q-46 -110 -22 -206Z" fill="none" stroke="#1430a0" stroke-width="0.48" opacity=".8"/>
+<g clip-path="url(#i6)"><path d="M-23 -204Q-18 -232 0 -232T23 -204Z" fill="#45128c" opacity=".5"/><path d="M-23 -204Q-18 -232 0 -232T23 -204Z" fill="url(#i7)"/>
+<path d="M-23 -204Q-18 -232 0 -232T23 -204Z" fill="url(#i8)"/>
+<path d="M-23 -204Q-18 -232 0 -232T23 -204Z" fill="none" stroke="#45128c" stroke-width="6.4" opacity=".55" filter="url(#b1_8)"/><path d="M-23 -204Q-18 -232 0 -232T23 -204Z" fill="none" stroke="#e6c8ff" stroke-width="2.8" opacity=".75" filter="url(#b0_52)"/></g><path d="M-23 -204Q-18 -232 0 -232T23 -204Z" fill="none" stroke="#45128c" stroke-width="0.48" opacity=".8"/>
+<path d="M-18 -198H-6Q-22 -120 -20 -72H-32Q-38 -120 -18 -198Z" fill="url(#i9)"  />
+<path d="M-34 -58Q0 -52 34 -58Q30 -46 24 -40H-24Q-30 -46 -34 -58Z" fill="url(#i10)"  />
+</svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="810" height="1440" viewBox="0 0 540 960">
+<!-- Which parts of the remotes are skin, as skin.svg says for the paper. Original artwork, same licence as the rest.
+     tools\render-tv.ps1 remote-skin guide turns it into remote-skin.png. -->
+<defs></defs>
+<rect width="540" height="960" fill="#000"/><path d="M322 872C318 842 300 828 252 812C160 780 112 720 126 660L300 600L402 622C452 642 486 684 490 734C494 792 470 830 472 876Z" fill="#fff"/><path d="M178 24H332A48 48 0 0 1 380 72V692A48 48 0 0 1 332 740H178A48 48 0 0 1 130 692V72A48 48 0 0 1 178 24Z"/><path d="M134 554Q152 556 152 576T134 598Q102 602 94 582Q94 554 134 554Z" fill="#fff"/><path d="M128 602Q146 604 146 624T128 646Q96 650 88 630Q88 602 128 602Z" fill="#fff"/><path d="M130 649Q148 651 148 671T130 693Q98 697 90 677Q90 649 130 649Z" fill="#fff"/><path d="M138 692Q156 694 156 714T138 736Q106 740 98 720Q98 692 138 692Z" fill="#fff"/><path d="M486 716C462 664 418 642 376 622C346 606 310 592 292 608C274 626 286 650 310 662C342 678 352 702 368 744C388 790 440 806 478 790C492 770 492 740 486 716Z" fill="#fff"/><path transform="rotate(27 312 624)" d="M292 624Q292 612 308 612H322Q330 612 330 624T322 636H308Q292 636 292 624Z" fill="#8c8c8c"/><path d="M296 862Q396 834 496 852L522 960H314Z"/>
+</svg>

@@ -61,8 +61,9 @@ size = 1.0
 #              style = "book" for a book that stacks with the guides
 #              one, or style = "hologram" for a futuristic one
 #   "clock"    the time. Add style = "walnut" (the default), "sunburst"
-#              or "flip" for a retro one, or "hologram", "orbit" or
-#              "segments" for a futuristic one
+#              or "flip" for a retro one, "hologram", "orbit" or
+#              "segments" for a futuristic one, or "dock" for one with a
+#              pocket music player standing in it
 #   "youtube"  a TV for YouTube, Twitch, Kick and other sites: search
 #              with its magnifying glass, or copy a link and click its
 #              clipboard. Add width = 400 (330 to 1700) for the video's
@@ -86,6 +87,9 @@ size = 1.0
 # along a centred axis they move it right or down (0 if left out).
 # style = "hologram" puts a "cpu", "network", "gpus", "gpu", "info" or
 # "discord" widget on a pane of glowing glass.
+# Every kind also has style = "jelly" (see-through electronics of the
+# 2000s, in candy colours) and "brat" (lime, black and pink); the TV's
+# and the panel's are set in [youtube] and [panel].
 # "size" makes just that widget bigger or smaller (0.25 to 4; 1 if left
 # out), on top of the layout's.
 [[layout.widget]]
@@ -146,7 +150,8 @@ y = 64
 # gpus = [1]
 #
 # style shows the panel on an old computer monitor, "crt", on glowing
-# glass, "hologram", or on one of your own: its name in the Monitors
+# glass, "hologram", on a see-through one, "jelly", or a lime one, "brat",
+# or on one of your own: its name in the Monitors
 # folder next to this file (SETUP.md says how to make one). "none" if
 # left out.
 #
@@ -155,7 +160,8 @@ y = 64
 
 # What "visualizer" widgets look like: "turntable" (a record player),
 # "portable" (a pocket cassette player), "cassette" (a cassette deck),
-# "eight-track", "hologram" (a futuristic one), the name of one of your
+# "eight-track", "hologram" (a futuristic one), "jelly" and "brat" (pocket
+# players), "cd-player" (a portable one), the name of one of your
 # own in the Players folder next to this file, or "none" for plain bars
 # (if left out). A widget can have its own instead: add
 # style = "cassette" to it.
@@ -207,11 +213,12 @@ y = 64
 
 # The "youtube" widget: link is what it shows first, instead of the
 # first channel, until you pick another (which it remembers). tv is
-# the TV round the video: "vintage" (if left out), "hologram", "none" for
+# the TV round the video: "vintage" (if left out), "hologram", "jelly" or
+# "brat" (these two have a remote to click), "none" for
 # just the video, or the name of one of your own in the TVs folder next
 # to this file (SETUP.md says how to make one). hand is the skin colour of
 # the hand that holds up the channel guide (click the middle of the
-# channel dial).
+# channel dial) or the remote.
 #
 # [youtube]
 # link = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"

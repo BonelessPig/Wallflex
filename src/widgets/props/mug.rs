@@ -12,6 +12,10 @@ pub enum Look {
     Mug,
     /// A cup of something that glows.
     Cup,
+    /// A clear one with something pink and fizzy.
+    Tumbler,
+    /// A lime one.
+    Lime,
 }
 
 /// How many sips are in one.
@@ -53,6 +57,12 @@ pub fn art(look: Look) -> Art {
         png: match look {
             Look::Mug => include_bytes!("../../../assets/props/mug.png"),
             Look::Cup => include_bytes!("../../../assets/props/cup.png"),
+            Look::Tumbler => {
+                include_bytes!("../../../assets/props/tumbler.png")
+            }
+            Look::Lime => {
+                include_bytes!("../../../assets/props/lime-cup.png")
+            }
         },
         area: area(x - half, y - half, x + half, y + half),
     }
@@ -63,6 +73,8 @@ fn colors(look: Look) -> (Rgb, Rgb) {
     match look {
         Look::Mug => (rgb(0xa8, 0x9d, 0x82), rgb(0x3a, 0x21, 0x12)),
         Look::Cup => (rgb(0x0d, 0x12, 0x19), rgb(0x5f, 0xf4, 0xff)),
+        Look::Tumbler => (rgb(0xc4, 0xdf, 0xea), rgb(0xff, 0x6a, 0x9c)),
+        Look::Lime => (rgb(0x3f, 0x66, 0x00), rgb(0xc8, 0xff, 0x2e)),
     }
 }
 

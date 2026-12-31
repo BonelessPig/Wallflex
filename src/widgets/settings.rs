@@ -3,7 +3,7 @@
 //! a projector. A click opens the settings app (`wallflex-settings.exe`), which the app does.
 
 use super::book::{self, Cover, ICON, LINE, Look};
-use super::{Action, INK, Pen, projector};
+use super::{Action, INK, Pen, gel, projector};
 use crate::canvas::Paint;
 use crate::color::Rgb;
 
@@ -42,6 +42,11 @@ pub fn draw(pen: &mut Pen<'_, '_>, look: Look, hovered: bool) {
         }
         Look::Hologram => {
             projector::draw(pen, hovered, Action::OpenSettings, draw_icon);
+        }
+        Look::Gel(gel) => {
+            let plastic = (gel, gel::GRAPE);
+            let action = Action::OpenSettings;
+            gel::draw_button(pen, plastic, hovered, action, draw_icon);
         }
         Look::Book => book::draw(pen, COVER, hovered, Action::OpenSettings),
     }

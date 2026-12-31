@@ -1,5 +1,5 @@
 //! The weather widget: a newspaper with the forecast as its front page,
-//! or a pane of glass. The same forecast is a channel on the TVs and a
+//! or a pane of glass or plastic. The same forecast is a channel on the TVs and a
 //! page on the panel's monitor (`board`).
 
 /// The forecast laid out for a screen.
@@ -9,7 +9,9 @@ mod icons;
 /// The newspaper.
 mod paper;
 
-use super::{Pen, pane};
+use super::Pen;
+use super::gel::{self, Gel};
+use super::pane::{self, Glass};
 use crate::canvas::Area;
 use crate::skin;
 use crate::weather::Weather;
@@ -20,21 +22,25 @@ pub enum Look {
     /// A newspaper.
     #[default]
     Paper,
-    /// A pane of glowing glass.
-    Hologram,
+    /// A pane of glass or plastic.
+    Pane(Glass),
 }
 
 impl Look {
     /// Every look, for tests.
     #[cfg(test)]
-    const ALL: [Self; 2] = [Self::Paper, Self::Hologram];
+    const ALL: [Self; 4] = [
+        Self::Paper,
+        Self::Pane(Glass::Hologram),
+        Self::Pane(Glass::Gel(Gel::Jelly)),
+        Self::Pane(Glass::Gel(Gel::Brat)),
+    ];
 
     /// The look called `style` in the config, if there's one.
     pub fn named(style: Option<&str>) -> Option<Self> {
         match style.map_or(skin::NONE, str::trim) {
             skin::NONE | "newspaper" => Some(Self::Paper),
-            "hologram" => Some(Self::Hologram),
-            _ => None,
+            style => Glass::named(style).map(Self::Pane),
         }
     }
 }
@@ -43,7 +49,7 @@ impl Look {
 pub fn size(look: Look) -> (f64, f64) {
     match look {
         Look::Paper => paper::SIZE,
-        Look::Hologram => pane::size(board::SIZE),
+        Look::Pane(_) => pane::size(board::SIZE),
     }
 }
 
@@ -56,8 +62,8 @@ pub(super) fn draw(
 ) {
     match look {
         Look::Paper => paper::draw(pen, weather, twelve),
-        Look::Hologram => {
-            pane::draw(pen, size(look));
+        Look::Pane(glass) => {
+            pane::draw(pen, size(look), glass, gel::BLUE);
             let (wide, tall) = board::SIZE;
             let inside = Area {
                 x0: pane::PAD,
@@ -65,7 +71,12 @@ pub(super) fn draw(
                 x1: pane::PAD + wide,
                 y1: pane::PAD + tall,
             };
-            board::draw(pen, inside, (weather, twelve), &board::GLOW);
+            let style = match glass {
+                Glass::Hologram => &board::GLOW,
+                Glass::Gel(Gel::Jelly) => &board::JELLY,
+                Glass::Gel(Gel::Brat) => &board::BRAT,
+            };
+            board::draw(pen, inside, (weather, twelve), style);
         }
     }
 }
@@ -73,7 +84,7 @@ pub(super) fn draw(
 #[cfg(test)]
 mod tests {
     use super::super::{Dashboard, Widget};
-    use super::Look;
+    use super::{Glass, Look};
     use crate::canvas::Canvas;
     use crate::color::Rgb;
     use crate::weather::Weather;
@@ -111,7 +122,10 @@ mod tests {
     #[test]
     fn looks_have_names() {
         assert_eq!(Look::named(None), Some(Look::Paper));
-        assert_eq!(Look::named(Some("hologram")), Some(Look::Hologram));
+        assert_eq!(
+            Look::named(Some("hologram")),
+            Some(Look::Pane(Glass::Hologram))
+        );
         assert_eq!(Look::named(Some("radio")), None);
     }
 }

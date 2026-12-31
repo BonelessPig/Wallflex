@@ -10,6 +10,7 @@ mod book;
 mod camera;
 mod clock;
 mod discord;
+mod gel;
 mod guides;
 mod loading;
 mod meter;
@@ -29,8 +30,9 @@ pub use book::Look as BookLook;
 pub use camera::CameraLook;
 pub use clock::{Look as ClockLook, Time};
 pub use discord::{Action, Demo};
+pub use gel::Gel;
 pub use motion::{Ease, Glide};
-pub use pane::{Content, NAMES as PANE_NAMES};
+pub use pane::{Content, Glass};
 pub use props::{Books, Kept as KeptProps, Prop};
 pub use screens::Kept as KeptScreens;
 pub use weather::Look as WeatherLook;
@@ -48,6 +50,10 @@ pub use youtube::guide::{
     VIDEO as VIDEO_UNITS, color_hand,
 };
 use youtube::power::{Power, draw_tube};
+pub use youtube::remote::{
+    Key as RemoteKey, PLACE as REMOTE_PLACE, Pressed, Remote,
+    SIZE as REMOTE_SIZE, SKIN as REMOTE_SKIN, SLIDE as REMOTE_SLIDE,
+};
 pub use youtube::{
     DEFAULT_WIDTH as YOUTUBE_DEFAULT_WIDTH, Knob, Press, Turn,
     WIDTH_RANGE as YOUTUBE_WIDTH_RANGE,
@@ -304,8 +310,8 @@ pub enum Widget {
     Info,
     /// Discord: your call, notifications and more.
     Discord,
-    /// One of the plain ones above on a pane of glowing glass.
-    Pane(Content),
+    /// One of the plain ones above on a pane of glass or plastic.
+    Pane(Content, Glass),
     /// Music visualizer: bars for what's playing. 0 is plain bars. In the
     /// settings, 1 is the first of the record and tape players in use, and
     /// so on; on the desktop each player has its own number.
@@ -332,7 +338,7 @@ impl Widget {
     /// The widget itself, without any pane it's on.
     pub fn bare(self) -> Self {
         match self {
-            Self::Pane(content) => content.widget(),
+            Self::Pane(content, _) => content.widget(),
             bare => bare,
         }
     }
@@ -1194,7 +1200,7 @@ impl Dashboard {
                 areas.extend(layout.network.map(|x| shift_x(net, x)));
                 self.on_monitor(areas)
             }
-            Widget::Pane(content) => {
+            Widget::Pane(content, _) => {
                 on_pane(self.quick_areas(content.widget()))
             }
             Widget::Cpu => vec![cpu],
@@ -1250,7 +1256,7 @@ impl Dashboard {
                 }
                 areas = self.on_monitor(areas);
             }
-            Widget::Pane(content) => {
+            Widget::Pane(content, _) => {
                 areas = on_pane(self.moving_areas(content.widget()));
             }
             Widget::Cpu if fast => areas.push(cpu_columns_area()),
@@ -1282,7 +1288,7 @@ impl Dashboard {
                     None => (PANEL_W, layout.height),
                 }
             }
-            Widget::Pane(content) => pane::size(self.size(content.widget())),
+            Widget::Pane(content, _) => pane::size(self.size(content.widget())),
             Widget::Cpu => (COLUMN_W, BODY_TOP + CPU_COLS_H),
             Widget::Network => (COLUMN_W, BODY_TOP + NET_GRAPH_H),
             Widget::Gpus => gpus_size(self.shown_gpus().len()),
@@ -1323,13 +1329,13 @@ impl Dashboard {
             labels: Vec::new(),
             hits: Vec::new(),
         };
-        if let Widget::Pane(_) = widget {
-            pane::draw(&mut pen, self.size(widget));
+        if let Widget::Pane(content, glass) = widget {
+            pane::draw(&mut pen, self.size(widget), glass, content.tint());
             pen.origin = (pane::PAD, pane::PAD);
         }
         match widget.bare() {
             // Nothing's on two panes.
-            Widget::Pane(_) => {}
+            Widget::Pane(..) => {}
             Widget::Panel(at) => self.draw_panel(&mut pen, at),
             Widget::Cpu => self.draw_cpu(&mut pen),
             Widget::Network => self.draw_net(&mut pen),
@@ -2391,6 +2397,19 @@ impl Pen<'_, '_> {
         corner: f64,
         color_at: impl Fn(f64) -> Rgb,
     ) {
+        self.soft_box(area, corner, |down| Paint {
+            color: color_at(down),
+            alpha: 1.0,
+        });
+    }
+
+    /// As [`Self::shaded_box`], but it can be see-through.
+    fn soft_box(
+        &mut self,
+        area: Area,
+        corner: f64,
+        paint_at: impl Fn(f64) -> Paint,
+    ) {
         let tall = area.y1 - area.y0;
         // A row for each pixel.
         let step = 1.0 / self.scale;
@@ -2406,8 +2425,7 @@ impl Pen<'_, '_> {
                 x1: area.x1 - corner + round,
                 y1: (y0 + step).min(area.y1),
             };
-            let color = color_at((middle - area.y0) / tall);
-            self.fill(row, Paint { color, alpha: 1.0 });
+            self.fill(row, paint_at((middle - area.y0) / tall));
             y0 += step;
         }
     }
@@ -2634,10 +2652,21 @@ impl Pen<'_, '_> {
         (image, wide): (&crate::image::Image, f64),
         depth: f64,
     ) {
+        self.pressed_part((key.area, key.corner), (image, wide), depth);
+    }
+
+    /// As [`Self::pressed_key`], for a button at an area with corners
+    /// this round.
+    fn pressed_part(
+        &mut self,
+        (area, corner): (Area, f64),
+        (image, wide): (&crate::image::Image, f64),
+        depth: f64,
+    ) {
         let pixels = u32::try_from(image.width).map_or(0.0, f64::from);
-        let from = crate::skin::scaled(key.area, pixels / wide);
-        let area = self.px(key.area);
-        let corner = key.corner * self.scale;
+        let from = crate::skin::scaled(area, pixels / wide);
+        let area = self.px(area);
+        let corner = corner * self.scale;
         self.canvas.pressed_key(area, corner, (image, from), depth);
     }
 
@@ -2815,8 +2844,8 @@ impl Pen<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Content, Dashboard, Parts, Ring, Widget, format_rate, ring_reading,
-        split_gpu_name,
+        Content, Dashboard, Glass, Parts, Ring, Widget, format_rate,
+        ring_reading, split_gpu_name,
     };
     use crate::canvas::Canvas;
     use crate::color::Rgb;
@@ -2971,7 +3000,7 @@ mod tests {
         let columns = shift(shift_x(cpu_columns_area(), 20.0), 20.0);
         for (widget, area) in [
             (Widget::Cpu, cpu_columns_area()),
-            (Widget::Pane(Content::Cpu), columns),
+            (Widget::Pane(Content::Cpu, Glass::Hologram), columns),
         ] {
             let clip = pixels_of(area);
             let one = std::time::Instant::now();
@@ -3132,7 +3161,8 @@ mod tests {
         dashboard.update(busy(0));
         dashboard.update(busy(1));
         for content in [Content::Cpu, Content::Network, Content::Gpu(0)] {
-            let (bare, pane) = (content.widget(), Widget::Pane(content));
+            let bare = content.widget();
+            let pane = Widget::Pane(content, Glass::Hologram);
             assert_eq!(pane.bare(), bare);
             let round = super::pane::PAD * 2.0;
             let (width, height) = dashboard.size(bare);
@@ -3149,7 +3179,8 @@ mod tests {
                 assert!((to.y1 - from.y1 - round / 2.0).abs() < 0.001);
             }
         }
-        assert_eq!(dashboard.size(Widget::Pane(Content::Gpu(9))), (0.0, 0.0));
+        let none = Widget::Pane(Content::Gpu(9), Glass::Hologram);
+        assert_eq!(dashboard.size(none), (0.0, 0.0));
     }
 
     #[test]
@@ -3160,7 +3191,10 @@ mod tests {
         }
         dashboard.settle();
         clipped_repaints_match(&dashboard, Widget::Panel(0));
-        clipped_repaints_match(&dashboard, Widget::Pane(Content::Gpu(0)));
+        for glass in Glass::ALL {
+            let pane = Widget::Pane(Content::Gpu(0), glass);
+            clipped_repaints_match(&dashboard, pane);
+        }
     }
 
     /// Checks that repainting any part of `widget` draws what drawing all

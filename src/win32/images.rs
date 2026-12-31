@@ -294,22 +294,24 @@ pub fn load_props(
     props.into_iter().filter_map(load).collect()
 }
 
-/// The channel guide's paper and the hand that holds it, `size` pixels,
-/// the hand in the colour `skin` unless it's as drawn.
+/// Something in a hand, and which parts of its `picture` are skin
+/// (`mask`), at `size` pixels, the hand in the colour `skin` unless it's
+/// as drawn.
 ///
 /// # Errors
 ///
 /// Why it can't be decoded.
-pub fn load_paper(
+pub fn load_held(
+    (picture, mask): (&[u8], &[u8]),
     size: (u32, u32),
     skin: Option<Rgb>,
 ) -> Result<Image, String> {
-    let mut paper = decode_look(widgets::GUIDE_PAPER, size)?;
+    let mut held = decode_look(picture, size)?;
     if let Some(color) = skin {
-        let skin = decode_look(widgets::GUIDE_SKIN, size)?;
-        widgets::color_hand(&mut paper, &skin, color);
+        let skin = decode_look(mask, size)?;
+        widgets::color_hand(&mut held, &skin, color);
     }
-    Ok(paper)
+    Ok(held)
 }
 
 /// Decodes a widget's look (`crate::skin`) at `size`.

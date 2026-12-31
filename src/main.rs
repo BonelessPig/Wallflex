@@ -245,8 +245,8 @@ fn info(options: &Options) -> serde_json::Value {
                 "label": spec.label,
                 "size": [width, height],
                 "row": spec.controls(1).is_none(),
-                "hand": spec.dials(1).0.is_some()
-                    && spec.buttons != tv::Buttons::Glow,
+                "hand": spec.has_hand(),
+                "remote": spec.remote(1).is_some(),
             })
         })
         .collect();
@@ -469,16 +469,39 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
 /// Most single GPUs `--widget all` saves (`gpu1.bmp` and up).
 const PREVIEW_MAX_GPUS: usize = 8;
 
-/// The ones of `widgets` that can be on a pane, on one, with their names.
+/// The ones of `widgets` that can be on a pane, on each, with their names.
 fn on_panes(
     widgets: &[(String, widgets::Widget)],
 ) -> Vec<(String, widgets::Widget)> {
     let on_pane = |(name, widget): &(String, widgets::Widget)| {
         let content = widgets::Content::of(*widget)?;
-        let name = format!("{name}-{}", widgets::PANE_NAMES.0);
-        Some((name, widgets::Widget::Pane(content)))
+        Some(widgets::Glass::ALL.map(|glass| {
+            let name = format!("{name}-{}", glass.name());
+            (name, widgets::Widget::Pane(content, glass))
+        }))
     };
-    widgets.iter().filter_map(on_pane).collect()
+    widgets.iter().filter_map(on_pane).flatten().collect()
+}
+
+/// The guides, settings and camera of the 2000s, and the weather on each
+/// pane, with their names.
+fn preview_gels() -> Vec<(String, widgets::Widget)> {
+    use widgets::{BookLook, CameraLook, Gel, Glass, WeatherLook, Widget};
+    let mut all = Vec::new();
+    for gel in Gel::ALL {
+        for (name, widget) in [
+            ("guides", Widget::Guides(BookLook::Gel(gel))),
+            ("settings", Widget::Settings(BookLook::Gel(gel))),
+            ("camera", Widget::Camera(CameraLook::Gel(gel))),
+        ] {
+            all.push((format!("{name}-{}", gel.names().0), widget));
+        }
+    }
+    for glass in Glass::ALL {
+        let widget = Widget::Weather(WeatherLook::Pane(glass));
+        all.push((format!("weather-{}", glass.name()), widget));
+    }
+    all
 }
 
 /// `--widget all`: saves every widget into the folder `dir`, as
@@ -545,10 +568,10 @@ fn preview_all(
         ("camera", Widget::Camera(CameraLook::Wall)),
         ("camera-hologram", Widget::Camera(CameraLook::Hologram)),
         ("weather", Widget::Weather(WeatherLook::Paper)),
-        ("weather-hologram", Widget::Weather(WeatherLook::Hologram)),
     ] {
         all.push((opener.to_owned(), widget));
     }
+    all.extend(preview_gels());
     preview_props(dashboard, height);
     all.extend(widgets::Prop::ALL.map(|(prop, kind, style)| {
         let name = match style {

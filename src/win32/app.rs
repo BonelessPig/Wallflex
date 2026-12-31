@@ -33,7 +33,7 @@ use super::audio::AudioTap;
 use super::cover::{self, Watch};
 use super::desktop::{self, DesktopHost, Layout};
 use super::discord::{BotSettings, DiscordLink};
-use super::guide::{self, Notify};
+use super::guide::{self, InHand, Notify};
 use super::images::ImageFetcher;
 use super::layer;
 use super::media::MediaWatcher;
@@ -63,8 +63,8 @@ use crate::source::{self, Follow, Lineup, Place, Source};
 use crate::tv::Spec;
 use crate::weather::{self, Weather};
 use crate::widgets::{
-    Action, Books, Dashboard, Hold, KeptProps, KeptScreens, Knob, Press, Prop,
-    Turn, Widget,
+    Action, Books, Dashboard, Hold, KeptProps, KeptScreens, Knob, Press,
+    Pressed, Prop, Turn, Widget,
 };
 
 /// Window class of the hidden controller window. Also how `--quit` and
@@ -149,6 +149,8 @@ const WM_DIAL_RELEASE: u32 = WM_APP + 12;
 const WM_WINDOWS: u32 = WM_APP + 13;
 /// Posted when a channel is picked in the channel guide.
 const WM_GUIDE: u32 = WM_APP + 14;
+/// Posted when a button of a TV's remote is pressed.
+const WM_REMOTE: u32 = WM_APP + 17;
 /// The forecast is here, or why not.
 const WM_WEATHER: u32 = WM_APP + 15;
 /// Posted when a note has been written.
@@ -731,6 +733,9 @@ fn on_own_message(
         }
         WM_GUIDE => {
             on_guide(wparam.0, lparam.0.cast_unsigned());
+        }
+        WM_REMOTE => {
+            on_remote(wparam.0, lparam.0.cast_unsigned());
         }
         WM_DESKTOP_HOVER => {
             on_desktop_hover();
@@ -2197,6 +2202,7 @@ fn on_tv_click(state: &mut State, action: &Action, tv: usize) -> bool {
         }
         Action::YoutubeSearch => open_search(state, tv),
         Action::YoutubeGuide => switch_guide(state, tv),
+        Action::YoutubeRemote => switch_remote(state, tv),
         Action::YoutubeMute => {
             let tv = state.dashboard.tvs.acts_on(tv);
             state.dashboard.tvs.at_mut(tv).switch_mute();
@@ -2340,7 +2346,7 @@ fn after_turn(state: &mut State, tv: usize, knob: Knob) {
     match knob {
         Knob::Volume => send_volume(state, tv),
         Knob::Channel => {
-            guide::close();
+            guide::close_guide();
             let tvs = &mut state.dashboard.tvs;
             let ui = tvs.at(tv);
             let on = ui.is_playing() || (ui.is_waiting() && ui.is_ready());
@@ -2452,26 +2458,77 @@ fn open_search(state: &mut State, spot: usize) {
 
 /// Opens the channel guide over TV number `tv`, or closes it.
 fn switch_guide(state: &mut State, tv: usize) {
-    if guide::is_open() {
+    if guide::is_guide_open() {
         guide::close();
-        return;
+    } else if !guide::was_just_left()
+        && let Some(guide) = state.dashboard.tvs.at_mut(tv).guide()
+    {
+        hold_up(state, tv, InHand::Guide(guide), WM_GUIDE);
     }
+}
+
+/// Takes out the remote of TV number `tv`, or puts it back.
+fn switch_remote(state: &mut State, tv: usize) {
+    if guide::is_remote_out() {
+        guide::close();
+    } else if !guide::was_just_left()
+        && let Some(remote) = state.dashboard.tvs.at(tv).remote()
+    {
+        let out = hold_up(state, tv, InHand::Remote(remote), WM_REMOTE);
+        state.dashboard.tvs.at_mut(tv).set_remote_out(out);
+    }
+}
+
+/// Shows `held` over TV number `tv`; `message` tells of clicks on it.
+/// Returns whether it could.
+fn hold_up(state: &State, tv: usize, held: InHand, message: u32) -> bool {
     let Some(&(_, video)) = youtube_spots(state).get(tv) else {
-        return;
-    };
-    let Some(guide) = state.dashboard.tvs.at_mut(tv).guide() else {
-        return;
+        return false;
     };
     let owner = CONTROLLER.load(Ordering::Acquire);
     let notify = Notify {
         window: HWND(std::ptr::with_exposed_provenance_mut(owner)),
-        message: WM_GUIDE,
+        message,
         tv,
     };
     let slides = current_level_of(state.governor.as_ref()) != Level::Light;
     let look = (slides, state.settings.hand);
-    if let Err(error) = guide::open(guide, video, notify, look) {
-        log!("can't open the channel guide: {error}");
+    guide::open(held, video, notify, look)
+        .inspect_err(|error| {
+            log!("can't open the channel guide or the remote: {error}");
+        })
+        .is_ok()
+}
+
+/// A button on the remote of TV number `tv` was pressed, or it was put
+/// back, as `what` says.
+fn on_remote(what: usize, tv: usize) {
+    if what == guide::PUT_BACK {
+        STATE.with(|state| {
+            if let Ok(mut state) = state.try_borrow_mut() {
+                state.dashboard.tvs.at_mut(tv).set_remote_out(false);
+                repaint_youtube(&state);
+            }
+        });
+        return;
+    }
+    let Some(key) = guide::take_key() else {
+        return;
+    };
+    let pressed = STATE.with(|state| {
+        let state = state.try_borrow().ok()?;
+        state.dashboard.tvs.at(tv).press_key(key)
+    });
+    match pressed {
+        Some(Pressed::Channel(at)) => on_guide(at, tv),
+        Some(Pressed::Click(action)) => STATE.with(|state| {
+            if let Ok(mut state) = state.try_borrow_mut() {
+                on_tv_click(&mut state, &action, tv);
+                sync_players(&mut state);
+                repaint_youtube(&state);
+            }
+        }),
+        None => {}
     }
 }
 
@@ -2634,7 +2691,7 @@ fn has_player(state: &mut State, tv: usize) -> bool {
 /// playing. If others show the same, one of them takes over.
 fn switch_power(state: &mut State, tv: usize) {
     search::close();
-    guide::close();
+    guide::close_guide();
     let tvs = &mut state.dashboard.tvs;
     tvs.at_mut(tv).switch_power();
     let mut waits = false;

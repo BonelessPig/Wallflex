@@ -1,0 +1,8 @@
+# "Your own monitors" in docs/SETUP.md explains these; positions are in
+# pixels of jelly.png.
+name = "Jelly (2000s, see-through)"
+screen = [130, 122, 1080, 304]
+grows = [230, 290]
+power = [1068, 548, 90, 48]
+lamp = [1190, 572, 7]
+page = [892, 548, 150, 48]

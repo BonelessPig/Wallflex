@@ -1,9 +1,9 @@
 //! The lights: a banker's lamp, a ring of light, light held in a glass
-//! tube, and a plant under a dome that's lit from below. Their pictures
-//! show them off; the light is drawn over that.
+//! tube, a plant under a dome that's lit from below, a lava lamp and a
+//! plasma ball. Their pictures show them off; the light is drawn over that.
 
 use super::{Area, Art, Pen, Rgb, area, ellipse, rgb};
-use crate::canvas::Paint;
+use crate::canvas::{Paint, mix};
 
 /// How one looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,6 +16,10 @@ pub enum Look {
     Tube,
     /// A plant under a dome.
     Terrarium,
+    /// Blobs in a bottle.
+    Lava,
+    /// Sparks in a ball.
+    Plasma,
 }
 
 /// What one is made of. Places are in units, from the middle of its foot,
@@ -66,6 +70,38 @@ const CORE: ((f64, f64), (f64, f64), (f64, f64)) =
 const DOME: ((f64, f64), (f64, f64), f64) = ((0.0, -40.0), (50.0, 46.0), 0.45);
 /// The lit strip in the dome's foot: its ends and width.
 const STRIP: ([(f64, f64); 2], f64) = ([(-46.0, -8.0), (46.0, -8.0)], 3.0);
+/// The lava's light, and the colour of the blobs where they're thick.
+const PINK: (Rgb, Rgb) = (rgb(0xff, 0x6a, 0xb4), rgb(0xff, 0x2f, 0x7a));
+/// The light in the bottle: its middle and radii.
+const BOTTLE: ((f64, f64), (f64, f64)) = ((0.0, -112.0), (34.0, 84.0));
+/// The blobs: their middles and radii.
+const BLOBS: [((f64, f64), (f64, f64)); 7] = [
+    ((0.0, -72.0), (30.0, 9.0)),
+    ((-6.0, -84.0), (13.0, 11.0)),
+    ((10.0, -114.0), (12.0, 16.0)),
+    ((-13.0, -138.0), (9.0, 10.0)),
+    ((6.0, -164.0), (10.0, 13.0)),
+    ((-8.0, -186.0), (6.0, 6.0)),
+    ((13.0, -142.0), (4.0, 4.5)),
+];
+/// The ball: its middle, the radius sparks start at, and where they end.
+const BALL: ((f64, f64), f64, f64) = ((0.0, -146.0), 12.0, 74.0);
+/// The sparks: which way each goes, as a share of a turn, and how far it
+/// strays to either side on its way, in units.
+const SPARKS: [(f64, [f64; 4]); 9] = [
+    (0.02, [5.0, -4.0, 6.0, 0.0]),
+    (0.11, [-4.0, 5.0, -3.0, 0.0]),
+    (0.23, [4.0, -6.0, 3.0, 0.0]),
+    (0.34, [-5.0, 3.0, 6.0, 0.0]),
+    (0.44, [3.0, 6.0, -4.0, 0.0]),
+    (0.57, [-3.0, -6.0, 4.0, 0.0]),
+    (0.69, [6.0, 2.0, -5.0, 0.0]),
+    (0.79, [-6.0, 4.0, -2.0, 0.0]),
+    (0.91, [4.0, -5.0, 5.0, 0.0]),
+];
+/// A spark's lines, the glow first: width, how white, and opacity.
+const SPARK_LINES: [(f64, f64, f64); 3] =
+    [(7.0, 0.0, 0.16), (3.2, 0.2, 0.5), (1.2, 0.85, 1.0)];
 
 /// What `look` is made of.
 const fn spec(look: Look) -> Spec {
@@ -97,6 +133,20 @@ const fn spec(look: Look) -> Spec {
             room: area(-90.0, -160.0, 90.0, 16.0),
             glow: ((0.0, -60.0), (90.0, 76.0), GREEN, 0.25),
             body: area(-60.0, -146.0, 60.0, 4.0),
+        },
+        Look::Lava => Spec {
+            png: include_bytes!("../../../assets/props/lava.png"),
+            picture: area(-70.0, -238.0, 70.0, 14.0),
+            room: area(-100.0, -260.0, 100.0, 16.0),
+            glow: ((0.0, -125.0), (100.0, 130.0), PINK.0, 0.5),
+            body: area(-46.0, -232.0, 46.0, 4.0),
+        },
+        Look::Plasma => Spec {
+            png: include_bytes!("../../../assets/props/plasma.png"),
+            picture: area(-84.0, -230.0, 84.0, 14.0),
+            room: area(-130.0, -270.0, 130.0, 16.0),
+            glow: ((0.0, -146.0), (130.0, 122.0), PINK.0, 0.4),
+            body: area(-80.0, -226.0, 80.0, 4.0),
         },
     }
 }
@@ -190,5 +240,53 @@ pub fn draw_light(pen: &mut Pen<'_, '_>, look: Look, light: f64) {
             let (ends, width) = STRIP;
             pen.line_width(&ends.map(at), width, paint(GREEN, 1.0));
         }
+        Look::Lava => {
+            let (middle, radii) = BOTTLE;
+            pen.glow(at(middle), radii, paint(PINK.0, 0.75));
+            for (middle, (across, down)) in BLOBS {
+                let blob = ellipse(at(middle), (across, down));
+                pen.polygon(&blob, paint(PINK.1, 0.95));
+                let lit = at((middle.0, middle.1 + down * 0.3));
+                let radii = (across * 0.7, down * 0.6);
+                pen.glow(lit, radii, paint(WARM, 0.8));
+            }
+        }
+        Look::Plasma => {
+            for spark in SPARKS {
+                draw_spark(pen, spark, at, light);
+            }
+            let (middle, core, _) = BALL;
+            pen.glow(at(middle), (core * 2.4, core * 2.4), paint(WHITE, 0.9));
+        }
     }
+}
+
+/// Draws one spark in the plasma ball. `at` says where a place is in the
+/// widget, and `light` how bright it is.
+fn draw_spark(
+    pen: &mut Pen<'_, '_>,
+    (turn, strays): (f64, [f64; 4]),
+    at: impl Fn((f64, f64)) -> (f64, f64),
+    light: f64,
+) {
+    let ((x, y), start, end) = BALL;
+    let (sin, cos) = (turn * std::f64::consts::TAU).sin_cos();
+    let place = |out: f64, stray: f64| {
+        at((x + sin * out + cos * stray, y - cos * out + sin * stray))
+    };
+    let mut line = vec![place(start, 0.0)];
+    for (step, stray) in (1_u8..).zip(strays) {
+        let share = f64::from(step) / 4.0;
+        line.push(place(start + (end - start) * share, stray));
+    }
+    for (width, white, alpha) in SPARK_LINES {
+        let color = mix(WHITE, PINK.0, white);
+        let alpha = alpha * light;
+        pen.line_width(&line, width, Paint { color, alpha });
+    }
+    let tip = Paint {
+        color: PINK.0,
+        alpha: 0.7 * light,
+    };
+    pen.glow(place(end, 0.0), (7.0, 7.0), tip);
 }

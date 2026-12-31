@@ -8,8 +8,9 @@ use crate::canvas::{Area, Canvas, Paint};
 use crate::color::Rgb;
 use crate::image::Image;
 use crate::logo::Logo;
-use crate::tv::Buttons;
-use crate::widgets::{Align, INK, Label, pane};
+use crate::widgets::pane;
+pub use crate::widgets::pane::Glass as Pane;
+use crate::widgets::{Align, INK, Label, gel};
 
 /// The paper and the hand holding it.
 pub const PAPER: &[u8] = include_bytes!("../../../assets/guide/paper.png");
@@ -62,8 +63,8 @@ const RING_TURN: f64 = 1.06;
 enum Look {
     /// A printed sheet.
     Paper,
-    /// A pane of glass.
-    Glass,
+    /// A pane of glass or plastic.
+    Glass(Pane),
 }
 
 /// Where things are on it, in its units.
@@ -112,13 +113,12 @@ impl YoutubeUi {
             self.note = Some(super::NO_CHANNELS);
             return None;
         }
-        let glows = |tv: &crate::tv::Tv| tv.spec.buttons == Buttons::Glow;
-        let glass = self.tv.as_deref().is_some_and(glows);
+        let glass = self.tv.as_deref().and_then(|tv| tv.spec.buttons.glass());
         let channels = self.channels.iter().map(|channel| {
             let logo = channel.source.logo(&channel.name);
             (channel.name.to_uppercase(), logo)
         });
-        let look = if glass { Look::Glass } else { Look::Paper };
+        let look = glass.map_or(Look::Paper, Look::Glass);
         Some(Guide::new(look, channels.collect(), self.tuned_channel()))
     }
 
@@ -172,7 +172,7 @@ impl Guide {
     fn own<T>(&self, (paper, glass): (T, T)) -> T {
         match self.look {
             Look::Paper => paper,
-            Look::Glass => glass,
+            Look::Glass(_) => glass,
         }
     }
 
@@ -189,7 +189,7 @@ impl Guide {
                     area(196.0, 562.0, 240.0, 606.0),
                 ),
             },
-            Look::Glass => Sheet {
+            Look::Glass(_) => Sheet {
                 title: ((260.0, 58.0), 30.0),
                 row: area(28.0, 84.0, 492.0, 146.0),
                 rows: 6,
@@ -304,7 +304,9 @@ impl Guide {
         let pen = &mut pen;
         let (x1, y1) = self.size();
         match (self.look, paper) {
-            (Look::Glass, _) => pane::draw(pen, (x1, y1)),
+            (Look::Glass(glass), _) => {
+                pane::draw(pen, (x1, y1), glass, gel::BONDI);
+            }
             (Look::Paper, Some(image)) => {
                 let (x0, y0) = (0.0, 0.0);
                 pen.image_area(Area { x0, y0, x1, y1 }, image);
@@ -354,7 +356,10 @@ impl Guide {
             pen.fill(row, Paint { color, alpha });
         }
         let color = if is_on {
-            self.own((RED, pane::LIGHT))
+            match self.look {
+                Look::Paper => RED,
+                Look::Glass(glass) => glass.light(),
+            }
         } else {
             ink
         };
@@ -379,7 +384,7 @@ impl Guide {
         }
         match self.look {
             Look::Paper => draw_ring(pen, row),
-            Look::Glass => {
+            Look::Glass(_) => {
                 let bar = Area {
                     x1: row.x0 + tall * 0.07,
                     ..row
@@ -490,7 +495,7 @@ fn draw_ring(pen: &mut Pen<'_, '_>, row: Area) {
 
 #[cfg(test)]
 mod tests {
-    use super::{DRAWN_SKIN, Guide, Image, Logo, Look, Spot, color_hand};
+    use super::{DRAWN_SKIN, Guide, Image, Logo, Look, Pane, Spot, color_hand};
     use crate::canvas::Canvas;
     use crate::color::Rgb;
 
@@ -521,7 +526,7 @@ mod tests {
 
     #[test]
     fn opens_at_the_channel_thats_on() {
-        for look in [Look::Paper, Look::Glass] {
+        for look in [Look::Paper, Look::Glass(Pane::Hologram)] {
             let rows = guide(look, 1, None).sheet().rows;
             let open = guide(look, rows * 2, Some(rows + 1));
             assert_eq!(open.page, 1);
@@ -533,7 +538,7 @@ mod tests {
 
     #[test]
     fn clicks_find_channels_and_pages() {
-        for look in [Look::Paper, Look::Glass] {
+        for look in [Look::Paper, Look::Glass(Pane::Hologram)] {
             let mut open = guide(look, 9, None);
             let (at, row) = open.rows().nth(2).unwrap();
             let point = super::middle(row);
@@ -552,7 +557,7 @@ mod tests {
 
     #[test]
     fn rows_stay_on_the_sheet() {
-        for look in [Look::Paper, Look::Glass] {
+        for look in [Look::Paper, Look::Glass(Pane::Hologram)] {
             let open = guide(look, 30, None);
             let (wide, tall) = open.size();
             let buttons = open.sheet().pages.0;
@@ -582,7 +587,7 @@ mod tests {
 
     #[test]
     fn draws_every_channel_on_the_page() {
-        for look in [Look::Paper, Look::Glass] {
+        for look in [Look::Paper, Look::Glass(Pane::Hologram)] {
             let mut open = guide(look, 9, Some(1));
             open.mark(Some(Spot::Next));
             let mut pixels = vec![0; 540 * 900];

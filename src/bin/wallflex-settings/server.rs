@@ -56,6 +56,20 @@ const IMPORT_PATH: &str = "/api/library/import";
 /// Where the page loads library pictures from (`<img>` can't send the
 /// token header, so it's in the address).
 const LIBRARY_FILE_PATH: &str = "/api/library/file";
+/// The themes' pictures: what the page calls each, its name in the
+/// library, and the picture.
+const THEMES: [(&str, &str, &[u8]); 2] = [
+    (
+        "jelly",
+        "Jelly.jpg",
+        include_bytes!("../../../assets/wallpapers/jelly.jpg"),
+    ),
+    (
+        "brat",
+        "Brat.jpg",
+        include_bytes!("../../../assets/wallpapers/brat.jpg"),
+    ),
+];
 /// The header naming an imported picture (percent-encoded), relative to
 /// the library.
 const NAME_HEADER: &str = "x-wallflex-name";
@@ -269,6 +283,22 @@ fn route(shared: &Shared, request: &Request) -> Response {
             let name = name.unwrap_or_default();
             Response::json(200, &shared.import(&name, &request.body))
         }
+        ("POST", "/api/theme/picture") => match theme(body.trim()) {
+            Some((name, picture)) => Response {
+                status: 200,
+                content_type: picture_type(Path::new(name))
+                    .unwrap_or("application/octet-stream"),
+                body: picture.to_vec(),
+            },
+            None => Response::text(404, "no such theme"),
+        },
+        ("POST", "/api/theme/import") => {
+            let done = theme(body.trim()).map_or_else(
+                || json!({ "ok": false, "error": "no such theme" }),
+                |(name, picture)| shared.import(name, picture),
+            );
+            Response::json(200, &done)
+        }
         ("POST", "/api/library/delete") => {
             Response::json(200, &shared.delete(body.trim()))
         }
@@ -285,6 +315,14 @@ fn route(shared: &Shared, request: &Request) -> Response {
         },
         _ => Response::text(404, "not found"),
     }
+}
+
+/// The library name and the picture of the theme the page calls `name`.
+fn theme(name: &str) -> Option<(&'static str, &'static [u8])> {
+    THEMES
+        .into_iter()
+        .find(|(theme, ..)| *theme == name)
+        .map(|(_, file, picture)| (file, picture))
 }
 
 /// The widget name in a preview picture's address
@@ -729,7 +767,10 @@ fn write_config(path: &Path, text: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{new_token, preview_name, stamp, write_config};
+    use super::{
+        THEMES, new_token, picture_type, preview_name, stamp, theme,
+        write_config,
+    };
 
     #[test]
     fn accepts_only_plain_preview_names() {
@@ -741,6 +782,18 @@ mod tests {
         let look = "/api/preview/visualizer-My_look.bmp";
         assert_eq!(preview_name(look), Some("visualizer-My_look"));
         assert_eq!(preview_name("/api/preview/panel.txt"), None);
+    }
+
+    #[test]
+    fn themes_have_a_jpeg_each() {
+        for (name, file, _) in THEMES {
+            let (found, picture) = theme(name).unwrap();
+            assert_eq!(found, file);
+            let kind = picture_type(std::path::Path::new(file));
+            assert_eq!(kind, Some("image/jpeg"));
+            assert!(picture.starts_with(&[0xFF, 0xD8, 0xFF]));
+        }
+        assert!(theme("../config").is_none());
     }
 
     #[test]

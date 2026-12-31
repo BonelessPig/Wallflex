@@ -3,6 +3,7 @@
 use super::{Time, dot, rgb};
 use crate::canvas::{Area, Paint, mix};
 use crate::color::Rgb;
+use crate::widgets::gel::{self, inset, outline};
 use crate::widgets::{Align, Face, INK, Label, Pen};
 
 /// How high a capital or digit is, as a share of the font size.
@@ -222,34 +223,94 @@ const LIT: [[bool; 7]; 10] = {
     ]
 };
 
-/// Draws the segment clock.
-pub fn draw_segments(pen: &mut Pen<'_, '_>, time: Time) {
+/// How a clock with segments looks.
+pub struct Segments {
+    /// The lit segments.
+    lit: Rgb,
+    /// The seconds.
+    seconds: Rgb,
+    /// How visible an unlit segment is.
+    dim: f64,
+    /// It's an LCD in plastic, with no light of its own.
+    is_lcd: bool,
+}
+
+/// Neon behind dark glass.
+pub const NEON: Segments = Segments {
+    lit: MAGENTA,
+    seconds: CYAN,
+    dim: DIM,
+    is_lcd: false,
+};
+/// Black on a lime display.
+pub const LCD: Segments = Segments {
+    lit: gel::NIGHT,
+    seconds: gel::NIGHT,
+    dim: 0.09,
+    is_lcd: true,
+};
+/// The display in its case: how far in it is, its corners and colours at
+/// the top and bottom.
+const DISPLAY: (f64, f64, Rgb, Rgb) =
+    (6.0, 7.0, rgb(0xA6, 0xE8, 0x1C), rgb(0xD6, 0xFF, 0x6A));
+
+/// Draws the dark glass and the glow round it.
+fn draw_neon_glass(pen: &mut Pen<'_, '_>) {
     let (corner, glass, edge) = GLASS_LOOK;
     for (out, alpha) in edge {
         let ring = grown(GLASS, out);
-        let corners = rounded_corners(ring, corner + out);
+        let corners = outline(ring, corner + out);
         pen.polygon(&corners, Paint { color: CYAN, alpha });
     }
     pen.shaded_box(GLASS, corner, |down| mix(INK, glass, 0.07 * (1.0 - down)));
+}
+
+/// Draws the plastic case and the lime display in it.
+fn draw_lcd(pen: &mut Pen<'_, '_>) {
+    let (into, corner, top, bottom) = DISPLAY;
+    let night = gel::Tint {
+        light: gel::LIME.light,
+        body: rgb(0x3A, 0x42, 0x30),
+        deep: gel::NIGHT,
+    };
+    gel::plastic(pen, GLASS, corner + into, night, 0.9);
+    let display = inset(GLASS, into);
+    pen.shaded_box(display, corner, |down| mix(bottom, top, down));
+    let gloss = Area {
+        y1: display.y0 + 16.0,
+        ..inset(display, 2.0)
+    };
+    gel::shine(pen, gloss, corner - 2.0, 0.5);
+}
+
+/// Draws a clock with segments.
+pub fn draw_segments(pen: &mut Pen<'_, '_>, time: Time, style: &Segments) {
+    if style.is_lcd {
+        draw_lcd(pen);
+    } else {
+        draw_neon_glass(pen);
+    }
     let (hour, minute) = time.digits();
     let text = format!("{hour:>2}{minute}");
     let (across, top) = DIGITS_AT;
     for (left, digit) in across.into_iter().zip(text.chars()) {
         let digit = digit.to_digit(10).and_then(|d| usize::try_from(d).ok());
         let lit = digit.and_then(|d| LIT.get(d)).copied();
-        draw_digit(pen, (left, top), lit.unwrap_or_default());
+        draw_digit(pen, (left, top), lit.unwrap_or_default(), style);
     }
     for y in COLON.1 {
         for (wider, alpha) in GLOW {
-            let radius = COLON_DOT + wider / 2.0;
-            pen.circle((COLON.0, y), radius, MAGENTA, alpha);
+            if !style.is_lcd {
+                let radius = COLON_DOT + wider / 2.0;
+                pen.circle((COLON.0, y), radius, style.lit, alpha);
+            }
         }
-        dot(pen, (COLON.0, y), COLON_DOT, MAGENTA);
+        dot(pen, (COLON.0, y), COLON_DOT, style.lit);
     }
     pen.fill(
         SECONDS,
         Paint {
-            color: CYAN,
+            color: style.seconds,
             alpha: 0.12,
         },
     );
@@ -258,14 +319,19 @@ pub fn draw_segments(pen: &mut Pen<'_, '_>, time: Time) {
     pen.fill(
         Area { x1, ..SECONDS },
         Paint {
-            color: CYAN,
+            color: style.seconds,
             alpha: 0.9,
         },
     );
 }
 
 /// Draws one digit with its top left at `at`.
-fn draw_digit(pen: &mut Pen<'_, '_>, at: (f64, f64), lit: [bool; 7]) {
+fn draw_digit(
+    pen: &mut Pen<'_, '_>,
+    at: (f64, f64),
+    lit: [bool; 7],
+    style: &Segments,
+) {
     let (wide, tall, thick) = DIGIT;
     let inset = thick / 2.0;
     let (x0, x1) = (at.0 + inset, at.0 + wide - inset);
@@ -280,15 +346,15 @@ fn draw_digit(pen: &mut Pen<'_, '_>, at: (f64, f64), lit: [bool; 7]) {
         [(x0, y0), (x0, y1)],
         [(x0, y1), (x1, y1)],
     ];
-    let color = MAGENTA;
+    let color = style.lit;
     for (ends, lit) in ends.into_iter().zip(lit) {
-        if lit {
+        if lit && !style.is_lcd {
             for (wider, alpha) in GLOW {
                 let shape = segment(ends, thick + wider);
                 pen.polygon(&shape, Paint { color, alpha });
             }
         }
-        let alpha = if lit { 1.0 } else { DIM };
+        let alpha = if lit { 1.0 } else { style.dim };
         pen.polygon(&segment(ends, thick), Paint { color, alpha });
     }
 }
@@ -326,25 +392,6 @@ fn grown(area: Area, out: f64) -> Area {
         x1: area.x1 + out,
         y1: area.y1 + out,
     }
-}
-
-/// The outline of `area` with round corners.
-fn rounded_corners(area: Area, radius: f64) -> Vec<(f64, f64)> {
-    /// Points along each corner.
-    const STEPS: u8 = 8;
-    let (left, right) = (area.x0 + radius, area.x1 - radius);
-    let (top, bottom) = (area.y0 + radius, area.y1 - radius);
-    // Clockwise from the top right.
-    let middles = [(right, top), (right, bottom), (left, bottom), (left, top)];
-    let quarters = [0.0, 0.25, 0.5, 0.75];
-    let mut corners = Vec::new();
-    for (middle, quarter) in middles.into_iter().zip(quarters) {
-        for step in 0..=STEPS {
-            let turn = quarter + 0.25 * f64::from(step) / f64::from(STEPS);
-            corners.push(super::point(middle, radius, turn));
-        }
-    }
-    corners
 }
 
 #[cfg(test)]

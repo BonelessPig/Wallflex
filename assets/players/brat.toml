@@ -1,0 +1,15 @@
+# "Your own players" in docs/SETUP.md explains these; positions are in
+# pixels of brat.png.
+name = "Brat (2000s touch pad)"
+width = 215
+bars = [130, 446, 500, 206]
+bars_count = 18
+bars_color = "#8ACE00"
+title = [300, 208, 342, 60]
+artist = [300, 274, 342, 44]
+text = "#E4FF8A"
+cover = [114, 196, 164, 164]
+rewind = [110, 878, 100, 100]
+forward = [550, 878, 100, 100]
+play_stop = [336, 884, 88, 88]
+button_corner = 26

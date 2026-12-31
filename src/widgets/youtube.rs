@@ -12,6 +12,7 @@ pub(super) mod guide;
 mod icons;
 /// Turning the TV on and off.
 pub(super) mod power;
+pub(super) mod remote;
 /// Dragging the dials, and what moves when they're turned.
 mod tuning;
 
@@ -186,6 +187,7 @@ fn name(action: &Action) -> Option<&'static str> {
         Action::YoutubeSignIn => "SIGN IN",
         Action::YoutubeMirror => "MIRROR ALL TVS",
         Action::YoutubeGuide => "CHANNEL GUIDE",
+        Action::YoutubeRemote => "REMOTE CONTROL",
         Action::YoutubeMute => "MUTE",
         _ => return None,
     })
@@ -267,6 +269,8 @@ pub struct YoutubeUi {
     waits: bool,
     /// The dial being dragged.
     drag: Option<Drag>,
+    /// Where its remote is, if it has one.
+    remote_at: remote::Place,
     /// Where the channel and volume dials' pointers are, in degrees, on
     /// their way to where they're set.
     shown: (f64, f64),
@@ -952,7 +956,9 @@ impl YoutubeUi {
         };
         let dials = [frame.dials.0, frame.dials.1, frame.power];
         let dials = dials.into_iter().flatten().map(square);
-        [play, frame.row].into_iter().chain(dials).collect()
+        let mut areas = vec![play, frame.row];
+        areas.extend(dials.chain(frame.remote));
+        areas
     }
 
     /// Where everything goes, in the widget's units.
@@ -984,6 +990,7 @@ impl YoutubeUi {
                 .tv
                 .as_ref()
                 .map_or((None, None), |tv| tv.spec.dials(width)),
+            remote: self.tv.as_ref().and_then(|tv| tv.spec.remote(width)),
             power: self.tv.as_ref().and_then(|tv| tv.spec.power(width)),
             line: self.tv.as_ref().and_then(|tv| tv.spec.folds_into(width)),
         }
@@ -1040,6 +1047,14 @@ impl YoutubeUi {
                     self.draw_dial(pen, dial, knob, power.is_ready());
                 }
             }
+        }
+        if let Some(remote) = frame.remote {
+            if self.remote_at == remote::Place::Base {
+                let hovered = self.hover == Some(Action::YoutubeRemote);
+                remote::draw_lying(pen, remote, self.gel(), hovered);
+            }
+            // Also while the TV is off: the remote turns it on.
+            pen.hit(remote, Action::YoutubeRemote);
         }
         if let Some(button) = frame.power {
             let color = self.pointer(self.hover == Some(Action::YoutubePower));
@@ -1233,12 +1248,38 @@ impl YoutubeUi {
     }
 
     /// The buttons, and between them any note, what's under the pointer,
-    /// or what's on.
+    /// or what's on. With a remote there's only the text.
     fn draw_row(&self, pen: &mut Pen<'_, '_>, frame: &Frame) {
         let row = frame.row;
         let height = row.y1 - row.y0;
-        let wide = icons::width(height);
-        let mut x = row.x0 + BUTTON_PAD / 2.0;
+        let (mut x, mut end) =
+            (row.x0 + BUTTON_PAD / 2.0, row.x1 - BUTTON_PAD / 2.0);
+        if frame.remote.is_none() {
+            let wide = icons::width(height);
+            for (icon, action) in self.left_buttons(frame) {
+                let x1 = x + wide;
+                self.button(pen, Area { x0: x, x1, ..row }, icon, action);
+                x = x1;
+            }
+            if let Some((icon, action)) = self.last_button() {
+                let x0 = end - wide;
+                self.button(pen, Area { x0, x1: end, ..row }, icon, action);
+                end = x0;
+            }
+        }
+        if let Some(text) = self.row_text() {
+            let size =
+                (height / ROW_H).clamp(TEXT_RANGE.0, TEXT_RANGE.1) * HEAD_SIZE;
+            let x = x + BUTTON_PAD;
+            let text = fit(&text, size, end - BUTTON_PAD - x);
+            let alpha = if self.note.is_some() { 1.0 } else { QUIET };
+            let baseline = baseline(row, size);
+            pen.text((x, baseline), size, alpha, Align::Left, &text);
+        }
+    }
+
+    /// The buttons at the start of the row.
+    fn left_buttons(&self, frame: &Frame) -> Vec<(Icon, Action)> {
         let mut left = vec![
             (Icon::Search, Action::YoutubeSearch),
             (Icon::Browse, Action::YoutubeBrowse),
@@ -1255,48 +1296,38 @@ impl YoutubeUi {
                 left.push((icon, Action::YoutubeTurn(knob, turn)));
             }
         }
-        let offers = |c: &Channel| c.source == Source::Mirror;
-        if self.channels.iter().any(offers) {
+        if self.offers_mirror() {
             left.push((Icon::Mirror, Action::YoutubeMirror));
         }
         // Last, so the others stay put when it comes and goes.
-        if matches!(self.shelf, Shelf::Picked | Shelf::Stream(_)) {
+        if self.goes_back() {
             left.push((Icon::Back, Action::YoutubeBack));
         }
-        for (icon, action) in left {
-            self.button(
-                pen,
-                Area {
-                    x0: x,
-                    x1: x + wide,
-                    ..row
-                },
-                icon,
-                action,
-            );
-            x += wide;
+        left
+    }
+
+    /// The button at its end, if there's one now.
+    fn last_button(&self) -> Option<(Icon, Action)> {
+        if self.is_playing() {
+            return Some((Icon::Stop, Action::YoutubeClose));
         }
-        let mut end = row.x1 - BUTTON_PAD / 2.0;
-        let signs_in = self.source.as_ref().is_some_and(Source::has_sign_in);
-        let last = if self.is_playing() {
-            Some((Icon::Stop, Action::YoutubeClose))
-        } else {
-            signs_in.then_some((Icon::SignIn, Action::YoutubeSignIn))
-        };
-        if let Some((icon, action)) = last {
-            let x0 = end - wide;
-            self.button(pen, Area { x0, x1: end, ..row }, icon, action);
-            end = x0;
-        }
-        if let Some(text) = self.row_text() {
-            let size =
-                (height / ROW_H).clamp(TEXT_RANGE.0, TEXT_RANGE.1) * HEAD_SIZE;
-            let x = x + BUTTON_PAD;
-            let text = fit(&text, size, end - BUTTON_PAD - x);
-            let alpha = if self.note.is_some() { 1.0 } else { QUIET };
-            let baseline = baseline(row, size);
-            pen.text((x, baseline), size, alpha, Align::Left, &text);
-        }
+        self.signs_in()
+            .then_some((Icon::SignIn, Action::YoutubeSignIn))
+    }
+
+    /// Whether the TVs can mirror each other.
+    fn offers_mirror(&self) -> bool {
+        self.channels.iter().any(|c| c.source == Source::Mirror)
+    }
+
+    /// Whether there's something to go back to.
+    fn goes_back(&self) -> bool {
+        matches!(self.shelf, Shelf::Picked | Shelf::Stream(_))
+    }
+
+    /// Whether what's on has an account to sign in to.
+    fn signs_in(&self) -> bool {
+        self.source.as_ref().is_some_and(Source::has_sign_in)
     }
 
     /// What the row says.
@@ -1366,6 +1397,8 @@ struct Frame {
     strip: bool,
     /// The channel and volume dials, if the TV has them.
     dials: (Option<Spot>, Option<Spot>),
+    /// Where the remote lies, which has all the buttons then.
+    remote: Option<Area>,
     /// The power button, if the TV has one.
     power: Option<Spot>,
     /// The height a hologram folds into.
@@ -1954,6 +1987,39 @@ mod tests {
             .filter(|a| matches!(a, Action::YoutubeTurn(..)))
             .collect();
         assert_eq!(turns.len(), 4, "two halves each");
+    }
+
+    #[test]
+    fn a_remote_has_the_buttons_instead() {
+        for name in ["jelly", "brat"] {
+            let mut dashboard = in_a_tv(0);
+            let tv = Tv {
+                spec: tv::load(&Choice::named(name)).unwrap().spec,
+                image: Image {
+                    width: 1,
+                    height: 1,
+                    pixels: vec![0xFF00_FF00],
+                },
+            };
+            dashboard.tvs.set_tv(Some(tv));
+            let on = [Action::YoutubeRemote, Action::YoutubePower];
+            assert_eq!(actions(&dashboard), on);
+            let tv = dashboard.tvs.at_mut(0);
+            assert!(tv.remote().is_some());
+            let picture = |dashboard: &Dashboard| {
+                let mut pixels = vec![0_u32; 625 * 475];
+                let mut canvas = Canvas::new(625, 475, &mut pixels).unwrap();
+                canvas.fill(Rgb::BLACK);
+                dashboard.draw(WIDGET, &mut canvas, 1.0, Rgb::BLACK);
+                pixels
+            };
+            let lying = picture(&dashboard);
+            dashboard.tvs.at_mut(0).set_remote_out(true);
+            assert!(picture(&dashboard) != lying, "it's taken away");
+            switch(&mut dashboard);
+            assert_eq!(actions(&dashboard), on, "to turn it on with");
+        }
+        assert!(in_a_tv(0).tvs.at(0).remote().is_none());
     }
 
     /// Turns the TV on or off and waits until it has.

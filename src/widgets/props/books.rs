@@ -1,9 +1,10 @@
 //! Books that hold notes, one each: standing on a shelf, lying in a pile
-//! or as crystals. One with a note has a slip of paper sticking out (or a
+//! as crystals, or as see-through cases of discs. One with a note has a slip of paper sticking out (or a
 //! light inside); pointing at it shows the note's first line.
 
 use super::{Area, Pen, Rgb, area, ellipse, rgb, turned};
 use crate::canvas::{Paint, mix};
+use crate::widgets::gel::{self, Tint};
 use crate::widgets::{Action, Align, INK};
 
 /// How they look.
@@ -15,6 +16,10 @@ pub enum Look {
     Pile,
     /// Crystals on a stand.
     Crystals,
+    /// Candy-coloured disc cases, standing.
+    Cases,
+    /// Lime and black ones, lying in a stack.
+    Stack,
 }
 
 /// The size of a row, a pile and the crystals.
@@ -61,6 +66,43 @@ const CRYSTALS: [(f64, f64, f64, Rgb); 5] = [
 ];
 /// The crystals' stand, and how far down their points reach from the top.
 const STAND: (Area, f64) = (area(14.0, 134.0, 150.0, 146.0), 16.0);
+/// The standing cases: the colour of each, their width and height, and
+/// the gap between them.
+const CASES: ([Tint; 5], (f64, f64), f64) = (
+    [
+        gel::BERRY,
+        gel::TANGERINE,
+        gel::LEAF,
+        gel::BONDI,
+        gel::GRAPE,
+    ],
+    (23.0, 124.0),
+    3.0,
+);
+/// The label on a case's spine: how far in from its sides, and from and
+/// to where, as shares of its height.
+const SPINE: (f64, f64, f64) = (5.0, 0.16, 0.7);
+/// The lying cases from the bottom: how far in from the left, and their
+/// colour.
+const STACK: [(f64, Tint); 5] = [
+    (24.0, gel::LIME),
+    (32.0, SMOKE),
+    (20.0, gel::LIME),
+    (30.0, gel::BERRY),
+    (26.0, SMOKE),
+];
+/// Black plastic.
+const SMOKE: Tint = Tint {
+    light: gel::LIME.light,
+    body: rgb(0x3a, 0x42, 0x30),
+    deep: gel::NIGHT,
+};
+/// A lying case's width and height.
+const LYING: (f64, f64) = (148.0, 15.0);
+/// The loose disc on the stack: its radii, and its hole's.
+const DISC: ((f64, f64), (f64, f64)) = ((50.0, 9.0), (8.0, 1.8));
+/// The disc's silver.
+const SILVER: Rgb = rgb(0xdc, 0xe4, 0xee);
 /// The box a note's first line shows in: height, text size, and how wide a
 /// letter is as a share of that.
 const TIP: (f64, f64, f64) = (20.0, 12.0, 0.56);
@@ -69,8 +111,8 @@ const TIP: (f64, f64, f64) = (20.0, 12.0, 0.56);
 pub fn size(look: Look) -> (f64, f64) {
     let [row, pile, crystals] = SIZES;
     match look {
-        Look::Row => row,
-        Look::Pile => pile,
+        Look::Row | Look::Cases => row,
+        Look::Pile | Look::Stack => pile,
         Look::Crystals => crystals,
     }
 }
@@ -81,6 +123,8 @@ pub fn count(look: Look) -> u8 {
         Look::Row => ROW.len(),
         Look::Pile => PILE.len(),
         Look::Crystals => CRYSTALS.len(),
+        Look::Cases => CASES.0.len(),
+        Look::Stack => STACK.len(),
     };
     u8::try_from(count).unwrap_or(u8::MAX)
 }
@@ -100,6 +144,8 @@ pub fn draw(
         Look::Row => draw_row(pen, state),
         Look::Pile => draw_pile(pen, state),
         Look::Crystals => draw_crystals(pen, state),
+        Look::Cases => draw_cases(pen, state),
+        Look::Stack => draw_stack(pen, state),
     };
     for (n, area) in (0..).zip(areas) {
         pen.hit(area, hit(n));
@@ -276,6 +322,116 @@ fn draw_crystals(
     }
     let (light, dark) = (rgb(0x6b, 0x7b, 0x94), rgb(0x0d, 0x12, 0x19));
     pen.shaded_box(stand, 4.0, |down| mix(dark, light, down));
+    areas
+}
+
+/// Draws the standing cases, as [`draw_row`] does the books.
+fn draw_cases(
+    pen: &mut Pen<'_, '_>,
+    state: impl Fn(u8) -> (bool, bool),
+) -> Vec<Area> {
+    let (mut left, floor, _) = ROW_AT;
+    let (tints, (width, height), gap) = CASES;
+    let middle = size(Look::Cases).0 / 2.0;
+    pen.glow((middle, floor), (middle, 6.0), paint(Rgb::BLACK, 0.6));
+    let mut areas = Vec::new();
+    for (n, tint) in (0..).zip(tints) {
+        let leans = usize::from(n).saturating_add(1) == tints.len();
+        let (apart, angle) = if leans { LEAN } else { (0.0, 0.0) };
+        left += apart;
+        let (has_note, pointed) = state(n);
+        let foot = floor - if pointed { OUT } else { 0.0 };
+        let pivot = (left + width, foot);
+        let mut part = |inner: Area, ink: Paint| {
+            pen.polygon(&turned(&corners(inner), pivot, angle), ink);
+        };
+        let top = foot - height;
+        if has_note {
+            let (paper, across, out) = SLIP;
+            let from = left + (width - across) / 2.0;
+            let slip = area(from, top - out, from + across, top + 2.0);
+            part(slip, paint(paper, 1.0));
+        }
+        let case = area(left, top, left + width, foot);
+        let body = if pointed {
+            mix(INK, tint.body, 0.2)
+        } else {
+            tint.body
+        };
+        part(case, paint(tint.deep, 0.85));
+        part(gel::inset(case, 1.2), paint(body, 0.8));
+        let (into, from, to) = SPINE;
+        let label = area(
+            left + into,
+            top + height * from,
+            left + width - into,
+            top + height * to,
+        );
+        part(label, paint(INK, 0.88));
+        // The song titles, too small to read.
+        for line in 0..4_u8 {
+            let x0 = label.x0 + 2.0 + f64::from(line) * 2.8;
+            let y0 = label.y0 + 5.0;
+            let y1 = label.y1 - 6.0 - f64::from(line) * 11.0;
+            part(area(x0, y0, x0 + 1.2, y1), paint(tint.deep, 0.75));
+        }
+        let shine = area(left + 2.0, top + 2.0, left + 5.0, foot - 2.0);
+        part(shine, paint(INK, 0.6));
+        let bottom = area(left + 2.0, foot - 12.0, left + width - 2.0, foot);
+        part(bottom, paint(tint.light, 0.35));
+        // Where it leans to counts too.
+        let reach = height * angle.abs().sin();
+        areas.push(area(left - reach, floor - height, left + width, floor));
+        left += width + gap;
+    }
+    areas
+}
+
+/// Draws the lying cases, as [`draw_row`] does the books.
+fn draw_stack(
+    pen: &mut Pen<'_, '_>,
+    state: impl Fn(u8) -> (bool, bool),
+) -> Vec<Area> {
+    let middle = size(Look::Stack).0 / 2.0;
+    pen.glow((middle, PILE_AT), (middle, 6.0), paint(Rgb::BLACK, 0.6));
+    let (width, height) = LYING;
+    let mut floor = PILE_AT;
+    let mut areas = Vec::new();
+    for (n, (left, tint)) in (0..).zip(STACK) {
+        let (has_note, pointed) = state(n);
+        let from = left + if pointed { OUT } else { 0.0 };
+        let top = floor - height;
+        let case = area(from, top, from + width, floor);
+        if has_note {
+            let (paper, across, out) = SLIP;
+            let y0 = top + (height - across) / 2.0;
+            let right = case.x1;
+            let slip = area(right - 2.0, y0, right + out, y0 + across);
+            pen.fill(slip, paint(paper, 1.0));
+        }
+        let mut shown = tint;
+        if pointed {
+            shown.body = mix(INK, tint.body, 0.2);
+        }
+        gel::plastic(pen, case, 3.0, shown, 0.9);
+        let label = area(from + 26.0, top + 4.0, from + 92.0, floor - 4.0);
+        pen.fill(label, paint(tint.light, 0.9));
+        let title = area(from + 30.0, top + 6.6, from + 70.0, top + 8.4);
+        pen.fill(title, paint(gel::NIGHT, 0.9));
+        let hinge = area(from + 12.0, top + 1.0, from + 14.0, floor - 1.0);
+        pen.fill(hinge, paint(tint.light, 0.6));
+        areas.push(area(left, top, left + width, floor));
+        floor = top;
+    }
+    let (radii, hole) = DISC;
+    let lying = (middle, floor - radii.1);
+    pen.polygon(&ellipse(lying, radii), paint(SILVER, 1.0));
+    let sheen = [(-24.0, gel::PINK), (24.0, gel::LIME.body)];
+    for (right, color) in sheen {
+        let at = (lying.0 + right, lying.1);
+        pen.glow(at, (18.0, 6.5), paint(color, 0.75));
+    }
+    pen.polygon(&ellipse(lying, hole), paint(gel::NIGHT, 0.9));
     areas
 }
 

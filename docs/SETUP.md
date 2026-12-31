@@ -61,6 +61,11 @@ with the widgets where they'll appear, drawn with live readings.
   previous file is kept as `config.toml.bak`. Saving rewrites the file
   without your own comments.
 
+To change the look of everything at once, open the **Scenes** tab and use
+a theme: **Jelly** (see-through electronics in candy colours) or **Brat**
+(lime, black and pink). It changes every widget's look and the wallpaper,
+and leaves your widgets where they are.
+
 To go back and forth between setups, open the **Scenes** tab, name what's
 set up now and choose **Save scene**. **Switch to it** puts a scene on
 the desktop straight away and saves it. A scene keeps every monitor's
@@ -151,6 +156,10 @@ Each visualizer has its own.
 - `eight-track`: an 8-track player, whose lamp moves on with each song.
 - `hologram`: a futuristic one: a glowing disc, the album art turning in
   its middle, and bars of light above a projector.
+- `jelly`: a see-through pink pocket player with a click wheel.
+- `brat`: a lime one with a big square button.
+- `cd-player`: a see-through portable CD player. The disc turns, with the
+  album art in its middle.
 - `none`: plain bars.
 
 `style` in a `[visualizer]` section is for the ones that don't have
@@ -164,14 +173,15 @@ own: taking the tape out of one leaves the others as they are.
   paused, and **Stop** pauses it. The record player's button does both.
   To have Stop close the video instead, change it in the settings app, or
   with `stop = "close"` in a `[visualizer]` section.
-- **Rewind and fast forward** (`cassette` and `portable`) skip 10
-  seconds. To have them wind like a real tape until you click again, or
+- **Rewind and fast forward** (`cassette`, `portable`, `jelly`, `brat` and
+  `cd-player`) skip 10 seconds. To have them wind like a real tape until you click again, or
   go to the previous or next video, change it in the settings app, or
   with `wind = "fast"` or `"video"` in a `[visualizer]` section.
 - **Eject**, or clicking the tape itself, takes the tape out and turns
   that visualizer off; the TV plays on. On the record player click the
-  arm, on the hologram the disc. Click again, or Play, to put it back.
-- **Scratch the record**: drag it round (`turntable` and `hologram`).
+  arm, on the hologram and the CD player the disc. Click again, or Play, to put it back.
+- **Scratch the record**: drag it round (`turntable`, `hologram` and
+  `cd-player`).
   You hear the last couple of seconds back and forth, and the TV carries
   on from where you let go. Desktop icons lying on the record can't be
   clicked, so keep it clear of them.
@@ -269,7 +279,8 @@ TV at once.
 #### Security camera
 
 A widget with `kind = "camera"` (**Security camera** in the settings app;
-`style = "hologram"` for a futuristic one) shows the PC's webcam on a TV.
+`style = "hologram"` for a futuristic one, `"jelly"` or `"brat"` for one
+from the 2000s) shows the PC's webcam on a TV.
 It's **off** until you click it, each time Wallflex starts. Then:
 
 1. Click the camera: its lamp turns red.
@@ -359,12 +370,17 @@ sets what it shows first, instead of the first channel. The last video
 you picked or pasted is remembered.
 
 `tv = "hologram"` in `[youtube]` swaps the vintage TV for a futuristic
-one, a glowing pane above a projector; the settings app has both under
-the TV's **Look**. To have just the video, without the TV, add `tv = "none"` to
+one, a glowing pane above a projector. `"jelly"` is a see-through candy
+TV and `"brat"` a lime one: these two have a **remote** instead of dials
+and buttons, lying at the TV's base. Click it and a hand pulls it up: channels,
+volume, a number pad, the channel guide, search and the rest are on it.
+With it up, the mouse wheel changes the volume, and the keyboard's
+arrows and digits work too. Click anywhere else, or press Esc, to put it
+back. The settings app has all the TVs under **Look**. To have just the video, without the TV, add `tv = "none"` to
 `[youtube]`, or pick **Just the video** there.
 
-The hand that holds up the vintage TV's channel guide can have your skin
-colour: pick a tone, or any colour, among the TV's options in the
+The hand that holds up the vintage TV's channel guide, or the remote, can
+have your skin colour: pick a tone, or any colour, among the TV's options in the
 settings app, or add `hand = "#8D5A3B"` to `[youtube]`.
 
 Until you click play, the widget is only a picture. An open video uses
@@ -404,7 +420,17 @@ bars = [1120, 480, 160, 80]     # optional: bars that move with the sound
 bars_color = "#5FF4FF"          # optional: green to red if left out
 bars_lamps = 9                  # optional: bars made of this many lamps
 folds_into = 996                # optional: for a hologram, see below
-buttons = "ivory"               # optional: "ivory", "glow" or "plain"
+buttons = "ivory"               # optional: "ivory", "glow", "jelly",
+                                # "brat" or "plain"
+```
+
+A TV can have a remote instead of dials and buttons. Leave a place for it in
+the picture, about seven times as wide as it's tall, and say where that is
+(left, top, width, height). Wallflex draws the remote lying there: a lime
+one with `buttons = "brat"`, else a candy one.
+
+```toml
+remote = [434, 1060, 332, 48]
 ```
 
 `corner` (0 to 50) and `bulge` (0 to 20, for a picture tube's curved
@@ -413,7 +439,8 @@ in the picture. A dark rim round the hole hides small differences. Best
 is a screen 16 wide by 9 tall; a taller one, up to square, shows black
 above and below. Without `controls`, the buttons go in a strip under the
 TV. `buttons` is their style: engraved ivory push buttons, icons glowing
-in `bars_color`, or just white icons (if left out). Draw the dials
+in `bars_color`, shiny candy-coloured or lime ones, or just white icons
+(if left out). Draw the dials
 without a pointer: Wallflex draws it, and turns it. Without a dial, its
 buttons (arrows for the channel, loudspeakers for the volume) go with
 the others. Wallflex also draws the sign on the power button; without
@@ -436,14 +463,18 @@ the settings app) picks how:
 - `orbit`: planets circle the time, one each for the hour, the minute
   and the second.
 - `segments`: glowing digits, with a bar the seconds fill.
+- `jelly`: a see-through wall clock with its gears showing.
+- `brat`: black digits on a lime display.
+- `dock`: a digital clock between two speakers, with a little music
+  player standing in it. The seconds fill the line on the player's screen.
 
 Digits count to 12 or 24 as Windows is set to.
 
 ### Weather
 
 A widget with `kind = "weather"` shows the weather now and for the next
-five days: as a newspaper, or with `style = "hologram"` on a futuristic
-pane. It's also:
+five days: as a newspaper, or on a pane with `style = "hologram"`
+(futuristic), `"jelly"` or `"brat"` (2000s). It's also:
 
 - a channel, **Weather**, on every TV, after your own channels;
 - the other page of the panel's computer monitors: click **PAGE** on the
@@ -474,26 +505,31 @@ These are for a wallpaper with a desk or a shelf. In the settings app
 they're under **Desk and shelf**. Each remembers how you left it.
 
 - `kind = "lamp"`: click it to switch it on or off. A banker's lamp, or
-  with `style` a `"ring"` of light, a glass `"tube"` or a plant in a
-  `"terrarium"`.
+  with `style` a `"ring"` of light, a glass `"tube"`, a plant in a
+  `"terrarium"`, a lava lamp (`"jelly"`) or a plasma ball (`"brat"`).
 - `kind = "mug"`: click it to take a sip. When it's empty, a click fills
-  it. `style = "hologram"` is a glowing cup.
+  it. `style = "hologram"` is a glowing cup, `"jelly"` a clear one of pink
+  fizz and `"brat"` a lime one.
 - `kind = "books"`: each book holds a note. Click one to write in it;
   click anywhere else (or press Esc) and it's saved. A slip of paper
   marks the books with a note, and pointing at one shows its first line.
   They stand in a row, or with `style` lie in a `"pile"`, or are
-  `"crystals"`, which glow when they hold a note. The notes are text
+  `"crystals"`, which glow when they hold a note, or disc cases, standing
+  (`"jelly"`) or in a stack (`"brat"`). The notes are text
   files in the `Notes` folder next to `config.toml`, named after the
   monitor and the book, so they stay when you change the look or the
   scene.
-- `kind = "phone"`: click it and it rattles as it rings.
+- `kind = "phone"`: click it and it rattles as it rings. An old one with a
+  dial, or with `style` a see-through one (`"jelly"`) or a flip phone
+  (`"brat"`).
 
 ### Settings button
 
 A widget with `kind = "settings"` is a gear that opens the settings app
 (or brings it to the front). With `style = "book"` it's a green leather
 book that stacks with the guides one: place it 38 units lower. With
-`style = "hologram"` it's a gear of light above a small projector.
+`style = "hologram"` it's a gear of light above a small projector, and
+`"jelly"` and `"brat"` are shiny plastic buttons.
 
 ### Guides
 
@@ -509,7 +545,8 @@ kept beside it and link to other guides.
 With `style = "book"` (**Look** in the settings app) it's a leather book
 instead, to put on the desk or shelf of a wallpaper. The reader opens on
 the side of the monitor the book is on. `style = "hologram"` is a
-futuristic one, a book of light above a small projector.
+futuristic one, a book of light above a small projector, and `"jelly"`
+and `"brat"` are shiny plastic buttons.
 
 The reader covers any widgets under it, pinned or not; they stay where
 the settings app shows them.
@@ -572,11 +609,13 @@ settings app)
 shows the panel on an old computer monitor, as tall as the panel needs.
 Its power button turns it off and on; it stays off after a restart if you
 left it off.
-`style = "hologram"` shows it on glowing glass above a projector instead.
+`style = "hologram"` shows it on glowing glass above a projector,
+`"jelly"` on a see-through computer and `"brat"` on a lime flat screen.
 
 The `cpu`, `network`, `gpus`, `gpu`, `info` and `discord` widgets can be
 on glowing glass too: add `style = "hologram"` to the widget, or pick it
-under **Look** in the settings app. It makes them 40 units wider and
+under **Look** in the settings app. `"jelly"` and `"brat"` put them on a
+screen in shiny plastic. These looks make them 40 units wider and
 taller.
 
 #### Your own monitors

@@ -1,10 +1,11 @@
-//! The channel guide's window: small, see-through and over the TV, so
-//! what's on plays on underneath. It's an ordinary window like the search
+//! The window of the channel guide, or of a TV's remote: small, see-through
+//! and over the TV, so what's on plays on underneath. It's an ordinary window like the search
 //! box, since the widgets are behind the desktop's icons and can't cover
-//! the video. It closes once a channel is picked or something else is
-//! clicked.
+//! the video. It closes once a channel is picked (the
+//! remote stays) or something else is clicked.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
@@ -12,17 +13,17 @@ use windows::Win32::Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_DOWN,
-    VK_ESCAPE, VK_NEXT, VK_PRIOR, VK_RETURN, VK_UP,
+    TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_0, VK_9,
+    VK_DOWN, VK_ESCAPE, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, IDC_ARROW, KillTimer,
     LoadCursorW, PostMessageW, RegisterClassExW, SW_SHOWNA, SetTimer,
     ShowWindow, ULW_ALPHA, UPDATELAYEREDWINDOWINFO,
     UpdateLayeredWindowIndirect, WA_INACTIVE, WM_ACTIVATE, WM_CLOSE,
-    WM_DESTROY, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -32,7 +33,9 @@ use crate::color::Rgb;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::log;
-use crate::widgets::{Guide, GuideSpot, VIDEO_UNITS};
+use crate::widgets::{
+    self, Guide, GuideSpot, Knob, Remote, RemoteKey, Turn, VIDEO_UNITS,
+};
 
 /// The guide's window class.
 const CLASS: PCWSTR = w!("WallflexGuide");
@@ -45,16 +48,103 @@ const MOVES: Duration = Duration::from_millis(220);
 const FRAME_MS: u32 = 15;
 /// The frames' timer.
 const FRAMES: usize = 1;
+/// The remote's first parameter for a pressed button.
+const PRESSED: usize = 0;
+/// And for being put back.
+pub const PUT_BACK: usize = 1;
 /// The half of a packed parameter that holds one number.
 const LOW: usize = 0xFFFF;
+
+/// How long after a click elsewhere closed it, that click may still be on
+/// its way: on what opens it, it was to put it away.
+const LEFT_JUST_NOW: Duration = Duration::from_millis(400);
+
+/// What the window shows.
+pub enum InHand {
+    /// The channel guide.
+    Guide(Guide),
+    /// A TV's remote.
+    Remote(Remote),
+}
+
+/// What there is to click on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Spot {
+    /// Something on the guide.
+    Guide(GuideSpot),
+    /// A button of the remote.
+    Key(RemoteKey),
+}
+
+impl InHand {
+    /// Its size, in units of which the video is [`VIDEO_UNITS`] wide.
+    fn size(&self) -> (f64, f64) {
+        match self {
+            Self::Guide(guide) => guide.size(),
+            Self::Remote(_) => widgets::REMOTE_SIZE,
+        }
+    }
+
+    /// Where it goes, as [`Guide::place`].
+    fn place(&self) -> (f64, f64) {
+        match self {
+            Self::Guide(guide) => guide.place(),
+            Self::Remote(_) => widgets::REMOTE_PLACE,
+        }
+    }
+
+    /// How far it slides up as it opens.
+    fn slide(&self) -> f64 {
+        match self {
+            Self::Guide(guide) => guide.slide(),
+            Self::Remote(_) => widgets::REMOTE_SLIDE,
+        }
+    }
+
+    /// Its picture with a hand, and which parts of that are skin, unless
+    /// it's all drawn.
+    fn picture(&self) -> Option<(&'static [u8], &'static [u8])> {
+        match self {
+            Self::Guide(guide) => guide
+                .is_paper()
+                .then_some((widgets::GUIDE_PAPER, widgets::GUIDE_SKIN)),
+            Self::Remote(remote) => {
+                Some((remote.picture(), widgets::REMOTE_SKIN))
+            }
+        }
+    }
+
+    /// What there is to click at this point.
+    fn spot_at(&self, point: (f64, f64)) -> Option<Spot> {
+        match self {
+            Self::Guide(guide) => guide.spot_at(point).map(Spot::Guide),
+            Self::Remote(_) => Remote::key_at(point).map(Spot::Key),
+        }
+    }
+
+    /// Marks what's under the pointer. Returns whether that's new.
+    fn mark(&mut self, spot: Option<Spot>) -> bool {
+        match self {
+            Self::Guide(guide) => guide.mark(match spot {
+                Some(Spot::Guide(spot)) => Some(spot),
+                _ => None,
+            }),
+            Self::Remote(remote) => remote.mark(match spot {
+                Some(Spot::Key(key)) => Some(key),
+                _ => None,
+            }),
+        }
+    }
+}
 
 /// Who hears which channel was picked.
 #[derive(Clone, Copy, Debug)]
 pub struct Notify {
     /// The window that's told.
     pub window: HWND,
-    /// The message: the channel comes in its first parameter, the TV in
-    /// its second.
+    /// The message: the TV comes in its second parameter. The channel
+    /// that was picked is in its first; for the remote that's 1 once it
+    /// has been put back, else a button was pressed: see [`take_key`].
     pub message: u32,
     /// The TV it's for.
     pub tv: usize,
@@ -65,11 +155,13 @@ struct Open {
     /// Its window.
     hwnd: HWND,
     /// What it shows.
-    guide: Guide,
+    held: InHand,
     /// Its pixels.
     sheet: Sheet,
-    /// The paper it's on, if it is.
-    paper: Option<Image>,
+    /// The picture of it in a hand, if there is one.
+    picture: Option<Image>,
+    /// The remote's buttons that were pressed and not yet heard of.
+    pressed: VecDeque<RemoteKey>,
     /// Pixels to a unit.
     scale: f64,
     /// Where it is once open, in desktop pixels.
@@ -89,9 +181,11 @@ struct Open {
 thread_local! {
     /// The guide, while it's open.
     static OPEN: RefCell<Option<Open>> = const { RefCell::new(None) };
+    /// When a click somewhere else last closed it.
+    static LEFT: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
-/// Opens `guide` over the TV whose video is at `video` (desktop pixels),
+/// Opens `held` over the TV whose video is at `video` (desktop pixels),
 /// instead of any open one. It `slides` in, or is there at once. `skin` is
 /// the colour of the hand holding it, unless it's as drawn.
 ///
@@ -99,7 +193,7 @@ thread_local! {
 ///
 /// What stopped it.
 pub fn open(
-    guide: Guide,
+    held: InHand,
     video: Rect,
     notify: Notify,
     (slides, skin): (bool, Option<Rgb>),
@@ -108,11 +202,11 @@ pub fn open(
         destroy(hwnd);
     }
     let scale = (f64::from(video.width()) / VIDEO_UNITS).max(SCALE_MIN);
-    let place = place(&guide, video, scale);
-    let paper = if guide.is_paper() {
+    let place = place(&held, video, scale);
+    let picture = if let Some(picture) = held.picture() {
         let size = |pixels: i32| u32::try_from(pixels).unwrap_or(1);
         let size = (size(place.width()), size(place.height()));
-        Some(images::load_paper(size, skin)?)
+        Some(images::load_held(picture, size, skin)?)
     } else {
         None
     };
@@ -121,9 +215,10 @@ pub fn open(
     let hwnd = create(place).map_err(|e| e.to_string())?;
     let mut open = Open {
         hwnd,
-        guide,
+        held,
         sheet,
-        paper,
+        picture,
+        pressed: VecDeque::new(),
         scale,
         place,
         notify,
@@ -141,11 +236,11 @@ pub fn open(
     Ok(())
 }
 
-/// Where `guide` goes for a TV whose video is at `video`: over its right
+/// Where `held` goes for a TV whose video is at `video`: over its right
 /// side, moved as needed to be all on one monitor.
-fn place(guide: &Guide, video: Rect, scale: f64) -> Rect {
+fn place(held: &InHand, video: Rect, scale: f64) -> Rect {
     let px = |units: f64| round_px(units * scale);
-    let ((wide, tall), (right, down)) = (guide.size(), guide.place());
+    let ((wide, tall), (right, down)) = (held.size(), held.place());
     let left = video.right.saturating_add(px(right));
     let top = video.top.saturating_add(px(down));
     let rect = Rect {
@@ -207,14 +302,39 @@ fn create(place: Rect) -> windows::core::Result<HWND> {
     }
 }
 
-/// Whether the guide is open, and not on its way out.
-pub fn is_open() -> bool {
-    with_open(|open| !open.closing) == Some(true)
+/// Whether the channel guide is open, and not on its way out.
+pub fn is_guide_open() -> bool {
+    with_open(|open| !open.closing && matches!(open.held, InHand::Guide(_)))
+        == Some(true)
 }
 
-/// Closes the guide if it's open.
+/// Whether the remote is out, and not on its way back.
+pub fn is_remote_out() -> bool {
+    with_open(|open| !open.closing && matches!(open.held, InHand::Remote(_)))
+        == Some(true)
+}
+
+/// Whether a click somewhere else has only just closed it: the click that's
+/// being handled now, then.
+pub fn was_just_left() -> bool {
+    LEFT.take().is_some_and(|at| at.elapsed() < LEFT_JUST_NOW)
+}
+
+/// Closes the channel guide if it's open. The remote stays out.
+pub fn close_guide() {
+    if is_guide_open() {
+        close();
+    }
+}
+
+/// Closes whatever is open.
 pub fn close() {
     with_open(Open::leave);
+}
+
+/// The next button of the remote that was pressed, if any.
+pub fn take_key() -> Option<RemoteKey> {
+    with_open(|open| open.pressed.pop_front())?
 }
 
 /// Runs `f` on the guide if it's open.
@@ -232,13 +352,17 @@ impl Open {
     /// Draws the guide's pixels.
     fn draw(&mut self) {
         let Self {
-            guide,
+            held,
             sheet,
-            paper,
+            picture,
             scale,
             ..
         } = self;
-        sheet.draw(|canvas| guide.draw(canvas, *scale, paper.as_ref()));
+        let picture = picture.as_ref();
+        sheet.draw(|canvas| match held {
+            InHand::Guide(guide) => guide.draw(canvas, *scale, picture),
+            InHand::Remote(remote) => remote.draw(canvas, *scale, picture),
+        });
     }
 
     /// Shows its pixels, as far open as it is.
@@ -246,7 +370,7 @@ impl Open {
         // Fast at first, then settling.
         let left = 1.0 - self.shown;
         let open = 1.0 - left * left * left;
-        let down = round_px(self.guide.slide() * self.scale * (1.0 - open));
+        let down = round_px(self.held.slide() * self.scale * (1.0 - open));
         let at = POINT {
             x: self.place.left,
             y: self.place.top.saturating_add(down),
@@ -330,13 +454,13 @@ impl Open {
     }
 
     /// What's at a mouse message's point.
-    fn spot_at(&self, at: LPARAM) -> Option<GuideSpot> {
+    fn spot_at(&self, at: LPARAM) -> Option<Spot> {
         let packed = at.0.cast_unsigned();
         let unit = |value: usize| {
             let pixels = u16::try_from(value & LOW).unwrap_or(0);
             f64::from(pixels.cast_signed()) / self.scale
         };
-        self.guide.spot_at((unit(packed), unit(packed >> 16)))
+        self.held.spot_at((unit(packed), unit(packed >> 16)))
     }
 
     /// Redraws it once what it shows changed.
@@ -346,8 +470,8 @@ impl Open {
     }
 
     /// Notes what's under the pointer, `None` once it has left.
-    fn point_at(&mut self, spot: Option<GuideSpot>) {
-        if self.guide.mark(spot) {
+    fn point_at(&mut self, spot: Option<Spot>) {
+        if self.held.mark(spot) {
             self.refresh();
         }
         if spot.is_some() {
@@ -363,43 +487,119 @@ impl Open {
         }
     }
 
+    /// The mouse button went down on `spot`: a button of the remote goes
+    /// in.
+    fn hold(&mut self, spot: Option<Spot>) {
+        if let (InHand::Remote(remote), Some(Spot::Key(key))) =
+            (&mut self.held, spot)
+        {
+            remote.hold(Some(key));
+            self.refresh();
+        }
+    }
+
+    /// The mouse button came up on `spot`: that's a click, on the remote
+    /// if it's the button that went in.
+    fn let_go(&mut self, spot: Option<Spot>) {
+        let InHand::Remote(remote) = &mut self.held else {
+            self.pick(spot);
+            return;
+        };
+        let Some(key) = remote.hold(None) else {
+            return;
+        };
+        self.refresh();
+        if spot == Some(Spot::Key(key)) {
+            self.pick(spot);
+        }
+    }
+
     /// Acts on a click on `spot`, or Enter.
-    fn pick(&mut self, spot: Option<GuideSpot>) {
+    fn pick(&mut self, spot: Option<Spot>) {
+        let Notify {
+            window,
+            message,
+            tv,
+        } = self.notify;
         match spot {
-            Some(GuideSpot::Channel(at)) => {
-                let Notify {
-                    window,
-                    message,
-                    tv,
-                } = self.notify;
+            Some(Spot::Guide(GuideSpot::Channel(at))) => {
                 post(window, message, at, tv);
                 self.leave();
             }
-            Some(GuideSpot::Back) => self.turn_page(false),
-            Some(GuideSpot::Next) => self.turn_page(true),
+            Some(Spot::Guide(GuideSpot::Back)) => self.turn_page(false),
+            Some(Spot::Guide(GuideSpot::Next)) => self.turn_page(true),
+            Some(Spot::Key(key)) => {
+                self.pressed.push_back(key);
+                post(window, message, PRESSED, tv);
+            }
             None => {}
         }
     }
 
-    /// Turns to the next page, or the one before.
+    /// Turns to the guide's next page, or the one before.
     fn turn_page(&mut self, on: bool) {
-        if self.guide.turn_page(on) {
+        if let InHand::Guide(guide) = &mut self.held
+            && guide.turn_page(on)
+        {
             self.refresh();
+        }
+    }
+
+    /// The wheel was turned, towards the person if `on`: the guide's pages,
+    /// or the volume.
+    fn roll(&mut self, on: bool) {
+        match self.held {
+            InHand::Guide(_) => self.turn_page(on),
+            InHand::Remote(_) => {
+                let turn = if on { Turn::Down } else { Turn::Up };
+                let key = RemoteKey::Turn(Knob::Volume, turn);
+                self.pick(Some(Spot::Key(key)));
+            }
         }
     }
 
     /// Handles a key.
     fn press(&mut self, key: VIRTUAL_KEY) {
-        match key {
-            VK_ESCAPE => self.leave(),
-            VK_RETURN => self.pick(self.guide.marked()),
-            VK_UP | VK_DOWN => {
-                self.guide.step(key == VK_DOWN);
-                self.refresh();
-            }
-            VK_PRIOR | VK_NEXT => self.turn_page(key == VK_NEXT),
-            _ => {}
+        if key == VK_ESCAPE {
+            self.leave();
+            return;
         }
+        match &mut self.held {
+            InHand::Guide(guide) => match key {
+                VK_RETURN => {
+                    let marked = guide.marked().map(Spot::Guide);
+                    self.pick(marked);
+                }
+                VK_UP | VK_DOWN => {
+                    guide.step(key == VK_DOWN);
+                    self.refresh();
+                }
+                VK_PRIOR | VK_NEXT => self.turn_page(key == VK_NEXT),
+                _ => {}
+            },
+            InHand::Remote(_) => {
+                if let Some(key) = remote_key(key) {
+                    self.pick(Some(Spot::Key(key)));
+                }
+            }
+        }
+    }
+}
+
+/// The remote's button that a key on the keyboard stands for.
+fn remote_key(key: VIRTUAL_KEY) -> Option<RemoteKey> {
+    let turn = |knob, turn| Some(RemoteKey::Turn(knob, turn));
+    match key {
+        VK_UP | VK_PRIOR => turn(Knob::Channel, Turn::Up),
+        VK_DOWN | VK_NEXT => turn(Knob::Channel, Turn::Down),
+        VK_LEFT => turn(Knob::Volume, Turn::Down),
+        VK_RIGHT => turn(Knob::Volume, Turn::Up),
+        VK_RETURN => Some(RemoteKey::Guide),
+        VIRTUAL_KEY(code) if (VK_0.0..=VK_9.0).contains(&code) => {
+            let digit = u8::try_from(code.checked_sub(VK_0.0)?).ok()?;
+            Some(RemoteKey::Digit(digit))
+        }
+        _ => None,
     }
 }
 
@@ -440,12 +640,13 @@ extern "system" fn window_proc(
         }
         WM_MOUSEMOVE => act(&|open| open.point_at(open.spot_at(lparam))),
         WM_MOUSELEAVE => act(&|open| open.point_at(None)),
-        WM_LBUTTONUP => act(&|open| open.pick(open.spot_at(lparam))),
+        WM_LBUTTONDOWN => act(&|open| open.hold(open.spot_at(lparam))),
+        WM_LBUTTONUP => act(&|open| open.let_go(open.spot_at(lparam))),
         WM_MOUSEWHEEL => {
             // Turned towards the person: a negative number in the upper
             // half.
             let turned = u16::try_from((wparam.0 >> 16) & LOW).unwrap_or(0);
-            act(&|open| open.turn_page(turned.cast_signed() < 0));
+            act(&|open| open.roll(turned.cast_signed() < 0));
         }
         WM_KEYDOWN => {
             let key = VIRTUAL_KEY(u16::try_from(wparam.0).unwrap_or(0));
@@ -453,7 +654,10 @@ extern "system" fn window_proc(
         }
         // Something else was clicked.
         WM_ACTIVATE if u32::try_from(wparam.0 & LOW) == Ok(WA_INACTIVE) => {
-            act(&|open| open.leave());
+            act(&|open| {
+                LEFT.set(Some(Instant::now()));
+                open.leave();
+            });
         }
         WM_CLOSE => destroy(hwnd),
         WM_DESTROY => {
@@ -462,6 +666,14 @@ extern "system" fn window_proc(
                 let mut open = open.try_borrow_mut().ok()?;
                 open.take_if(|open| open.hwnd == hwnd)
             });
+            if let Some(Open {
+                held: InHand::Remote(_),
+                notify,
+                ..
+            }) = &gone
+            {
+                post(notify.window, notify.message, PUT_BACK, notify.tv);
+            }
             drop(gone);
         }
         // SAFETY: passes the message on unchanged.
@@ -472,7 +684,19 @@ extern "system" fn window_proc(
 
 #[cfg(test)]
 mod tests {
-    use super::{Rect, kept_in};
+    use super::{
+        Knob, Rect, RemoteKey, Turn, VK_0, VK_9, VK_ESCAPE, VK_LEFT, kept_in,
+        remote_key,
+    };
+
+    #[test]
+    fn the_keyboard_works_the_remote() {
+        assert_eq!(remote_key(VK_0), Some(RemoteKey::Digit(0)));
+        assert_eq!(remote_key(VK_9), Some(RemoteKey::Digit(9)));
+        let quieter = RemoteKey::Turn(Knob::Volume, Turn::Down);
+        assert_eq!(remote_key(VK_LEFT), Some(quieter));
+        assert_eq!(remote_key(VK_ESCAPE), None);
+    }
 
     #[test]
     fn stays_on_the_monitor() {

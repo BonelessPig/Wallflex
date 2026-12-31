@@ -1,12 +1,15 @@
 //! The clock widget: the PC's time, in one of several looks, retro
 //! (walnut, a sunburst, a flip clock) or futuristic (a hologram, planets
-//! in orbit, glowing segments).
+//! in orbit, glowing segments), or from the 2000s (see-through plastic).
 
 mod digital;
+mod dock;
 mod glow;
+mod jelly;
 mod walnut;
 
 use super::Pen;
+use super::gel::Gel;
 use crate::canvas::{Area, Paint};
 use crate::color::Rgb;
 
@@ -36,17 +39,26 @@ pub enum Look {
     Orbit,
     /// Glowing digits made of segments.
     Segments,
+    /// See-through plastic, its gears showing.
+    Jelly,
+    /// Digits on a lime display.
+    Brat,
+    /// A clock with speakers and a pocket player standing in it.
+    Dock,
 }
 
 impl Look {
     /// Every one, the usual one first.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
         Self::Walnut,
         Self::Sunburst,
         Self::Flip,
         Self::Hologram,
         Self::Orbit,
         Self::Segments,
+        Self::Jelly,
+        Self::Brat,
+        Self::Dock,
     ];
 
     /// What the config calls it, and what the settings app does.
@@ -58,6 +70,9 @@ impl Look {
             Self::Hologram => ("hologram", "Hologram (futuristic)"),
             Self::Orbit => ("orbit", "Orbiting planets (futuristic)"),
             Self::Segments => ("segments", "Neon segments (futuristic)"),
+            Self::Jelly => Gel::Jelly.names(),
+            Self::Brat => Gel::Brat.names(),
+            Self::Dock => ("dock", "Player dock (2000s)"),
         }
     }
 
@@ -130,7 +145,9 @@ pub fn size(look: Look) -> (f64, f64) {
         Look::Flip => digital::FLIP_SIZE,
         Look::Hologram => glow::HOLOGRAM_SIZE,
         Look::Orbit => glow::ORBIT_SIZE,
-        Look::Segments => digital::SEGMENTS_SIZE,
+        Look::Segments | Look::Brat => digital::SEGMENTS_SIZE,
+        Look::Jelly => jelly::SIZE,
+        Look::Dock => dock::SIZE,
     }
 }
 
@@ -151,7 +168,8 @@ pub fn changed(look: Look, from: Time, to: Time) -> Option<Area> {
         // Only the seconds moved on, and these don't show them, or only
         // in one place.
         Look::Flip if ticked == to => None,
-        Look::Segments if ticked == to => Some(digital::SECONDS),
+        Look::Segments | Look::Brat if ticked == to => Some(digital::SECONDS),
+        Look::Dock if ticked == to => Some(dock::SECONDS),
         _ => Some(all),
     }
 }
@@ -164,7 +182,10 @@ pub fn draw(pen: &mut Pen<'_, '_>, look: Look, time: Time) {
         Look::Flip => digital::draw_flip(pen, time),
         Look::Hologram => glow::draw_hologram(pen, time),
         Look::Orbit => glow::draw_orbit(pen, time),
-        Look::Segments => digital::draw_segments(pen, time),
+        Look::Segments => digital::draw_segments(pen, time, &digital::NEON),
+        Look::Brat => digital::draw_segments(pen, time, &digital::LCD),
+        Look::Jelly => jelly::draw(pen, time),
+        Look::Dock => dock::draw(pen, time),
     }
 }
 
@@ -238,6 +259,8 @@ mod tests {
         assert!(changed(Look::Flip, last, minute).is_some());
         let bar = changed(Look::Segments, now, next).unwrap();
         assert!(bar.y1 - bar.y0 < 5.0);
+        let track = changed(Look::Dock, now, next).unwrap();
+        assert!(track.y1 - track.y0 < 8.0);
         let all = changed(Look::Segments, last, minute).unwrap();
         assert_eq!((all.x1, all.y1), size(Look::Segments));
         assert!(changed(Look::Walnut, now, next).is_some());

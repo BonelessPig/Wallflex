@@ -73,6 +73,37 @@ pub const GLOW: Style = Style {
     },
 };
 
+/// Candy colours on the jelly pane.
+pub const JELLY: Style = Style {
+    ground: None,
+    ink: rgb(0xFF, 0xFF, 0xFF),
+    quiet: rgb(0xB9, 0xD2, 0xFF),
+    title: rgb(0xFF, 0xD2, 0x1F),
+    rule: rgb(0xFF, 0x3F, 0x7C),
+    icons: Colors {
+        sun: rgb(0xFF, 0x9F, 0x1E),
+        moon: rgb(0xFF, 0xF0, 0xA8),
+        cloud: rgb(0xF4, 0xF9, 0xFF),
+        drops: rgb(0x3F, 0xD0, 0xFF),
+        outline: None,
+    },
+};
+/// Lime and pink on the brat pane.
+pub const BRAT: Style = Style {
+    ground: None,
+    ink: rgb(0xF1, 0xFF, 0xC8),
+    quiet: rgb(0xA9, 0xC4, 0x6E),
+    title: rgb(0x8A, 0xCE, 0x00),
+    rule: rgb(0xFF, 0x4F, 0xB8),
+    icons: Colors {
+        sun: rgb(0x8A, 0xCE, 0x00),
+        moon: rgb(0xE4, 0xFF, 0x8A),
+        cloud: rgb(0xD8, 0xE0, 0xD0),
+        drops: rgb(0xFF, 0x4F, 0xB8),
+        outline: None,
+    },
+};
+
 /// Where the big icon is, and its radius.
 const ICON: ((f64, f64), f64) = ((62.0, 86.0), 42.0);
 /// The temperature: left, baseline and size.
