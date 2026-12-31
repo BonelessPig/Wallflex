@@ -2353,7 +2353,7 @@ fn apply_visualizer_settings() {
         let players = players.map(|(number, choice)| {
             let widget = Widget::Visualizer(number);
             super::images::load_deck(choice, |spec| {
-                widest(settings, |w| (w == widget).then_some(spec.size.0))
+                widths(settings, |w| (w == widget).then_some(spec.size.0))
             })
             .inspect_err(|error| log!("{error}; showing plain bars"))
             .ok()

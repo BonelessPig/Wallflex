@@ -174,7 +174,7 @@ fn check(options: &Options) -> ExitCode {
         let tv = settings.tv.as_ref();
         tv.map(|tv| win32::images::load_tv(tv, |_| 1)).transpose()?;
         for player in &settings.players {
-            win32::images::load_deck(player, |_| 1)?;
+            win32::images::load_deck(player, |_| vec![1])?;
         }
         let monitor = settings.monitor.as_ref();
         monitor
@@ -319,7 +319,8 @@ fn preview_players(
     height: u32,
 ) {
     let height = i32::try_from(height).unwrap_or(i32::MAX);
-    let wide = |spec: &deck::Spec| win32::paint::pixels(spec.size.0, height);
+    let wide =
+        |spec: &deck::Spec| vec![win32::paint::pixels(spec.size.0, height)];
     let players = players.iter().map(|player| {
         win32::images::load_deck(player, wide)
             .inspect_err(|error| eprintln!("wallflex: {error}"))

@@ -466,7 +466,7 @@ impl Visualizer {
     /// Draws the record or tape player it is, with the bars, album art,
     /// title and artist on it.
     fn draw_deck(&self, pen: &mut Pen<'_, '_>, look: &Look, deck: &Deck) {
-        let Deck { spec, image } = deck;
+        let spec = &deck.spec;
         let (x1, y1) = spec.size;
         let all = Area {
             x0: 0.0,
@@ -474,7 +474,10 @@ impl Visualizer {
             x1,
             y1,
         };
-        pen.image_area(all, image);
+        let all_px = pen.px(all);
+        if let Some(image) = deck.image(all_px.x1 - all_px.x0) {
+            pen.image_area(all, image);
+        }
         if let Some(area) = spec.bars {
             draw_bars(pen, area, spec.meter, &self.levels);
         }
@@ -620,11 +623,8 @@ mod tests {
         let deck = |name| {
             let choice = crate::skin::Choice::named(name);
             let spec = crate::deck::load(&choice).unwrap().spec;
-            let image = crate::image::Image::from_pbgra(1, 1, &[0; 4]);
-            crate::deck::Deck {
-                spec,
-                image: image.unwrap(),
-            }
+            let images = Vec::new();
+            crate::deck::Deck { spec, images }
         };
         let decks = [Some("turntable"), None, Some("portable")];
         bars.set_decks(decks.map(|name| name.map(deck)).into());
@@ -638,9 +638,9 @@ mod tests {
     fn a_record_plays_on_through_silence() {
         let choice = crate::skin::Choice::named("turntable");
         let spec = crate::deck::load(&choice).unwrap().spec;
-        let image = crate::image::Image::from_pbgra(1, 1, &[0; 4]).unwrap();
+        let images = Vec::new();
         let mut bars = Visualizer::default();
-        bars.set_decks([Some(crate::deck::Deck { spec, image })].into());
+        bars.set_decks([Some(crate::deck::Deck { spec, images })].into());
         let mut track = Track {
             playing: true,
             part: Some(500),

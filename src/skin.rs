@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::canvas::Area;
 use crate::color::Rgb;
+use crate::image::Image;
 
 /// What the config calls having no look.
 pub const NONE: &str = "none";
@@ -305,6 +306,15 @@ fn png_size(png: &[u8]) -> Option<(u32, u32)> {
     let (height, _) = rest.split_first_chunk()?;
     let size = (u32::from_be_bytes(*width), u32::from_be_bytes(*height));
     (size.0 > 0 && size.1 > 0).then_some(size)
+}
+
+/// The one of `images` closest to `width` pixels wide.
+pub fn closest(images: &[Image], width: f64) -> Option<&Image> {
+    let off = |image: &Image| {
+        let wide = u32::try_from(image.width).unwrap_or(u32::MAX);
+        (f64::from(wide) - width).abs()
+    };
+    images.iter().min_by(|a, b| off(a).total_cmp(&off(b)))
 }
 
 #[cfg(test)]

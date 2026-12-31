@@ -108,8 +108,16 @@ pub struct Arm {
 pub struct Deck {
     /// What's where.
     pub spec: Spec,
-    /// Its picture, at any size.
-    pub image: Image,
+    /// Its picture, once for each width it's shown at, so frames only
+    /// copy pixels: scaling it for each one cost over 1% of the CPU.
+    pub images: Vec<Image>,
+}
+
+impl Deck {
+    /// The picture closest to `width` pixels wide.
+    pub fn image(&self, width: f64) -> Option<&Image> {
+        skin::closest(&self.images, width)
+    }
 }
 
 impl Spec {

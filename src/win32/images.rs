@@ -224,19 +224,26 @@ pub fn load_tv(
     Ok(Tv { spec, image })
 }
 
-/// Reads the record or tape player the config asks for, with its
-/// picture decoded to be shown `pixels_wide(&spec)` pixels wide.
+/// Reads the record or tape player the config asks for, with its picture
+/// decoded once for each of the widths in pixels it's shown at,
+/// `widths(&spec)`.
 ///
 /// # Errors
 ///
 /// What's wrong with it, ready to show the user.
 pub fn load_deck(
     choice: &Choice,
-    pixels_wide: impl FnOnce(&deck::Spec) -> u32,
+    widths: impl FnOnce(&deck::Spec) -> Vec<u32>,
 ) -> Result<Deck, String> {
     let deck::Source { spec, png } = deck::load(choice)?;
-    let image = decode_look(&png, spec.decode_size(pixels_wide(&spec)))?;
-    Ok(Deck { spec, image })
+    let sizes = widths(&spec).into_iter().map(|w| spec.decode_size(w));
+    // Widths past the picture's own all come out the same.
+    let sizes: std::collections::BTreeSet<_> = sizes.collect();
+    let images = sizes
+        .into_iter()
+        .map(|size| decode_look(&png, size))
+        .collect::<Result<_, _>>()?;
+    Ok(Deck { spec, images })
 }
 
 /// Reads the computer monitor the config asks for, with its picture

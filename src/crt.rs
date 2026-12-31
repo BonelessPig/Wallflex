@@ -71,11 +71,7 @@ pub struct Monitor {
 impl Monitor {
     /// The picture closest to `width` pixels wide.
     pub fn image(&self, width: f64) -> Option<&Image> {
-        let off = |image: &Image| {
-            let wide = u32::try_from(image.width).unwrap_or(u32::MAX);
-            (f64::from(wide) - width).abs()
-        };
-        self.images.iter().min_by(|a, b| off(a).total_cmp(&off(b)))
+        skin::closest(&self.images, width)
     }
 }
 
