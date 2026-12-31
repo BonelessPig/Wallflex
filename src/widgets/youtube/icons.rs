@@ -80,6 +80,8 @@ pub enum Icon {
     Stop,
     /// A person.
     SignIn,
+    /// Two TVs side by side.
+    Mirror,
     /// An arrow down: the previous channel.
     Down,
     /// An arrow up: the next channel.
@@ -181,6 +183,22 @@ impl Icon {
                 ]
                 .concat(),
             ],
+            Self::Mirror => [-1.0, 0.15]
+                .into_iter()
+                .flat_map(|x0: f64| {
+                    let x1 = x0 + 0.85;
+                    [
+                        vec![
+                            (x0, -0.6),
+                            (x1, -0.6),
+                            (x1, 0.25),
+                            (x0, 0.25),
+                            (x0, -0.6),
+                        ],
+                        vec![(x0 + 0.15, 0.65), (x1 - 0.15, 0.65)],
+                    ]
+                })
+                .collect(),
             Self::Down => vec![vec![(-0.8, -0.4), (0.0, 0.4), (0.8, -0.4)]],
             Self::Up => vec![vec![(-0.8, 0.4), (0.0, -0.4), (0.8, 0.4)]],
             Self::Quieter => vec![speaker(), minus],
@@ -285,6 +303,7 @@ mod tests {
             Icon::Back,
             Icon::Stop,
             Icon::SignIn,
+            Icon::Mirror,
             Icon::Down,
             Icon::Up,
             Icon::Quieter,

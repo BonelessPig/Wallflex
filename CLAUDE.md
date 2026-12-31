@@ -365,20 +365,46 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   a CSS `clip-path` smooths the video's edge against black. Readings
   don't repaint this widget (`invalidate_data`), and hovering repaints
   only its buttons. Only straight-on screens work.
-  Power (`src/widgets/youtube/power.rs`; `switch_power` in `app.rs`; `off`
-  in `youtube.json`): off drops the player, and the animation (0.7 s, its
-  own timer; none in Light) starts at `WM_PLAYER`, since the player's
-  window covers the screen until then. On resumes what was playing. A TV
+  `src/widgets/tvs.rs` (`Dashboard::tvs`) holds one `YoutubeUi` per TV,
+  each with its own channel, volume and power. `config::Numbered` numbers
+  the TVs and players when the surfaces are made (`Widget::Youtube(width,
+  n)`, `Widget::Visualizer(n)`), so go by `Surface::widgets()` for them:
+  in `settings.layouts` every TV is number 0. A TV is kept by its place
+  ("DISPLAY5", "DISPLAY5 2") in `youtube.json` (`source::Tunings`) and
+  while its monitor is away. `State::players` has at most one player per
+  TV; `sync_players` in `app.rs` brings them in line with what the TVs
+  are set to, and is called after anything that could change that.
+  Power (`src/widgets/youtube/power.rs`; `switch_power` in `app.rs`): off
+  drops the TV's player, and the animation (0.7 s, its own timer; none in
+  Light) starts at `WM_PLAYER`, since the player's window covers the
+  screen until then. On resumes what was playing (`play_waiting`). A TV
   with `folds_into` (the hologram) squashes the PNG's rows above it into
   it; others collapse like a picture tube. Bars use the visualizer's
   levels: `Dashboard::visualizer_areas` says what moves with the sound,
   and the capture runs only while that's something (`set_audio`).
+  Mirroring is a channel, `Source::Mirror` (offered with more than one
+  TV; the button tunes the others to it). `Tvs::leader` picks what it
+  shows, `Tvs::acts_on` where its clicks and buttons go. The leader's
+  `media.js` sends a `Beat` (position, speed, playing) each second and on
+  changes, and the others (`Role::Follow`), muted by WebView2 itself,
+  `follow` it (small gaps by speed, big ones by a jump). Clicks go to the
+  leader at the same place (`player_at`), except during adverts. Turning
+  the leader off hands over to a mirror (`Tvs::hand_over`).
+  The webcam is `Source::Camera`, shown by the player's own page
+  (`camera.html`, at `player::CAMERA`). `src/widgets/camera.rs` is its
+  switch: off at every start and never saved. The player grants the
+  camera to that page alone, only while it's open (`answer` in
+  `webview.rs`), no link can open it (`Source::parse`), and the page
+  stops the camera while it's covered. Keep all of that. Test with
+  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--use-fake-device-for-media-stream`,
+  never the user's real webcam.
 - `src/skin.rs`: what every look shares (a PNG plus a TOML, built in or
   from a folder next to the config): `Kind`, `Choice`, loading, listing
   and checking places. `src/tv.rs` is the TVs; `src/deck.rs` the
   visualizer's players (each widget's `style`, `[visualizer] style` for
-  those without; `Widget::Visualizer(n)` is `Settings::players[n - 1]`,
-  0 plain; `assets/players/`,
+  those without; `Widget::Visualizer(n)` is `Settings::players[n - 1]`
+  in the settings, but one of its own per widget once numbered, paired
+  with the TV on its monitor (`Dashboard::tv_for`); 0 plain; `assets/players/`,
   `Players\`); `src/crt.rs` the panel's monitors (`[panel] style`,
   `assets/monitors/`, `Monitors\`). Draw one with `tools\render-tv.ps1
   <name> <tvs|players|monitors>`; the settings app lists them from
@@ -393,8 +419,11 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   TV: `YoutubeUi::press` decides what one does now, `press_button` in
   `app.rs` does it (`Command::Resume` plays on a paused video), and
   `Canvas::pressed_key` draws it going in, on `TUNING_TIMER` frames.
+  `visualizer::Running` (from `YoutubeUi::running`) holds play in while
+  the TV plays, stop while it doesn't, or the key it winds with; none
+  while ejected.
   Rewind and fast forward do what `[visualizer] wind` says
-  (`deck::Wind`; `YoutubeUi::winding` keeps the key in). `media.js`
+  (`deck::Wind`; `stop` likewise, `deck::Stop`). `media.js`
   does the player's `CONTROLS`; "fast" back is repeated seeks, as
   browsers don't play backwards. Ejecting (`src/widgets/loading.rs`)
   slides the `tape` or lifts the `disc` out; once out, `moving_areas` is

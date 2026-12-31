@@ -156,11 +156,14 @@ Each visualizer has its own.
 `style` in a `[visualizer]` section is for the ones that don't have
 their own.
 
-The players can be used, too. Their buttons work the TV, if you have
-one:
+The players can be used, too. Their buttons work the TV on the same
+monitor, or if there's none, the one you used last. Each player is its
+own: taking the tape out of one leaves the others as they are.
 
 - **Play** turns it on and plays what it's set to, or carries on if it's
-  paused, and **Stop** stops it. The record player's button does both.
+  paused, and **Stop** pauses it. The record player's button does both.
+  To have Stop close the video instead, change it in the settings app, or
+  with `stop = "close"` in a `[visualizer]` section.
 - **Rewind and fast forward** (`cassette` and `portable`) skip 10
   seconds. To have them wind like a real tape until you click again, or
   go to the previous or next video, change it in the settings app, or
@@ -201,7 +204,7 @@ arm_angles = [4, 33]           # resting and playing, in degrees from
 arm_end = 50                   # optional: where the arm is at the end of
                                # a track on the TV, moving in as it plays
 lights = [[600, 602, 11], [660, 602, 11]]  # one is lit, by song
-play = [232, 896, 132, 92]     # buttons that play and stop the TV
+play = [232, 896, 132, 92]     # buttons that play and pause the TV
 stop = [528, 896, 132, 92]
 play_stop = [90, 692, 60, 60]  # one button that does both
 rewind = [84, 896, 132, 92]
@@ -229,6 +232,9 @@ the screen say what they do when you point at them:
   behind the desktop icons; Esc or a click elsewhere closes it.)
 - The **house** shows YouTube's front page.
 - The **clipboard** plays the link you copied.
+- The **two TVs** (with more than one TV) have every other TV mirror
+  this one; click again for them to go back to what they were on. See
+  [More than one TV](#more-than-one-tv).
 - The **arrow** goes back to the results after you picked a video.
 - The **square** stops the video.
 
@@ -243,6 +249,39 @@ button** does too, and turns the TV itself off: the vintage one's screen
 goes black, and the hologram folds away until only its projector is
 left. Click it again to turn the TV on and carry on with what was
 playing. If it's off when Wallflex closes, it stays off.
+
+#### More than one TV
+
+Each TV has its own channel, volume and power, remembered by the monitor
+it's on. Two can play different things at once, and turning one off
+leaves the others as they are. Each one that plays uses about as much
+memory as the first.
+
+With more than one, the channel dial also has a **Mirror** channel: it
+shows the same as another TV that's playing (the one you used last), in
+step. The sound comes from one of them, they share one volume, and a
+click on either works both. Adverts can differ between them; the other
+waits or catches up. While you choose a video, only that TV shows the
+choice. Turn the dial to another channel to stop mirroring, and the TV has
+its own volume back. The button with two TVs does the same for every other
+TV at once.
+
+#### Security camera
+
+A widget with `kind = "camera"` (**Security camera** in the settings app;
+`style = "hologram"` for a futuristic one) shows the PC's webcam on a TV.
+It's **off** until you click it, each time Wallflex starts. Then:
+
+1. Click the camera: its lamp turns red.
+2. Turn a TV's channel dial to **Security camera**, the last channel (or
+   the one before Mirror), and click play.
+
+Click the camera again to turn it off, which closes the picture and lets
+go of the webcam. It's also let go while other windows cover the TV.
+The picture stays on your PC: nothing is recorded or sent anywhere, and
+there's no sound. If it says **NO SIGNAL**, no webcam was found, another
+program is using it, or Windows doesn't let desktop apps use it (Windows
+Settings > Privacy & security > Camera).
 
 #### Channels
 

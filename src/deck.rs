@@ -132,6 +132,25 @@ pub enum Wind {
     Video,
 }
 
+/// What stopping does to what's on the TV.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Stop {
+    /// Pauses it, so playing carries on from there.
+    #[default]
+    Pause,
+    /// Closes it, so playing starts it again.
+    Close,
+}
+
+/// What the players' buttons do, where there's a choice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Controls {
+    /// Rewind and fast forward.
+    pub wind: Wind,
+    /// Stop, and the button that both plays and stops.
+    pub stop: Stop,
+}
+
 /// Where a button is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Key {
@@ -175,6 +194,13 @@ impl Deck {
 }
 
 impl Spec {
+    /// Whether it has a button that stops.
+    pub fn stops(&self) -> bool {
+        let stops =
+            |key: &Key| matches!(key.button, Button::Stop | Button::PlayStop);
+        self.keys.iter().any(stops)
+    }
+
     /// Whether it has a rewind or fast forward button.
     pub fn winds(&self) -> bool {
         let winds =

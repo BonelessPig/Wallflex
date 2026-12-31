@@ -26,6 +26,14 @@ const PLAYING: (&str, &str) = ("playing", "stopped");
 const NO_PART: &str = "none";
 /// The [`Track::part`] of something that's over.
 pub const PART_END: u16 = 1_000;
+/// How a [`Report::Beat`] starts.
+const BEAT: &str = "beat ";
+/// How a [`Report::Advert`] starts, and what it says.
+const ADVERT: (&str, &str, &str) = ("advert ", "on", "off");
+/// The fastest [`Beat::rate`].
+const RATE_MAX: u16 = 1_600;
+/// The player's own page with the PC's camera on it.
+pub const CAMERA: &str = "https://player.wallflex/camera";
 /// Longest address the player will open.
 const ADDRESS_MAX: usize = 2_000;
 /// Loudest volume.
@@ -40,6 +48,81 @@ pub struct Shape {
     /// How far the edges curve in at the corners, in percent of the
     /// height, as on a picture tube.
     pub bulge: u8,
+}
+
+/// What a player does while the TVs show the same.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Role {
+    /// It's the only one.
+    #[default]
+    Alone,
+    /// The others follow it, so it tells its [`Beat`].
+    Lead,
+    /// It follows another's, without sound.
+    Follow,
+}
+
+impl Role {
+    /// Every role and what it's called.
+    const ALL: [(Self, &str); 3] = [
+        (Self::Alone, "alone"),
+        (Self::Lead, "lead"),
+        (Self::Follow, "follow"),
+    ];
+
+    /// What it's called.
+    pub fn name(self) -> &'static str {
+        let found = Self::ALL.iter().find(|(role, _)| *role == self);
+        found.map_or("alone", |(_, name)| *name)
+    }
+}
+
+/// Where a player that others follow is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Beat {
+    /// It's playing.
+    pub playing: bool,
+    /// How far in it is, in milliseconds; `None` for a live stream.
+    pub at: Option<u32>,
+    /// How fast it plays, in percent.
+    pub rate: u16,
+}
+
+impl fmt::Display for Beat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (playing, stopped) = PLAYING;
+        f.write_str(if self.playing { playing } else { stopped })?;
+        match self.at {
+            Some(at) => write!(f, " {at}")?,
+            None => write!(f, " {NO_PART}")?,
+        }
+        write!(f, " {}", self.rate)
+    }
+}
+
+impl FromStr for Beat {
+    /// It isn't one.
+    type Err = ();
+
+    fn from_str(text: &str) -> Result<Self, ()> {
+        let mut words = text.split(' ');
+        let (Some(state), Some(at), Some(rate), None) =
+            (words.next(), words.next(), words.next(), words.next())
+        else {
+            return Err(());
+        };
+        let playing = state == PLAYING.0;
+        let rate = rate.parse().map_err(|_| ())?;
+        if (!playing && state != PLAYING.1) || rate > RATE_MAX {
+            return Err(());
+        }
+        let at = if at == NO_PART {
+            None
+        } else {
+            Some(at.parse().map_err(|_| ())?)
+        };
+        Ok(Self { playing, at, rate })
+    }
 }
 
 /// One command.
@@ -58,6 +141,8 @@ pub enum Command {
     Back,
     /// Play on if it's paused, or at the usual speed if it's winding.
     Resume,
+    /// Pause.
+    Pause,
     /// Skip this many seconds; negative is back.
     Skip(i32),
     /// Go to the next video, or the one before if it's negative.
@@ -68,6 +153,10 @@ pub enum Command {
     Grab,
     /// It was let go this many milliseconds on (or back): play on there.
     LetGo(i32),
+    /// Lead other players, follow one, or neither.
+    Role(Role),
+    /// Be where the player that leads is.
+    Follow(Beat),
     /// Go back to just below the icons.
     Raise,
     /// Nobody can see it: play on without drawing.
@@ -95,11 +184,14 @@ impl fmt::Display for Command {
             Self::Card(card) => write!(f, "card {card}"),
             Self::Back => write!(f, "back"),
             Self::Resume => write!(f, "resume"),
+            Self::Pause => write!(f, "pause"),
             Self::Skip(seconds) => write!(f, "skip {seconds}"),
             Self::Step(to) => write!(f, "step {to}"),
             Self::Wind(to) => write!(f, "wind {to}"),
             Self::Grab => write!(f, "grab"),
             Self::LetGo(ms) => write!(f, "letgo {ms}"),
+            Self::Role(role) => write!(f, "role {}", role.name()),
+            Self::Follow(beat) => write!(f, "follow {beat}"),
             Self::Raise => write!(f, "raise"),
             Self::Hide => write!(f, "hide"),
             Self::Show => write!(f, "show"),
@@ -127,6 +219,13 @@ impl FromStr for Command {
         if name == "card" {
             return rest.parse().map(Self::Card).map_err(|()| bad());
         }
+        if name == "role" {
+            let found = Role::ALL.iter().find(|(_, called)| *called == rest);
+            return found.map(|(role, _)| Self::Role(*role)).ok_or_else(bad);
+        }
+        if name == "follow" {
+            return rest.parse().map(Self::Follow).map_err(|()| bad());
+        }
         let numbers = rest
             .split_whitespace()
             .map(str::parse)
@@ -148,6 +247,7 @@ impl FromStr for Command {
                 .ok_or_else(bad),
             ("back", []) => Ok(Self::Back),
             ("resume", []) => Ok(Self::Resume),
+            ("pause", []) => Ok(Self::Pause),
             ("skip", &[seconds]) => Ok(Self::Skip(seconds)),
             ("step", &[to]) => Ok(Self::Step(to)),
             ("wind", &[to]) => Ok(Self::Wind(to)),
@@ -224,6 +324,10 @@ pub enum Report {
     Volume(u8),
     /// How far along what's on is.
     Track(Track),
+    /// Exactly where it is, for the players that follow it.
+    Beat(Beat),
+    /// An advert started or ended.
+    Advert(bool),
 }
 
 impl fmt::Display for Report {
@@ -234,6 +338,11 @@ impl fmt::Display for Report {
             Self::Search => f.write_str(SEARCH),
             Self::Volume(percent) => write!(f, "{VOLUME}{percent}"),
             Self::Track(track) => write!(f, "{TRACK}{track}"),
+            Self::Beat(beat) => write!(f, "{BEAT}{beat}"),
+            Self::Advert(on) => {
+                let (start, yes, no) = ADVERT;
+                write!(f, "{start}{}", if *on { yes } else { no })
+            }
         }
     }
 }
@@ -256,6 +365,14 @@ impl FromStr for Report {
                 .ok_or(())
         } else if let Some(track) = line.strip_prefix(TRACK) {
             track.parse().map(Self::Track)
+        } else if let Some(beat) = line.strip_prefix(BEAT) {
+            beat.parse().map(Self::Beat)
+        } else if let Some(advert) = line.strip_prefix(ADVERT.0) {
+            match advert {
+                on if on == ADVERT.1 => Ok(Self::Advert(true)),
+                off if off == ADVERT.2 => Ok(Self::Advert(false)),
+                _ => Err(()),
+            }
         } else {
             Err(())
         }
@@ -291,7 +408,7 @@ pub fn is_address(url: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, Report, Shape, Track};
+    use super::{Beat, Command, Report, Role, Shape, Track};
     use crate::logo::{Card, Logo};
 
     #[test]
@@ -315,11 +432,20 @@ mod tests {
             }),
             Command::Back,
             Command::Resume,
+            Command::Pause,
             Command::Skip(-10),
             Command::Step(1),
             Command::Wind(-1),
             Command::Grab,
             Command::LetGo(-250),
+            Command::Role(Role::Alone),
+            Command::Role(Role::Lead),
+            Command::Role(Role::Follow),
+            Command::Follow(Beat {
+                playing: true,
+                at: Some(61_250),
+                rate: 150,
+            }),
             Command::Raise,
             Command::Hide,
             Command::Show,
@@ -344,11 +470,23 @@ mod tests {
                 part: Some(412),
             }),
             Report::Track(Track::default()),
+            Report::Beat(Beat::default()),
+            Report::Advert(true),
+            Report::Advert(false),
         ] {
             assert_eq!(report.to_string().parse(), Ok(report));
         }
         assert!("WebView2 didn't start".parse::<Report>().is_err());
-        for bad in ["track playing 1001", "track 5", "volume 101", "volume"] {
+        for bad in [
+            "track playing 1001",
+            "track 5",
+            "volume 101",
+            "volume",
+            "beat playing 1",
+            "beat playing -1 100",
+            "beat playing 1 9999",
+            "advert",
+        ] {
             assert!(bad.parse::<Report>().is_err(), "{bad}");
         }
     }
@@ -363,6 +501,8 @@ mod tests {
             "place 0 0 0 10 0 0",
             "place 0 0 10 10",
             "place 0 0 10 10 0 -1",
+            "role boss",
+            "follow playing",
             "volume 101",
             "volume -1",
             "play http://example.com/",

@@ -9,7 +9,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::logo::{Card, Logo};
-use crate::player::{VOLUME_MAX, is_address};
+use crate::player::{self, VOLUME_MAX, is_address};
 use crate::youtube::Link;
 
 /// The volume until the dial is first turned.
@@ -45,6 +45,9 @@ const KICK_PAGES: [&str; 8] = [
 
 /// Where `YouTube` sends links to other websites through.
 const REDIRECT: &str = "https://www.youtube.com/redirect?";
+
+/// How [`Source::Mirror`] and [`Source::Camera`] are written.
+const OWN: (&str, &str) = ("wallflex:mirror", "wallflex:camera");
 
 /// `YouTube`'s own website, whose front page the browse button opens.
 pub const YOUTUBE: &str = "https://www.youtube.com/";
@@ -112,6 +115,10 @@ pub enum Source {
     Kick(String),
     /// Any other page, shown as the website itself.
     Site(String),
+    /// Whatever another TV shows.
+    Mirror,
+    /// The PC's camera, while the camera widget is on.
+    Camera,
 }
 
 impl Source {
@@ -119,6 +126,12 @@ impl Source {
     /// that can be shown.
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.trim();
+        if text == OWN.0 {
+            return Some(Self::Mirror);
+        }
+        if text == OWN.1 {
+            return Some(Self::Camera);
+        }
         if let Some(link) = Link::parse(text) {
             return Some(Self::Youtube(link));
         }
@@ -142,7 +155,9 @@ impl Source {
         // A bare word could be anything, so other sites need the scheme.
         scheme?;
         let address = format!("https://{rest}");
-        is_address(&address).then_some(Self::Site(address))
+        // The camera has a switch, which a link mustn't get round.
+        (is_address(&address) && address != player::CAMERA)
+            .then_some(Self::Site(address))
     }
 
     /// Whether it's `YouTube` itself: its front page, to choose a video.
@@ -156,6 +171,8 @@ impl Source {
             Self::Youtube(_) => Logo::Youtube,
             Self::Twitch(_) | Self::TwitchVideo(_) => Logo::Twitch,
             Self::Kick(_) => Logo::Kick,
+            Self::Mirror => Logo::Mirror,
+            Self::Camera => Logo::Camera,
             Self::Site(url) => {
                 let host = host(url);
                 let is = |site: &str| {
@@ -209,7 +226,8 @@ impl Source {
         }
     }
 
-    /// The address the player opens.
+    /// The address the player opens. A mirror has none of its own, only the
+    /// other TV's.
     pub fn play_url(&self) -> String {
         match self {
             Self::Youtube(link) => link.embed_url(),
@@ -219,6 +237,8 @@ impl Source {
                 format!("https://player.kick.com/{name}?autoplay=true")
             }
             Self::Site(url) => url.clone(),
+            Self::Camera => player::CAMERA.to_owned(),
+            Self::Mirror => String::new(),
         }
     }
 
@@ -233,7 +253,7 @@ impl Source {
     /// Whether signing in could matter. `YouTube`'s embedded player
     /// ignores it.
     pub fn has_sign_in(&self) -> bool {
-        !matches!(self, Self::Youtube(_))
+        !matches!(self, Self::Youtube(_) | Self::Mirror | Self::Camera)
     }
 
     /// What to call it when it has no name of its own.
@@ -242,6 +262,8 @@ impl Source {
             Self::Youtube(_) => "YouTube".to_owned(),
             Self::Twitch(name) | Self::Kick(name) => name.clone(),
             Self::TwitchVideo(_) => "Twitch video".to_owned(),
+            Self::Mirror => "Mirror".to_owned(),
+            Self::Camera => "Security camera".to_owned(),
             Self::Site(_) if self.is_youtube() => "YouTube".to_owned(),
             Self::Site(url) => {
                 let host = host(url);
@@ -262,6 +284,8 @@ impl fmt::Display for Source {
             }
             Self::Kick(name) => write!(f, "https://kick.com/{name}"),
             Self::Site(url) => f.write_str(url),
+            Self::Mirror => f.write_str(OWN.0),
+            Self::Camera => f.write_str(OWN.1),
         }
     }
 }
@@ -358,7 +382,7 @@ impl Channel {
     }
 }
 
-/// What the TV is set to.
+/// What a TV is set to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tuned {
     /// What the play button plays.
@@ -367,6 +391,42 @@ pub struct Tuned {
     pub volume: u8,
     /// It was turned off with its power button.
     pub off: bool,
+}
+
+/// What every TV is set to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tunings {
+    /// A TV that hasn't been here before.
+    pub usual: Tuned,
+    /// The others, by place.
+    pub places: Vec<(String, Tuned)>,
+}
+
+impl Default for Tunings {
+    fn default() -> Self {
+        Self {
+            usual: Tuned {
+                source: None,
+                volume: DEFAULT_VOLUME,
+                off: false,
+            },
+            places: Vec::new(),
+        }
+    }
+}
+
+impl Tunings {
+    /// What the TV at `place` is set to.
+    pub fn of(&self, place: &str) -> &Tuned {
+        let known = self.places.iter().find(|(name, _)| name == place);
+        known.map_or(&self.usual, |(_, tuned)| tuned)
+    }
+
+    /// Notes what the TV at `place` is set to.
+    pub fn set(&mut self, place: &str, tuned: Tuned) {
+        self.places.retain(|(name, _)| name != place);
+        self.places.push((place.to_owned(), tuned));
+    }
 }
 
 /// What the config says to show.
@@ -378,13 +438,28 @@ pub struct Lineup {
     pub channels: Vec<Channel>,
 }
 
-/// What the TV was set to, as kept in a file next to the config.
+/// What the TVs were set to, as kept in a file next to the config.
 #[derive(Deserialize, Serialize)]
 struct Remembered {
-    /// The link (empty: none).
-    link: String,
     /// The config's link at the time (empty: none).
     config: String,
+    /// A TV that hasn't been here before; all of them, in files written
+    /// before each had its own.
+    #[serde(flatten)]
+    usual: RememberedTv,
+    /// Each TV.
+    #[serde(default)]
+    tvs: Vec<RememberedTv>,
+}
+
+/// What one TV was set to.
+#[derive(Deserialize, Serialize)]
+struct RememberedTv {
+    /// Where it is: its monitor's name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    place: String,
+    /// The link (empty: none).
+    link: String,
     /// It was one of the channels.
     #[serde(default)]
     channel: bool,
@@ -407,43 +482,60 @@ impl Lineup {
         self.channels.iter().any(|c| c.source == *source)
     }
 
-    /// What the TV was last set to, from the file at `path`. The
+    /// What the TVs were last set to, from the file at `path`. The
     /// config's link wins if it has changed since, and a channel that's
     /// gone from the config is forgotten; then it's the config's link,
     /// else the first channel.
-    pub fn recall(&self, path: Option<&Path>) -> Tuned {
+    pub fn recall(&self, path: Option<&Path>) -> Tunings {
         let saved = path
             .and_then(|path| std::fs::read(path).ok())
             .and_then(|text| serde_json::from_slice::<Remembered>(&text).ok());
-        let volume = saved.as_ref().map_or(DEFAULT_VOLUME, |s| s.volume);
-        let off = saved.as_ref().is_some_and(|s| s.off);
-        let last = saved
-            .filter(|saved| saved.config == written(self.link.as_ref()))
-            .and_then(|saved| {
-                let source = Source::parse(&saved.link)?;
-                (!saved.channel || self.has(&source)).then_some(source)
-            });
-        let first = || self.channels.first().map(|c| c.source.clone());
-        Tuned {
-            source: last.or_else(|| self.link.clone()).or_else(first),
-            volume: volume.min(VOLUME_MAX),
-            off,
+        let Some(saved) = saved else {
+            let mut new = Tunings::default();
+            new.usual.source = self.first();
+            return new;
+        };
+        let same = saved.config == written(self.link.as_ref());
+        let tuned = |tv: &RememberedTv| Tuned {
+            source: Source::parse(&tv.link)
+                .filter(|source| same && (!tv.channel || self.has(source)))
+                .or_else(|| self.first()),
+            volume: tv.volume.min(VOLUME_MAX),
+            off: tv.off,
+        };
+        Tunings {
+            usual: tuned(&saved.usual),
+            places: saved
+                .tvs
+                .iter()
+                .map(|tv| (tv.place.clone(), tuned(tv)))
+                .collect(),
         }
     }
 
-    /// Keeps what the TV is set to for [`Self::recall`].
+    /// What a new TV is set to: the config's link, else the first channel.
+    fn first(&self) -> Option<Source> {
+        let first = || self.channels.first().map(|c| c.source.clone());
+        self.link.clone().or_else(first)
+    }
+
+    /// Keeps what the TVs are set to in the file at `path`.
     ///
     /// # Errors
     ///
-    /// When the file can't be written.
-    pub fn remember(&self, path: &Path, tuned: &Tuned) -> io::Result<()> {
-        let source = tuned.source.as_ref();
-        let saved = Remembered {
-            link: written(source),
-            config: written(self.link.as_ref()),
-            channel: source.is_some_and(|source| self.has(source)),
+    /// Why it couldn't be written.
+    pub fn remember(&self, path: &Path, tunings: &Tunings) -> io::Result<()> {
+        let tv = |place: &str, tuned: &Tuned| RememberedTv {
+            place: place.to_owned(),
+            link: written(tuned.source.as_ref()),
+            channel: tuned.source.as_ref().is_some_and(|s| self.has(s)),
             volume: tuned.volume,
             off: tuned.off,
+        };
+        let saved = Remembered {
+            config: written(self.link.as_ref()),
+            usual: tv("", &tunings.usual),
+            tvs: tunings.places.iter().map(|(p, t)| tv(p, t)).collect(),
         };
         std::fs::write(path, serde_json::to_vec_pretty(&saved)?)
     }
@@ -457,7 +549,7 @@ fn written(source: Option<&Source>) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Channel, DEFAULT_VOLUME, Follow, Lineup, Place, Source, Tuned,
+        Channel, DEFAULT_VOLUME, Follow, Lineup, Place, Source, Tuned, Tunings,
     };
     use crate::logo::Logo;
     use crate::player::is_address;
@@ -465,6 +557,13 @@ mod tests {
     /// The source `text` is read as.
     fn read(text: &str) -> Source {
         Source::parse(text).unwrap()
+    }
+
+    #[test]
+    fn no_link_shows_the_camera() {
+        assert_eq!(Source::parse("https://player.wallflex/camera"), None);
+        assert_eq!(read("wallflex:camera"), Source::Camera);
+        assert_eq!(read("wallflex:mirror"), Source::Mirror);
     }
 
     #[test]
@@ -615,10 +714,27 @@ mod tests {
             link: None,
             channels: vec![channel(&one), channel(&two)],
         };
-        let tuned = |source: &Source, volume| Tuned {
-            source: Some(source.clone()),
-            volume,
-            off: volume == 5,
+        let tuned = |source: &Source, volume| {
+            let tuned = Tuned {
+                source: Some(source.clone()),
+                volume,
+                off: false,
+            };
+            let mut all = Tunings {
+                usual: tuned.clone(),
+                places: Vec::new(),
+            };
+            if volume == 5 {
+                let source = Some(Source::Mirror);
+                let off = true;
+                let own = Tuned {
+                    source,
+                    off,
+                    ..tuned
+                };
+                all.set("DISPLAY1", own);
+            }
+            all
         };
         let new = tuned(&one, DEFAULT_VOLUME);
         assert_eq!(lineup.recall(Some(&path)), new, "the first channel");
@@ -630,7 +746,9 @@ mod tests {
         lineup.channels.truncate(1);
         assert_eq!(lineup.recall(Some(&path)), tuned(&one, 5), "it's gone");
         lineup.link = Some(pasted.clone());
-        assert_eq!(lineup.recall(Some(&path)), tuned(&pasted, 5), "new link");
+        let new = lineup.recall(Some(&path));
+        assert_eq!(new.usual, tuned(&pasted, 5).usual, "new link");
+        assert_eq!(new.of("DISPLAY1").source, Some(pasted));
         // As written before there were channels.
         std::fs::write(&path, r#"{"link":"kick.com/x","config":""}"#).unwrap();
         lineup.link = None;

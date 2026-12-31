@@ -14,7 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use super::desktop::{DesktopHost, Layout};
 use crate::geometry::Rect;
 use crate::log;
-use crate::player::{Command, Report, Shape};
+use crate::player::{Beat, Command, Report, Role, Shape};
 use crate::source::Source;
 
 /// The player, next to this exe.
@@ -38,6 +38,12 @@ pub struct Player {
     hovered: bool,
     /// Other windows cover it, so it doesn't draw.
     hidden: bool,
+    /// It's showing an advert.
+    advert: bool,
+    /// The address it was last told to show.
+    address: String,
+    /// What it does while the TVs show the same.
+    role: Role,
 }
 
 impl Player {
@@ -113,6 +119,9 @@ impl Player {
             area,
             hovered: false,
             hidden: false,
+            advert: false,
+            address: String::new(),
+            role: Role::Alone,
         };
         player.place((spot, area, shape));
         Ok(player)
@@ -125,9 +134,47 @@ impl Player {
         let _ = writeln!(self.commands, "{command}");
     }
 
+    /// Shows this address.
+    pub fn play(&mut self, address: String) {
+        self.send(&Command::Play(address.clone()));
+        self.address = address;
+        self.advert = false;
+    }
+
+    /// The address it was last told to show.
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+
+    /// Has it lead other players, follow one, or neither.
+    pub fn set_role(&mut self, role: Role) {
+        if role != self.role {
+            self.role = role;
+            self.send(&Command::Role(role));
+        }
+    }
+
+    /// Tells it where the player it follows is. Nobody sees or hears it
+    /// while other windows cover it, so it waits then.
+    pub fn follow(&mut self, beat: Beat) {
+        let playing = beat.playing && !self.hidden;
+        self.send(&Command::Follow(Beat { playing, ..beat }));
+    }
+
+    /// Whether it's showing an advert, as far as it can tell.
+    pub fn shows_advert(&self) -> bool {
+        self.advert
+    }
+
     /// What it has told us since the last call.
-    pub fn reports(&self) -> Vec<Report> {
-        self.reports.try_iter().collect()
+    pub fn reports(&mut self) -> Vec<Report> {
+        let reports: Vec<_> = self.reports.try_iter().collect();
+        for report in &reports {
+            if let Report::Advert(on) = report {
+                self.advert = *on;
+            }
+        }
+        reports
     }
 
     /// Covers widget number `spot`, at `area`, cut to `shape`.

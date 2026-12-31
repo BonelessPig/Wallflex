@@ -66,6 +66,23 @@ impl Rect {
             && self.bottom >= other.bottom
     }
 
+    /// The pixel of `other` that's as far across and down it as (`x`, `y`)
+    /// is this one.
+    pub fn counterpart(self, x: i32, y: i32, other: Self) -> Point {
+        let map = |at: i32, from: (i32, i32), to: (i32, i32)| {
+            let along = i64::from(at.saturating_sub(from.0));
+            let moved = along
+                .saturating_mul(i64::from(to.1))
+                .checked_div(i64::from(from.1))
+                .unwrap_or(0);
+            to.0.saturating_add(i32::try_from(moved).unwrap_or(0))
+        };
+        Point {
+            x: map(x, (self.left, self.width()), (other.left, other.width())),
+            y: map(y, (self.top, self.height()), (other.top, other.height())),
+        }
+    }
+
     /// The pixel in the middle (rounded up and left).
     pub fn center(self) -> Point {
         Point {

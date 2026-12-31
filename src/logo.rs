@@ -15,6 +15,8 @@ const TWITCH_PURPLE: Color = (0x91, 0x46, 0xff);
 const KICK_GREEN: Color = (0x53, 0xfc, 0x18);
 /// Behind the letter of a site without a logo here.
 const BADGE: Color = (0x3a, 0x4a, 0x66);
+/// The security camera's green.
+const CAMERA_GREEN: Color = (0x4a, 0xde, 0x80);
 /// Plain white.
 const WHITE: Color = (0xff, 0xff, 0xff);
 /// Half the size of `YouTube`'s box, and how round its corners are.
@@ -55,6 +57,10 @@ pub enum Logo {
     Twitch,
     /// Kick.
     Kick,
+    /// The security camera.
+    Camera,
+    /// The mirror channel: two screens.
+    Mirror,
     /// Any other site: the first letter of the channel's name.
     Letter(char),
 }
@@ -133,6 +139,22 @@ impl Logo {
                     5.0,
                 ),
             )],
+            Self::Camera => vec![
+                // The wall and its arm, the body, its hood and the lens.
+                part(BADGE, square(-0.95, -0.1, -0.75, 0.75)),
+                part(BADGE, square(-0.8, 0.35, -0.2, 0.52)),
+                part(BADGE, square(-0.35, 0.1, -0.15, 0.52)),
+                part(WHITE, square(-0.7, -0.45, 0.6, 0.15)),
+                part(BADGE, square(-0.8, -0.6, 0.85, -0.42)),
+                part(BADGE, square(0.6, -0.38, 0.8, 0.08)),
+                part(CAMERA_GREEN, square(-0.55, -0.22, -0.4, -0.07)),
+            ],
+            Self::Mirror => vec![
+                part(WHITE, square(-1.0, -0.6, -0.1, 0.1)),
+                part(BADGE, square(-0.9, -0.5, -0.2, 0.0)),
+                part(WHITE, square(0.1, -0.1, 1.0, 0.6)),
+                part(BADGE, square(0.2, 0.0, 0.9, 0.5)),
+            ],
             Self::Letter(_) => vec![part(BADGE, rounded(BADGE_BOX))],
         }
     }
@@ -144,6 +166,11 @@ impl Logo {
             _ => None,
         }
     }
+}
+
+/// A box between these sides: left, top, right and bottom.
+fn square(x0: f64, y0: f64, x1: f64, y1: f64) -> Points {
+    vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 }
 
 /// One of the two bars in Twitch's logo, from `x` on its grid.
@@ -187,6 +214,8 @@ impl fmt::Display for Logo {
             Self::Youtube => f.write_str("youtube"),
             Self::Twitch => f.write_str("twitch"),
             Self::Kick => f.write_str("kick"),
+            Self::Camera => f.write_str("camera"),
+            Self::Mirror => f.write_str("mirror"),
             Self::Letter(letter) => write!(f, "{LETTER}{letter}"),
         }
     }
@@ -201,6 +230,8 @@ impl FromStr for Logo {
             "youtube" => Ok(Self::Youtube),
             "twitch" => Ok(Self::Twitch),
             "kick" => Ok(Self::Kick),
+            "camera" => Ok(Self::Camera),
+            "mirror" => Ok(Self::Mirror),
             _ => {
                 let mut rest = word.strip_prefix(LETTER).ok_or(())?.chars();
                 match (rest.next(), rest.next()) {

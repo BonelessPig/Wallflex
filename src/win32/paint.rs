@@ -228,10 +228,11 @@ impl Painter {
         self.changed_rects(dashboard, |w| {
             !matches!(
                 w,
-                Widget::Youtube(_)
+                Widget::Youtube(..)
                     | Widget::Visualizer(_)
                     | Widget::Guides(_)
                     | Widget::Settings(_)
+                    | Widget::Camera(_)
                     | Widget::Clock(_)
             )
         })
@@ -294,7 +295,11 @@ impl Painter {
     /// on or off, in client pixels.
     pub fn youtube_power_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
         self.rects_of(|widget| match widget {
-            Widget::Youtube(width) => vec![dashboard.youtube.power_area(width)],
+            Widget::Youtube(width, set)
+                if dashboard.tvs.at(set.into()).is_switching() =>
+            {
+                vec![dashboard.tvs.at(set.into()).power_area(width)]
+            }
             _ => Vec::new(),
         })
     }
@@ -309,7 +314,9 @@ impl Painter {
     /// under the pointer, in client pixels.
     pub fn youtube_highlight_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
         self.rects_of(|widget| match widget {
-            Widget::Youtube(width) => dashboard.youtube.highlight_areas(width),
+            Widget::Youtube(width, tv) => {
+                dashboard.tvs.at(tv.into()).highlight_areas(width)
+            }
             _ => Vec::new(),
         })
     }
@@ -331,7 +338,8 @@ impl Painter {
                     Widget::Discord
                         | Widget::Guides(_)
                         | Widget::Settings(_)
-                        | Widget::Youtube(_)
+                        | Widget::Camera(_)
+                        | Widget::Youtube(..)
                 )
             })
             .filter_map(|slot| slot.last)
@@ -373,13 +381,13 @@ impl Painter {
     pub fn youtube_rects(&self, dashboard: &Dashboard) -> Vec<(Rect, Rect)> {
         let mut found = Vec::new();
         for slot in &self.slots {
-            let Widget::Youtube(width) = slot.placement.widget else {
+            let Widget::Youtube(width, tv) = slot.placement.widget else {
                 continue;
             };
             let Some(whole) = self.slot_rect(slot.placement, dashboard) else {
                 continue;
             };
-            let video = dashboard.youtube.video_area(width);
+            let video = dashboard.tvs.at(tv.into()).video_area(width);
             let scale = self.scale_of(slot.placement);
             let px = |units: f64| round_px((units * scale).round());
             found.push((
@@ -563,6 +571,11 @@ impl Painter {
         // SAFETY: `hdc` is the paint DC; a failed fill only leaves the
         // area unpainted.
         let _ = unsafe { FillRect(hdc, &raw const whole, self.background) };
+    }
+
+    /// The widgets here.
+    pub fn widgets(&self) -> impl Iterator<Item = Widget> {
+        self.slots.iter().map(|slot| slot.placement.widget)
     }
 
     /// Whether this monitor's layout places any widgets.
@@ -1647,7 +1660,7 @@ mod tests {
         if let Some(choice) = &settings.tv {
             let widest = |spec: &crate::tv::Spec| {
                 let all = widths.iter().filter_map(|(w, scale)| match w {
-                    Widget::Youtube(width) => {
+                    Widget::Youtube(width, _) => {
                         let units = spec.units(*width).0;
                         u32::try_from(round_px((units * scale).ceil())).ok()
                     }
@@ -1655,9 +1668,7 @@ mod tests {
                 });
                 all.max().unwrap_or(0)
             };
-            dashboard
-                .youtube
-                .set_tv(images::load_tv(choice, widest).ok());
+            dashboard.tvs.set_tv(images::load_tv(choice, widest).ok());
         }
         std::thread::sleep(Duration::from_millis(300));
         dashboard.update(sensors.sample());

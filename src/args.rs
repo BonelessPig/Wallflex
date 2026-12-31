@@ -104,6 +104,8 @@ pub enum PreviewWidget {
     Clock,
     /// The settings gear.
     Settings,
+    /// The security camera.
+    Camera,
     /// The `YouTube` widget, not playing.
     Youtube,
     /// Every widget, each to its own file in a folder.
@@ -217,6 +219,7 @@ where
                     "discord-inbox" => PreviewWidget::DiscordInbox,
                     "visualizer" => PreviewWidget::Visualizer,
                     "guides" => PreviewWidget::Guides,
+                    "camera" => PreviewWidget::Camera,
                     "clock" => PreviewWidget::Clock,
                     "settings" => PreviewWidget::Settings,
                     "youtube" => PreviewWidget::Youtube,

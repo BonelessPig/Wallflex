@@ -13,14 +13,31 @@ patch number (0.x.**y**) for fixes only.
 - The music players' buttons work the TV, and go in when you click them.
   Play on the cassette deck and the pocket player plays what the TV is
   set to (turning it on if it's off, or carrying on if it's paused) and
-  Stop stops it; the record player's one button does both. Your own
-  players can have them too (`play`, `stop` and `play_stop`).
+  Stop pauses it, or closes it if you choose that in the settings
+  (`[visualizer] stop`); the record player's one button does both. Your
+  own players can have them too (`play`, `stop` and `play_stop`).
+- Play stays pressed in while the TV plays and Stop while it doesn't,
+  as on a real deck. With the tape or record out, they all come up.
+- Each TV has its own channel, volume and power, so two can play
+  different things at once, and one can be turned off while another
+  plays. What each is set to is remembered by monitor.
+- Mirror, a channel every TV gets when there's more than one: it shows
+  the same as another TV, in step, with the sound from one and one volume
+  for both. A button under each TV has all the others mirror it, or go
+  back to what they were on.
+- A security camera (`kind = "camera"`, for the wall or as a hologram).
+  Click it to turn on the PC's webcam, which shows on the TVs' new
+  **Security camera** channel as an old monitor would. It's off until you
+  click it, each time Wallflex starts, and while the TV is covered. The
+  picture stays on the PC: it isn't recorded or sent, and has no sound.
 - Rewind and fast forward on the tape players: skip 10 seconds, wind like
   a real tape, or go to the previous or next video, as you choose in the
   settings (`[visualizer] wind`).
 - Take the tape or record out, and that visualizer goes dark: click
   Eject or the tape, the record player's arm, or the hologram's disc.
-  Click again, or Play, to put it back.
+  Click again, or Play, to put it back. Each player is its own: with one
+  on every monitor, only the one you click changes, and it works the TV
+  on its own monitor.
 - Scratch the record: drag it round to hear the sound go back and forth.
   The TV carries on from where you let go.
 

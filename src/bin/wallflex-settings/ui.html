@@ -399,6 +399,8 @@ const SIZE_MIN = 0.25, SIZE_MAX = 4;
 const NET_MIN = 10, NET_MAX = 300, NET_DEFAULT = 30;
 /** What rewind and fast forward do unless told otherwise. */
 const WIND_DEFAULT = "skip";
+/** What stop does, likewise. */
+const STOP_DEFAULT = "pause";
 /** YouTube widget width range and default, in units, and its button row. */
 const YT_MIN = 330, YT_MAX = 1700, YT_DEFAULT = 400, YT_ROW = 24;
 /** The TV round the YouTube video by default, and having none. */
@@ -422,7 +424,7 @@ const GUESS = {
   panel: [433, 249], cpu: [195, 98], network: [195, 109],
   gpus: [433, 90], gpu: [195, 90], info: [433, 18],
   discord: [250, 244], visualizer: [481, 121], guides: [44, 44],
-  clock: [130, 134], settings: [44, 44],
+  clock: [130, 134], settings: [44, 44], camera: [92, 78],
   youtube: [400, 249],
 };
 /** Every widget: kind, name, what it's for and its group in the gallery. */
@@ -436,13 +438,15 @@ const KINDS = [
   ["youtube", "TV", "YouTube, Twitch, Kick and other sites, with channels", "Music and video"],
   ["visualizer", "Music visualizer", "Moves with what's playing; can be a record or tape player",
     "Music and video"],
+  ["camera", "Security camera", "Click it to show the PC's camera on the TV; starts off",
+    "Music and video"],
   ["clock", "Clock", "Wall clocks, a flip clock and futuristic ones", "Everyday"],
   ["discord", "Discord", "Your call, a server, friends and notifications", "Everyday"],
   ["guides", "Guides", "Opens your notes and guides", "Everyday"],
   ["settings", "Settings button", "Opens this window", "Everyday"],
 ];
 /** The kinds with a `style` of their own. */
-const STYLED = ["visualizer", "guides", "settings", "clock",
+const STYLED = ["visualizer", "guides", "settings", "clock", "camera",
   "cpu", "network", "gpus", "gpu", "info", "discord"];
 const FITS = [
   ["fill", "Fill the monitor (edges may be cut off)"],
@@ -561,6 +565,7 @@ function fromConfig(c) {
     },
     network: { seconds: n.seconds ?? NET_DEFAULT, max_mbps: n.max_mbps ?? null },
     wind: c.visualizer?.wind ?? WIND_DEFAULT,
+    stop: c.visualizer?.stop ?? STOP_DEFAULT,
     channels: (c.channel || []).map((ch) => ({ name: ch.name ?? "", link: ch.link ?? "" })),
     youtube: { link: c.youtube?.link ?? "", tv: c.youtube?.tv ?? TV_DEFAULT },
     discordOn: !!d,
@@ -625,7 +630,10 @@ function toToml(m) {
   if (m.network.seconds !== NET_DEFAULT) net.push(`seconds = ${Math.round(m.network.seconds)}`);
   if (m.network.max_mbps != null) net.push(`max_mbps = ${num(m.network.max_mbps)}`);
   if (net.length) out.push("", "[network]", ...net);
-  if (m.wind !== WIND_DEFAULT) out.push("", "[visualizer]", `wind = ${str(m.wind)}`);
+  const buttons = [];
+  if (m.wind !== WIND_DEFAULT) buttons.push(`wind = ${str(m.wind)}`);
+  if (m.stop !== STOP_DEFAULT) buttons.push(`stop = ${str(m.stop)}`);
+  if (buttons.length) out.push("", "[visualizer]", ...buttons);
   const yt = [];
   if (m.youtube.link.trim()) yt.push(`link = ${str(m.youtube.link.trim())}`);
   if (m.youtube.tv !== TV_DEFAULT) yt.push(`tv = ${str(m.youtube.tv)}`);
@@ -1729,7 +1737,7 @@ function widgetEditor(li, wi) {
     gpu: gpuField,
     info: () => [...partFields(["ram", "ssd"]), partsNote(["panel", "info"])],
     youtube: tvFields,
-    visualizer: windFields,
+    visualizer: buttonFields,
     discord: discordNote,
   }[w.kind];
   return [
@@ -1827,6 +1835,7 @@ const LOOKS = {
   clock: { none: "Walnut and brass (retro)",
     list: () => info.clocks, of: (w) => w, key: "style" },
   cpu: PLAIN, network: PLAIN, gpus: PLAIN, gpu: PLAIN, info: PLAIN, discord: PLAIN,
+  camera: { none: "Wall camera", list: () => PANES, of: (w) => w, key: "style" },
   guides: { none: "Line icon", list: () => OPENERS, of: (w) => w, key: "style" },
   settings: { none: "Line icon", list: () => OPENERS, of: (w) => w, key: "style" },
 };
@@ -1948,19 +1957,25 @@ function networkFields() {
   ];
 }
 
-/** What a tape player's rewind and fast forward do, for all of them. */
-function windFields(w) {
+/** What the players' buttons do, where there's a choice, for all of them. */
+function buttonFields(w) {
   const player = (info.players || []).find((p) => p.name === w.style);
-  if (!player?.winds) return [];
-  const choice = (value, label, help) =>
-    radio("wind", model.wind === value, () => { model.wind = value; }, label, help);
+  if (!player) return [];
+  const choice = (key) => (value, label, help) =>
+    radio(key, model[key] === value, () => { model[key] = value; }, label, help);
+  const wind = choice("wind"), stop = choice("stop");
   return [
-    el("h2", {}, "Rewind and fast forward"),
-    el("div", { class: "field" },
+    player.stops && el("h2", {}, "Stop button"),
+    player.stops && el("div", { class: "field" },
+      el("label", {}, "What it does to the TV, on every player"),
+      stop("pause", "Pause", "Play carries on from the same place"),
+      stop("close", "Close the video", "Play starts it again; frees its memory")),
+    player.winds && el("h2", {}, "Rewind and fast forward"),
+    player.winds && el("div", { class: "field" },
       el("label", {}, "What they do to the TV, on every player"),
-      choice("skip", "Skip 10 seconds"),
-      choice("fast", "Wind like a real tape", "Click again, or Play, to stop"),
-      choice("video", "Previous or next video",
+      wind("skip", "Skip 10 seconds"),
+      wind("fast", "Wind like a real tape", "Click again, or Play, to stop"),
+      wind("video", "Previous or next video",
         "Where there isn't one, back to the start or on 10 seconds")),
   ];
 }
@@ -2312,7 +2327,7 @@ const SCENE_NAME_MAX = 60;
  *  never the Discord sign-in. */
 function sceneToml(m) {
   return toToml({ ...m, performance: "smooth", channels: [], discordOn: false,
-    wind: WIND_DEFAULT,
+    wind: WIND_DEFAULT, stop: STOP_DEFAULT,
     youtube: { link: "", tv: m.youtube.tv },
     network: { seconds: m.network.seconds, max_mbps: null } });
 }
@@ -2321,7 +2336,8 @@ function sceneToml(m) {
 function withScene(m, scene) {
   const look = JSON.parse(JSON.stringify(scene.model));
   return { ...look, performance: m.performance, channels: m.channels,
-    discordOn: m.discordOn, discord: m.discord, wind: m.wind,
+    discordOn: m.discordOn, discord: m.discord,
+    wind: m.wind, stop: m.stop,
     youtube: { link: m.youtube.link, tv: look.youtube.tv },
     network: { seconds: look.network.seconds, max_mbps: m.network.max_mbps } };
 }

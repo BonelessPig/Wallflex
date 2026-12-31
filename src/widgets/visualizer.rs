@@ -8,6 +8,7 @@
 //! player (`crate::deck`), drawn by `super::turning`, whose tape or
 //! record can be taken out (`super::loading`) and scratched.
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use super::loading::Loading;
@@ -43,9 +44,12 @@ const STEP: f64 = 1.0 / 64.0;
 /// The most of those to move by at once: the first frame after a
 /// silence comes long after the last one.
 const STEPS_MAX: f64 = 8.0;
-/// How long a player's button takes to go in, stays there and comes out
-/// again, in seconds.
-const PRESS: (f64, f64, f64) = (0.06, 0.12, 0.16);
+/// How long a player's button takes to go in and to come out again, in
+/// seconds.
+const PRESS: (f64, f64) = (0.06, 0.16);
+/// How long after a click it starts coming out, in seconds, unless it
+/// stays in.
+const PRESSED: f64 = 0.18;
 /// How much bigger a record looks once it's lifted off.
 const LIFT: f64 = 0.1;
 /// What's under a record: rings at these shares of its radius, and the
@@ -182,9 +186,15 @@ pub struct Visualizer {
     spectrum: Spectrum,
     /// What's playing, if anything.
     now: Option<NowPlaying>,
-    /// The looks it's shown in: plain bars first, then the players the
-    /// config's widgets use, in the order of [`Widget::Visualizer`]'s
-    /// numbers.
+    /// The players in use: a look for each, `None` for one that couldn't
+    /// be loaded.
+    decks: Vec<Option<Rc<Deck>>>,
+    /// Which of those each widget on the desktop is, from 1; `None`: one
+    /// of each.
+    copies: Option<Vec<u8>>,
+    /// What it's shown as: plain bars first, then each widget that's a
+    /// player, in the order of [`Widget::Visualizer`]'s numbers. Each
+    /// moves by itself.
     ///
     /// [`Widget::Visualizer`]: super::Widget::Visualizer
     looks: Vec<Look>,
@@ -206,7 +216,7 @@ struct Held {
 #[derive(Default)]
 struct Look {
     /// The record or tape player it is; `None`: plain bars.
-    deck: Option<Deck>,
+    deck: Option<Rc<Deck>>,
     /// The player's moving parts.
     turning: Turning,
     /// How far a long title has scrolled (units).
@@ -215,28 +225,83 @@ struct Look {
     rested: Duration,
     /// The button that was pressed, and how many seconds ago.
     pressed: Option<(Button, f64)>,
+    /// How far in each button is, 0 to 1, in the order of its keys.
+    depths: Vec<f64>,
     /// Whether its tape or record is in.
     loading: Loading,
 }
 
-/// The button that stays in while it's `winding`.
-fn latched(winding: i32) -> Option<Button> {
-    match winding.signum() {
-        1 => Some(Button::Forward),
-        -1 => Some(Button::Rewind),
-        _ => None,
+/// What the players' buttons have the TV doing, which holds one of them
+/// in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Running {
+    /// It's playing.
+    pub plays: bool,
+    /// It's winding: back if it's negative, 0 for not.
+    pub winding: i32,
+}
+
+impl Running {
+    /// Whether `button` stays in meanwhile.
+    fn holds(self, button: Button) -> bool {
+        match button {
+            Button::Forward => self.winding > 0,
+            Button::Rewind => self.winding < 0,
+            Button::Play | Button::PlayStop => self.plays && self.winding == 0,
+            Button::Stop => !self.plays,
+            Button::Eject => false,
+        }
     }
 }
 
 impl Look {
-    /// The button that's in and how far, from 0 to 1.
-    fn pressed_key(&self) -> Option<(Key, f64)> {
-        let (button, since) = self.pressed?;
-        let keys = &self.deck.as_ref()?.spec.keys;
-        let key = keys.iter().find(|key| key.button == button)?;
-        let (into, stay, out) = PRESS;
-        let left = into + stay + out - since;
-        Some((*key, (since / into).min(left / out).clamp(0.0, 1.0)))
+    /// Its buttons, how far in each is, and whether it's to be in while
+    /// the TV is `running`. With nothing in the player, none stays in.
+    fn keys(
+        &self,
+        running: Running,
+    ) -> impl Iterator<Item = (&Key, f64, bool)> {
+        let keys = self.deck.iter().flat_map(|deck| &deck.spec.keys);
+        let depths = self.depths.iter().copied();
+        let depths = depths.chain(std::iter::repeat(0.0));
+        let loaded = !self.loading.is_ejected();
+        keys.zip(depths).map(move |(key, depth)| {
+            let clicked = self.pressed.is_some_and(|(b, _)| b == key.button);
+            let held = loaded && running.holds(key.button);
+            (key, depth, clicked || held)
+        })
+    }
+
+    /// The buttons on their way in or out.
+    fn moving_keys(&self, running: Running) -> impl Iterator<Item = &Key> {
+        self.keys(running)
+            .filter(
+                |&(_, depth, is_in)| {
+                    if is_in { depth < 1.0 } else { depth > 0.0 }
+                },
+            )
+            .map(|(key, ..)| key)
+    }
+
+    /// Moves the buttons along by `elapsed`.
+    fn move_keys(&mut self, elapsed: Duration, running: Running) {
+        let step = elapsed.as_secs_f64();
+        let depths = self
+            .keys(running)
+            .map(|(_, depth, is_in)| {
+                let by = if is_in {
+                    step / PRESS.0
+                } else {
+                    -step / PRESS.1
+                };
+                (depth + by).clamp(0.0, 1.0)
+            })
+            .collect();
+        self.depths = depths;
+        self.pressed = self
+            .pressed
+            .map(|(button, since)| (button, since + step))
+            .filter(|(_, since)| *since < PRESSED);
     }
 
     /// The title is back at its start.
@@ -323,6 +388,8 @@ impl Default for Visualizer {
             spectrum: Spectrum::default(),
             now: None,
             looks: vec![Look::default()],
+            decks: Vec::new(),
+            copies: None,
             held: None,
         }
     }
@@ -348,12 +415,44 @@ impl Visualizer {
     /// Takes the players the config's widgets use. One that couldn't be
     /// loaded (`None`) shows plain bars.
     pub fn set_decks(&mut self, decks: Vec<Option<Deck>>) {
-        let with = |deck| Look {
-            deck,
-            ..Look::default()
+        self.decks = decks.into_iter().map(|deck| deck.map(Rc::new)).collect();
+        self.make_looks();
+    }
+
+    /// Takes which player each widget on the desktop is, from 1.
+    pub fn set_copies(&mut self, copies: Vec<u8>) {
+        self.copies = Some(copies);
+        self.make_looks();
+    }
+
+    /// Makes a look for each widget. One that's the same player as before
+    /// stays as it was, without its tape, say.
+    fn make_looks(&mut self) {
+        let mut before = std::mem::take(&mut self.looks).into_iter();
+        let deck = |copy: &u8| {
+            let at = usize::from(*copy).checked_sub(1)?;
+            self.decks.get(at).cloned().flatten()
         };
+        let decks: Vec<_> = match &self.copies {
+            Some(copies) => copies.iter().map(deck).collect(),
+            None => self.decks.clone(),
+        };
+        let looks = std::iter::once(None).chain(decks).map(|deck| {
+            let old = before.next().unwrap_or_default();
+            let spec = |deck: &Option<Rc<Deck>>| {
+                deck.as_ref().map(|deck| deck.spec.clone())
+            };
+            if spec(&old.deck) == spec(&deck) {
+                Look { deck, ..old }
+            } else {
+                Look {
+                    deck,
+                    ..Look::default()
+                }
+            }
+        });
+        self.looks = looks.collect();
         self.held = None;
-        self.looks = std::iter::once(None).chain(decks).map(with).collect();
     }
 
     /// Look number `number`.
@@ -362,19 +461,20 @@ impl Visualizer {
     }
 
     /// Moves what isn't the bars on by `elapsed`: a long title and the
-    /// players' parts. `track` is what's on the TV: a record plays on
-    /// through its silences.
-    pub fn advance(&mut self, elapsed: Duration, track: Track) {
+    /// players' parts. `track` is what's on the TV each works: a record
+    /// plays on through its silences.
+    pub fn advance(&mut self, elapsed: Duration, track: impl Fn(u8) -> Track) {
         let share = |part| f64::from(part) / f64::from(PART_END);
-        let played = track.part.map(share);
         let sound = self.levels.iter().any(|l| *l >= RESTING);
         let plain = self.title_box();
         let title = self.now.as_ref().map(|now| now.title.as_str());
-        for look in &mut self.looks {
+        for (number, look) in (0_u8..).zip(&mut self.looks) {
             let line = title_line(look, plain);
             let trip = title.and_then(|title| line?.trip(title));
             look.scroll(trip, elapsed);
             if let Some(deck) = &look.deck {
+                let track = track(number);
+                let played = track.part.map(share);
                 let plays = sound || track.playing;
                 let plays = plays && look.loading.is_in();
                 look.turning.advance(&deck.spec, (plays, played), elapsed);
@@ -456,46 +556,41 @@ impl Visualizer {
     }
 
     /// Whether a button, tape or record is moving. A button that stays in
-    /// while it's `winding` isn't, once it's in.
-    pub fn is_handled(&self, winding: i32) -> bool {
-        self.looks.iter().any(|look| {
-            let moves = |(button, since)| {
-                latched(winding) != Some(button) || since < PRESS.0
-            };
-            look.pressed.is_some_and(moves) || look.loading.is_moving()
+    /// while its TV is `running` isn't, once it's in.
+    pub fn is_handled(&self, running: impl Fn(u8) -> Running) -> bool {
+        (0_u8..).zip(&self.looks).any(|(number, look)| {
+            look.pressed.is_some()
+                || look.moving_keys(running(number)).next().is_some()
+                || look.loading.is_moving()
         })
     }
 
     /// Moves them along by `elapsed`.
-    pub fn advance_handled(&mut self, elapsed: Duration, winding: i32) {
-        let (into, stay, out) = PRESS;
-        for look in &mut self.looks {
-            look.pressed = look
-                .pressed
-                .map(|(button, since)| {
-                    let next = since + elapsed.as_secs_f64();
-                    let stays = latched(winding) == Some(button);
-                    (button, if stays { next.min(into) } else { next })
-                })
-                .filter(|(_, since)| *since < into + stay + out);
+    pub fn advance_handled(
+        &mut self,
+        elapsed: Duration,
+        running: impl Fn(u8) -> Running,
+    ) {
+        for (number, look) in (0_u8..).zip(&mut self.looks) {
+            look.move_keys(elapsed, running(number));
             if look.loading.is_moving() {
                 look.loading.advance(elapsed, look.turning.is_resting());
             }
         }
     }
 
-    /// The parts of look `number` that are being handled: the pressed
-    /// button, the tape or record on its way and the display with it, and
+    /// The parts of look `number` that are being handled: the buttons
+    /// going in or out, the tape or record on its way and the display with it, and
     /// a held record's label.
-    pub fn handled_areas(&self, number: u8) -> Vec<Area> {
+    pub fn handled_areas(&self, number: u8, running: Running) -> Vec<Area> {
         let Some(look) = self.look(number) else {
             return Vec::new();
         };
-        let Some(Deck { spec, .. }) = &look.deck else {
+        let Some(spec) = look.deck.as_ref().map(|deck| &deck.spec) else {
             return Vec::new();
         };
         let mut areas = Vec::new();
-        areas.extend(look.pressed_key().map(|(key, _)| key.area));
+        areas.extend(look.moving_keys(running).map(|key| key.area));
         if look.loading.is_moving() {
             areas.extend(spec.tape);
             areas.extend(spec.disc.map(|disc| around(&lifted(disc, 1.0))));
@@ -637,6 +732,11 @@ impl Visualizer {
         });
         for look in &mut self.looks {
             look.turning.show_demo();
+            let running = Running {
+                plays: true,
+                winding: 0,
+            };
+            look.move_keys(Duration::from_secs(1), running);
         }
         for (index, level) in (0_u32..).zip(self.levels.iter_mut()) {
             let x = f64::from(index) / 31.0;
@@ -686,8 +786,9 @@ impl Visualizer {
         let image = deck.image(all_px.x1 - all_px.x0);
         if let Some(image) = image {
             pen.image_area(all, image);
-            if let Some((key, depth)) = look.pressed_key() {
-                pen.pressed_key(&key, (image, x1), depth);
+            // How far in they are doesn't depend on what holds them.
+            for (key, depth, _) in look.keys(Running::default()) {
+                pen.pressed_key(key, (image, x1), depth);
             }
         }
         let light = look.loading.light();
@@ -918,7 +1019,7 @@ fn draw_labels(pen: &mut Pen<'_, '_>) {
 mod tests {
     use std::time::Duration;
 
-    use super::{BANDS, SHADES, Track, Visualizer, shade};
+    use super::{BANDS, Button, Running, SHADES, Track, Visualizer, shade};
 
     #[test]
     fn shades_run_green_to_red() {
@@ -944,36 +1045,69 @@ mod tests {
         assert!(bars.is_resting());
     }
 
+    /// The TV is playing.
+    const PLAYS: Running = Running {
+        plays: true,
+        winding: 0,
+    };
+
+    /// How far in player 1's `button` is, once nothing moves any more
+    /// while the TV is `running`.
+    fn settled(bars: &mut Visualizer, running: Running, button: Button) -> f64 {
+        for _ in 0..40 {
+            bars.advance_handled(Duration::from_millis(50), |_| running);
+        }
+        assert!(!bars.is_handled(|_| running));
+        assert_eq!(bars.handled_areas(1, running).len(), 0);
+        depth(bars, button)
+    }
+
+    /// How far in player 1's `button` is.
+    fn depth(bars: &Visualizer, button: Button) -> f64 {
+        let mut keys = bars.look(1).unwrap().keys(PLAYS);
+        keys.find(|(key, ..)| key.button == button).unwrap().1
+    }
+
     #[test]
     fn a_button_goes_in_and_out() {
-        use crate::deck::Button;
-        let mut bars = Visualizer::default();
-        let choice = crate::skin::Choice::named("cassette");
-        let spec = crate::deck::load(&choice).unwrap().spec;
-        let images = Vec::new();
-        bars.set_decks(vec![Some(crate::deck::Deck { spec, images })]);
-        bars.press(1, Button::Stop);
-        let frame = Duration::from_millis(60);
-        let depth = |bars: &Visualizer| {
-            let look = bars.look(1).unwrap();
-            look.pressed_key().map(|(_, depth)| depth)
-        };
-        assert_eq!(depth(&bars), Some(0.0));
-        bars.advance_handled(frame, 0);
-        assert!(depth(&bars).unwrap() > 0.99);
-        assert_eq!(bars.handled_areas(1).len(), 1);
-        for _ in 0..5 {
-            assert!(bars.is_handled(0));
-            bars.advance_handled(frame, 0);
-        }
-        assert!(!bars.is_handled(0) && bars.handled_areas(1).is_empty());
-        // Fast forward stays in until it's let out.
+        let mut bars = playing_on("cassette");
+        settled(&mut bars, PLAYS, Button::Play);
         bars.press(1, Button::Forward);
-        for _ in 0..20 {
-            bars.advance_handled(frame, 1);
-        }
-        assert!(depth(&bars).unwrap() > 0.99 && !bars.is_handled(1));
-        assert!(bars.is_handled(0));
+        assert!(bars.is_handled(|_| PLAYS));
+        assert_eq!(bars.handled_areas(1, PLAYS).len(), 1);
+        bars.advance_handled(Duration::from_millis(60), |_| PLAYS);
+        assert!(depth(&bars, Button::Forward) > 0.99);
+        assert!(settled(&mut bars, PLAYS, Button::Forward) <= 0.0);
+        // It stays in while it winds, and play comes out.
+        bars.press(1, Button::Forward);
+        let winds = Running {
+            winding: 1,
+            ..PLAYS
+        };
+        assert!(settled(&mut bars, winds, Button::Forward) >= 1.0);
+        assert!(depth(&bars, Button::Play) <= 0.0);
+        assert!(bars.is_handled(|_| PLAYS), "let out");
+    }
+
+    #[test]
+    fn play_or_stop_stays_in() {
+        let mut bars = playing_on("cassette");
+        let stopped = Running::default();
+        assert!(bars.is_handled(|_| stopped), "stop goes in");
+        assert!(settled(&mut bars, stopped, Button::Stop) >= 1.0);
+        assert!(depth(&bars, Button::Play) <= 0.0);
+        assert!(settled(&mut bars, PLAYS, Button::Play) >= 1.0);
+        assert!(depth(&bars, Button::Stop) <= 0.0);
+        // Without a tape they all come out.
+        bars.eject(1);
+        assert!(settled(&mut bars, PLAYS, Button::Play) <= 0.0);
+        assert!(settled(&mut bars, stopped, Button::Stop) <= 0.0);
+        bars.eject(1);
+        assert!(settled(&mut bars, PLAYS, Button::Play) >= 1.0);
+        // One button for both is in while it plays.
+        let mut bars = playing_on("turntable");
+        assert!(settled(&mut bars, PLAYS, Button::PlayStop) >= 1.0);
+        assert!(settled(&mut bars, stopped, Button::PlayStop) <= 0.0);
     }
 
     /// The visualizer as this player, number 1.
@@ -995,14 +1129,14 @@ mod tests {
         };
         let frames = |bars: &mut Visualizer| {
             for _ in 0..40 {
-                bars.advance(Duration::from_millis(50), track);
-                bars.advance_handled(Duration::from_millis(50), 0);
+                bars.advance(Duration::from_millis(50), |_| track);
+                bars.advance_handled(Duration::from_millis(50), |_| PLAYS);
             }
         };
         frames(&mut bars);
         assert!(!bars.is_resting() && bars.is_loaded(1));
         bars.eject(1);
-        bars.advance_handled(Duration::from_secs(1), 0);
+        bars.advance_handled(Duration::from_secs(1), |_| PLAYS);
         assert!(bars.looks[1].loading.out() <= 0.0, "the arm's on it");
         assert_ne!(bars.moving_areas(1).len(), 0);
         frames(&mut bars);
@@ -1012,20 +1146,40 @@ mod tests {
         bars.eject(1);
         assert!(!bars.moving_areas(1).is_empty(), "listens again");
         frames(&mut bars);
-        assert!(!bars.is_resting() && !bars.is_handled(0));
+        assert!(!bars.is_resting() && !bars.is_handled(|_| PLAYS));
+    }
+
+    #[test]
+    fn each_of_the_same_player_is_its_own() {
+        let mut bars = playing_on("turntable");
+        bars.set_copies(vec![1, 1]);
+        bars.eject(2);
+        assert!(bars.is_loaded(1) && !bars.is_loaded(2));
+        // Only the second one's TV plays, but it holds no record.
+        let running = |look| if look == 1 { PLAYS } else { Running::default() };
+        for _ in 0..40 {
+            bars.advance_handled(Duration::from_millis(50), running);
+        }
+        assert!(depth(&bars, Button::PlayStop) >= 1.0);
+        let second = bars.look(2).unwrap().depths.clone();
+        assert!(second.iter().all(|depth| *depth <= 0.0));
+        // The widgets were only made again.
+        bars.set_copies(vec![1, 1]);
+        assert!(bars.is_loaded(1) && !bars.is_loaded(2));
     }
 
     #[test]
     fn scratching_turns_the_record() {
         let mut bars = playing_on("turntable");
         assert!(bars.has_records() && !playing_on("cassette").has_records());
+        settled(&mut bars, PLAYS, Button::PlayStop);
         assert!(bars.turn_held((9.0, 0.0)).is_none());
         assert!(bars.hold(1));
         assert_eq!(bars.turn_held((90.0, 0.0)), Some(0.0));
         // A quarter turn back, of one that takes 1.8 seconds.
         let back = bars.turn_held((0.0, -90.0)).unwrap();
         assert!((back + 0.4545).abs() < 1e-3, "{back}");
-        assert_eq!(bars.handled_areas(1).len(), 1);
+        assert_eq!(bars.handled_areas(1, PLAYS).len(), 1);
         assert_eq!(bars.release(), Some(back));
         assert!(bars.release().is_none());
         assert!(!playing_on("cassette").hold(1), "a tape");
@@ -1061,7 +1215,7 @@ mod tests {
         };
         let mut two_seconds = |track| {
             for _ in 0..40 {
-                bars.advance(Duration::from_millis(50), track);
+                bars.advance(Duration::from_millis(50), |_| track);
             }
             bars.is_resting()
         };

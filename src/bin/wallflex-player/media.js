@@ -5,6 +5,8 @@
   "use strict";
   /** The player's own page, whose embedded player already fills it. */
   const OWN = "https://player.wallflex";
+  /** Its page that shows the PC's camera: nothing there to wind or time. */
+  const isCamera = location.href === `${OWN}/camera`;
   /** How long after a click on a site's own volume control its changes
    *  count; any other change by the page is undone. */
   const CLICK_MS = 1500;
@@ -32,6 +34,10 @@
   /** Seconds to skip when there's no next video, and how far in "the one
    *  before" is the start of this one, as on any player. */
   const SKIP_S = 10, RESTART_S = 5;
+  /** Following another player: how far apart (in seconds) is close enough,
+   *  how far it takes a jump to catch up, and how much faster or slower to
+   *  play until then, per second apart and at most. */
+  const SLACK_S = 0.08, JUMP_S = 1.5, NUDGE = 0.3, NUDGE_MAX = 0.1;
   /** YouTube's own full-screen button. */
   const SITE_BUTTON = ".html5-video-player .ytp-fullscreen-button";
   const top = window === window.top;
@@ -40,6 +46,10 @@
   /** Whether that click was on a mute button, and what unmuting goes back
    *  to: the site may remember a volume that was never the TV's. */
   let muting = false, audible = 0.5;
+
+  /** What this player does while the TVs show the same: "lead" or
+   *  "follow", else "alone". */
+  let role = "alone";
 
   const media = () => [...document.querySelectorAll("video, audio")];
 
@@ -50,12 +60,13 @@
     if (player.muted !== (volume === 0)) player.muted = volume === 0;
   }
 
-  function setVolume(value) {
+  function setVolume(value, part) {
+    if (typeof part === "string" && part !== role) setRole(part);
     volume = Math.min(1, Math.max(0, value));
     if (volume > 0) audible = volume;
     media().forEach(apply);
     for (let i = 0; i < window.frames.length; i++) {
-      window.frames[i].postMessage({ wallflexVolume: volume }, "*");
+      window.frames[i].postMessage({ wallflexVolume: volume, wallflexRole: role }, "*");
     }
   }
 
@@ -114,6 +125,10 @@
       stopWinding();
       if (v.paused) v.play().catch(() => {});
     },
+    pause(v) {
+      stopWinding();
+      v.pause();
+    },
     skip,
     step(v, by) {
       stopWinding();
@@ -136,11 +151,67 @@
 
   /** Does what a player's button asks to whatever is on, wherever it is. */
   function control({ name, by }) {
-    const v = isShelf() ? null : mainVideo(false) || media()[0];
+    const v = isShelf() || isCamera ? null : mainVideo(false) || media()[0];
     if (v && Object.hasOwn(CONTROLS, name)) CONTROLS[name](v, Number(by) || 0);
     for (let i = 0; i < window.frames.length; i++) {
       window.frames[i].postMessage({ wallflexControl: { name, by } }, "*");
     }
+  }
+
+  /** What's on here, playing or not. */
+  const main = () => isShelf() || isCamera ? null : mainVideo() || mainVideo(false) || media()[0];
+  const inAdvert = () => !!document.querySelector(".html5-video-player.ad-showing");
+
+  /** Tells the players that follow this one where it is; during an advert,
+   *  that it waits where it was. */
+  let reached = null, advert = null;
+  function beat() {
+    const v = main();
+    if (role === "alone" || !v) return;
+    if (inAdvert() !== advert) {
+      advert = !advert;
+      pass("wallflexAdvert", `advert ${advert ? "on" : "off"}`);
+    }
+    if (role !== "lead") return;
+    if (!advert) reached = Number.isFinite(v.duration) ? Math.round(1000 * v.currentTime) : null;
+    const playing = !advert && !v.paused && !v.ended;
+    pass("wallflexBeat", `beat ${playing ? "playing" : "stopped"} ${reached ?? "none"} `
+      + Math.round(100 * v.playbackRate));
+  }
+  function pass(kind, what) {
+    if (top) host?.postMessage(what);
+    else parent.postMessage({ [kind]: what }, "*");
+  }
+  for (const change of ["play", "pause", "seeked", "ratechange"]) {
+    document.addEventListener(change, () => { if (role === "lead") beat(); }, true);
+  }
+
+  /** The speed of the player this one follows. */
+  let usual = null;
+  function setRole(part) {
+    const v = main();
+    if (role === "follow" && v && usual) v.playbackRate = usual;
+    [role, usual, advert] = [part, null, false];
+  }
+
+  /** Goes where the player that leads is. */
+  function follow(lead) {
+    for (let i = 0; i < window.frames.length; i++) {
+      window.frames[i].postMessage({ wallflexFollow: lead }, "*");
+    }
+    const v = main();
+    if (role !== "follow" || !v || inAdvert() || v.seeking) return;
+    const { playing } = lead;
+    const at = typeof lead.at === "number" ? lead.at / 1000 : null;
+    usual = Math.min(16, Math.max(0.1, Number(lead.rate) / 100 || 1));
+    const behind = at === null ? 0 : at - v.currentTime;
+    if (Math.abs(behind) > (playing ? JUMP_S : SLACK_S)) v.currentTime = at;
+    if (playing && v.paused) v.play().catch(() => {});
+    else if (!playing && !v.paused) v.pause();
+    const near = Math.abs(behind) <= SLACK_S || Math.abs(behind) > JUMP_S;
+    const nudge = near ? 0 : Math.min(NUDGE_MAX, Math.max(-NUDGE_MAX, NUDGE * behind));
+    const rate = usual * (1 + nudge);
+    if (Math.abs(v.playbackRate - rate) > 0.001) v.playbackRate = rate;
   }
 
   /** The site's own volume control was used: the TV's dial follows. */
@@ -169,7 +240,7 @@
   // Sites set their own volume again with each video or advert, not just
   // the first.
   document.addEventListener("volumechange", ({ target }) => {
-    if (performance.now() - clicked < CLICK_MS) {
+    if (role !== "follow" && performance.now() - clicked < CLICK_MS) {
       if (target.muted) take(0);
       else if (!muting) take(target.volume);
       else {
@@ -183,15 +254,24 @@
     const data = e.data;
     if (!data || typeof data !== "object") return;
     if (typeof data.wallflexVolume === "number" && !top && e.source === parent) {
-      setVolume(data.wallflexVolume);
+      setVolume(data.wallflexVolume, data.wallflexRole);
+    } else if (data.wallflexFollow && !top && e.source === parent) {
+      follow(data.wallflexFollow);
     } else if (data.wallflexControl && !top && e.source === parent) {
       control(data.wallflexControl);
     } else if (data.wallflexAsk && volume !== null) {
-      e.source?.postMessage({ wallflexVolume: volume }, "*");
+      e.source?.postMessage({ wallflexVolume: volume, wallflexRole: role }, "*");
     } else if (data.wallflexVideo) {
       const frame = [...document.querySelectorAll("iframe")]
         .find((f) => f.contentWindow === e.source);
       if (frame) framed = frame;
+    } else if ("wallflexBeat" in data || "wallflexAdvert" in data) {
+      const from = [...document.querySelectorAll("iframe")]
+        .some((f) => f.contentWindow === e.source);
+      if (!from || media().length) return;
+      for (const kind of ["wallflexBeat", "wallflexAdvert"]) {
+        if (typeof data[kind] === "string") pass(kind, data[kind]);
+      }
     } else if ("wallflexTrack" in data || "wallflexTook" in data) {
       const from = [...document.querySelectorAll("iframe")]
         .find((f) => f.contentWindow === e.source);
@@ -206,7 +286,9 @@
   let framed = null;
   if (!top) parent.postMessage({ wallflexAsk: true }, "*");
   host?.addEventListener("message", (e) => {
-    if (typeof e.data?.wallflexVolume === "number") setVolume(e.data.wallflexVolume);
+    if (typeof e.data?.wallflexVolume === "number") {
+      setVolume(e.data.wallflexVolume, e.data.wallflexRole);
+    } else if (e.data?.wallflexFollow) follow(e.data.wallflexFollow);
     else if (e.data?.wallflexControl) control(e.data.wallflexControl);
   });
   host?.postMessage("volume");
@@ -215,9 +297,9 @@
    *  thousandths ("none" if it's live). An advert doesn't count. */
   let played = "none";
   function track() {
-    const v = isShelf() ? null : mainVideo() || mainVideo(false) || media()[0];
+    const v = main();
     if (!v) return "stopped none";
-    if (!document.querySelector(".html5-video-player.ad-showing")) {
+    if (!inAdvert()) {
       played = Number.isFinite(v.duration) && v.duration > 0
         ? Math.round(1000 * Math.min(1, v.currentTime / v.duration)) : "none";
     }
@@ -236,6 +318,7 @@
   setInterval(() => {
     undone = 0;
     if (performance.now() - clicked >= CLICK_MS) media().forEach(apply);
+    beat();
     // A page whose video is in a frame hears from the frame.
     if (media().length) tell(track());
     else if (top && !teller?.isConnected) tell("stopped none");

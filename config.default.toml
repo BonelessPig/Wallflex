@@ -68,6 +68,9 @@ size = 1.0
 #              clipboard. Add width = 400 (330 to 1700) for the video's
 #              width; [[channel]] below sets its channels, and [youtube]
 #              the TV round it
+#   "camera"   a security camera, off until you click it: then the PC's
+#              webcam shows on the TV's "Security camera" channel. Add
+#              style = "hologram" for a futuristic one
 # "anchor" is the corner or edge it sits against: top-left, top,
 # top-right, left, center, right, bottom-left, bottom or bottom-right.
 # Positions are measured from the edges of the area the taskbar leaves
@@ -151,11 +154,13 @@ y = 64
 #
 # `wind` is what the tape players' rewind and fast forward buttons do to
 # the TV: "skip" 10 seconds, wind "fast" like a real tape until clicked
-# again, or go to the previous or next "video".
+# again, or go to the previous or next "video". `stop` is what stopping
+# does: "pause" it, or "close" it (which frees its memory).
 #
 # [visualizer]
 # style = "turntable"
 # wind = "skip"
+# stop = "pause"
 
 # The network graph shows the last 30 seconds; `seconds` changes that
 # (10 to 300). It turns from green to red as download speed nears your

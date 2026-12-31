@@ -1,0 +1,107 @@
+<!doctype html>
+<!-- The security camera channel: this PC's webcam, as an old monitor would
+     show it. The picture never leaves this page: nothing here records it,
+     keeps it or sends it anywhere, and there's no microphone. -->
+<meta charset="utf-8">
+<title>Security camera</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  main { position: absolute; inset: 0; background: #0a0d0b; color: #dfeee2;
+    font: 5vmin Consolas, monospace; text-shadow: 0 0 1vmin #000; }
+  video { width: 100%; height: 100%; object-fit: cover;
+    filter: grayscale(.85) sepia(.12) contrast(1.15) brightness(.95); }
+  video[hidden] { display: none; }
+  .glass { position: absolute; inset: 0;
+    background: radial-gradient(transparent 55%, #000a),
+      repeating-linear-gradient(#0003 0 1px, transparent 1px 3px); }
+  p { position: absolute; margin: 0; white-space: pre; }
+  #name { top: 9vh; left: 8vw; }
+  #live { top: 9vh; right: 8vw; }
+  #live.dim::first-letter { color: transparent; text-shadow: none; }
+  #live::first-letter { color: #ff4a3d; }
+  #clock { bottom: 9vh; left: 8vw; }
+  #why { inset: 0; display: grid; place-content: center; text-align: center;
+    line-height: 1.7; }
+</style>
+<main>
+  <video autoplay playsinline hidden></video>
+  <div class="glass"></div>
+  <p id="name">CAM 1</p>
+  <p id="live" hidden>● LIVE</p>
+  <p id="why"></p>
+  <p id="clock"></p>
+</main>
+<script>
+  "use strict";
+  /** What to ask of the camera: enough for a TV on the desktop. */
+  const WANTED = { audio: false, video: { width: { ideal: 960 },
+    height: { ideal: 540 }, frameRate: { ideal: 15, max: 30 } } };
+  /** How often to look again for a camera that couldn't be shown. */
+  const RETRY_MS = 5000;
+  /** What to say for each way it can fail. */
+  const REASONS = {
+    NotFoundError: "NO CAMERA FOUND",
+    NotAllowedError: "BLOCKED IN WINDOWS' PRIVACY SETTINGS",
+    NotReadableError: "ANOTHER PROGRAM IS USING IT",
+  };
+  const [video, live, why, clock] = ["video", "#live", "#why", "#clock"]
+    .map((which) => document.querySelector(which));
+  /** The camera's picture, while it's on, and whether it's being asked. */
+  let stream = null, asking = false, retry = 0;
+
+  function show(reason) {
+    video.hidden = live.hidden = reason !== "";
+    why.textContent = reason && `NO SIGNAL\n${reason}`;
+  }
+
+  /** Lets go of the camera, so its light goes out. */
+  function stop() {
+    clearTimeout(retry);
+    stream?.getTracks().forEach((track) => track.stop());
+    stream = video.srcObject = null;
+  }
+
+  async function start() {
+    if (stream || asking || document.hidden) return;
+    asking = true;
+    clearTimeout(retry);
+    try {
+      const found = await navigator.mediaDevices.getUserMedia(WANTED);
+      stream = video.srcObject = found;
+      found.getVideoTracks()[0].addEventListener("ended", () => {
+        if (stream === found) lost("UNPLUGGED");
+      });
+      show("");
+    } catch (error) {
+      lost(REASONS[error.name] ?? "THE CAMERA DIDN'T START");
+    }
+    asking = false;
+    // It may have been covered, or uncovered, meanwhile.
+    if (document.hidden) stop();
+  }
+
+  function lost(reason) {
+    stop();
+    show(reason);
+    retry = setTimeout(start, RETRY_MS);
+  }
+
+  // While other windows cover the TV, the camera is off.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stop();
+    else start();
+  });
+
+  function tick() {
+    const now = new Date();
+    const two = (n) => String(n).padStart(2, "0");
+    clock.textContent = `${now.getFullYear()}-${two(now.getMonth() + 1)}-`
+      + `${two(now.getDate())}  ${two(now.getHours())}:`
+      + `${two(now.getMinutes())}:${two(now.getSeconds())}`;
+    live.classList.toggle("dim", now.getSeconds() % 2 === 1);
+  }
+  tick();
+  setInterval(tick, 1000);
+  show("CONNECTING");
+  start();
+</script>

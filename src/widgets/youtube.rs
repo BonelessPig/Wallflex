@@ -13,6 +13,7 @@ mod power;
 /// Dragging the dials, and what moves when they're turned.
 mod tuning;
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use self::icons::Icon;
@@ -20,13 +21,14 @@ use self::power::Power;
 pub(super) use self::tuning::Spin;
 use self::tuning::{CardTime, Drag};
 use super::meter::draw_bars;
+use super::visualizer::Running;
 use super::{Action, Align, HEAD_SIZE, INK, Pen, QUIET};
 use crate::canvas::{Area, Paint};
 use crate::color::Rgb;
-use crate::deck::{Button, Wind};
+use crate::deck::{Button, Controls, Stop, Wind};
 use crate::image::Image;
 use crate::logo::Card;
-use crate::player::{Command, Shape, Track, VOLUME_MAX};
+use crate::player::{Command, Track, VOLUME_MAX};
 use crate::skin::Spot;
 use crate::source::{Channel, Place, Source, Tuned};
 use crate::tv::{Buttons, Tv};
@@ -133,6 +135,18 @@ pub enum Turn {
     Up,
 }
 
+/// Whether a video is open in the player.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Video {
+    /// None is.
+    #[default]
+    None,
+    /// None is yet: it plays as soon as the TV is on.
+    Waiting,
+    /// One is.
+    Open,
+}
+
 /// Whether the player is on `YouTube`'s own website, to choose a video.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Shelf {
@@ -154,6 +168,7 @@ fn name(action: &Action) -> Option<&'static str> {
         Action::YoutubeBack => "BACK",
         Action::YoutubeClose => "STOP",
         Action::YoutubeSignIn => "SIGN IN",
+        Action::YoutubeMirror => "MIRROR ALL TVS",
         _ => return None,
     })
 }
@@ -173,21 +188,41 @@ pub enum Press {
     Nothing,
 }
 
-/// The widget's state.
+/// Whether a TV shows the same as another.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum Link {
+    /// It doesn't.
+    #[default]
+    Alone,
+    /// Another shows what this one does.
+    Leads,
+    /// It shows what another does, which is this.
+    Follows(Option<Source>),
+}
+
+/// One TV's state.
 #[derive(Default)]
 pub struct YoutubeUi {
     /// What the play button plays.
     source: Option<Source>,
     /// The channel dial's channels.
     channels: Vec<Channel>,
-    /// The volume, 0 to [`VOLUME_MAX`].
+    /// The volume, 0 to [`VOLUME_MAX`]; the other TV's while it shows the
+    /// same as that.
     volume: u8,
+    /// Its own volume meanwhile.
+    own_volume: Option<u8>,
+    /// Whether it shows the same as another.
+    link: Link,
+    /// What it was set to before it was set to show the same, and whether
+    /// it played.
+    before: (Option<Source>, bool),
     /// The still picture and its address.
-    picture: Option<(String, Image)>,
+    picture: Option<(String, Rc<Image>)>,
     /// The picture address last asked for.
     asked: Option<String>,
-    /// A video is open in the player.
-    playing: bool,
+    /// Whether a video is open in the player.
+    player: Video,
     /// How far along it is.
     track: Track,
     /// It was playing and has stopped, though it's still open.
@@ -204,9 +239,12 @@ pub struct YoutubeUi {
     /// The button under the pointer.
     hover: Option<Action>,
     /// The TV round the video.
-    tv: Option<Tv>,
-    /// Whether the TV is on, if it has a power button.
+    tv: Option<Rc<Tv>>,
+    /// Whether it's on, if it has a power button.
     power: Power,
+    /// It only goes off once the player, which covers its screen, has
+    /// closed.
+    waits: bool,
     /// The dial being dragged.
     drag: Option<Drag>,
     /// Where the channel and volume dials' pointers are, in degrees, on
@@ -265,49 +303,144 @@ impl YoutubeUi {
         self.source.as_ref()
     }
 
-    /// Sets what plays and the volume.
-    pub fn set_tuned(&mut self, tuned: Tuned) {
+    /// Sets what plays, the volume and whether it's on.
+    pub fn set_tuned(&mut self, tuned: &Tuned) {
         self.volume = tuned.volume;
+        self.own_volume = None;
         self.power = Power::settled(tuned.off);
-        self.set_source(tuned.source);
+        self.set_source(tuned.source.clone());
         self.settle_dials();
     }
 
-    /// What plays and the volume.
+    /// What plays, the volume and whether it's on.
     pub fn tuned(&self) -> Tuned {
         Tuned {
             source: self.source.clone(),
-            volume: self.volume,
+            volume: self.own_volume.unwrap_or(self.volume),
             off: self.power.is_off(),
         }
     }
 
-    /// The TV's power; one without a power button is always on.
+    /// The volume it plays at.
+    pub fn volume(&self) -> u8 {
+        self.volume
+    }
+
+    /// Whether it's set to show what another TV does.
+    pub fn is_mirror(&self) -> bool {
+        self.source == Some(Source::Mirror)
+    }
+
+    /// Sets it to show what another TV does, until [`Self::go_back`].
+    pub fn go_mirror(&mut self) {
+        let played = self.player != Video::None;
+        self.before = (self.source.take(), played);
+        self.set_source(Some(Source::Mirror));
+    }
+
+    /// Sets it back to what it was on before, or its first channel if
+    /// that's not known. It [waits](Self::is_waiting) if it played then.
+    pub fn go_back(&mut self) {
+        let (before, played) = std::mem::take(&mut self.before);
+        let mut own = self.channels.iter().map(|c| &c.source);
+        let first = own.find(|&source| *source != Source::Mirror).cloned();
+        self.set_source(before.or(first));
+        if played {
+            self.play_later();
+        } else {
+            self.set_playing(false);
+        }
+    }
+
+    /// Takes over from `other`, whose player closes: it was showing the
+    /// same all along.
+    pub fn take_over(&mut self, other: &mut Self) {
+        self.source = other.source.replace(Source::Mirror);
+        self.before = (None, false);
+        self.own_volume = None;
+        self.track = other.track;
+        self.paused = other.paused;
+        self.shelf = other.shelf;
+        other.set_playing(false);
+    }
+
+    /// Shows the same as `leader`, volume included.
+    pub fn follow(&mut self, leader: &Self) {
+        self.link = Link::Follows(leader.source.clone());
+        self.own_volume.get_or_insert(self.volume);
+        self.volume = leader.volume;
+    }
+
+    /// Shows its own, which others do too if it `leads`.
+    pub fn stop_following(&mut self, leads: bool) {
+        self.link = if leads { Link::Leads } else { Link::Alone };
+        if let Some(own) = self.own_volume.take() {
+            self.volume = own;
+        }
+    }
+
+    /// Sets the volume, as the other TV that shows the same was.
+    pub fn share_volume(&mut self, volume: u8) {
+        self.volume = volume;
+    }
+
+    /// What's on its screen: another TV's, if it shows the same.
+    fn on_screen(&self) -> Option<&Source> {
+        match &self.link {
+            Link::Follows(source) => source.as_ref(),
+            _ => self.source.as_ref(),
+        }
+    }
+
+    /// The address the TVs that mirror it are to show. While a video is
+    /// being chosen, only the TV it's chosen on shows that.
+    pub fn mirrored_address(&self) -> Option<String> {
+        let shows = self.is_playing() && self.shelf != Shelf::Open;
+        self.source.as_ref().filter(|_| shows).map(Source::play_url)
+    }
+
+    /// Its power; one without a power button is always on.
     fn power(&self) -> Power {
         let button = self.tv.as_ref().is_some_and(|tv| tv.spec.has_power());
         if button { self.power } else { Power::default() }
     }
 
-    /// Whether the TV is off, or on its way there.
+    /// Whether it's off, or on its way there.
     pub fn is_off(&self) -> bool {
         self.power().is_off()
     }
 
-    /// Starts turning the TV on or off.
+    /// Whether it's on, and has finished turning on.
+    pub fn is_ready(&self) -> bool {
+        self.power().is_ready()
+    }
+
+    /// Whether it's turning on or off.
+    pub fn is_switching(&self) -> bool {
+        self.power().is_moving()
+    }
+
+    /// Starts turning it on or off.
     pub fn switch_power(&mut self) {
         self.power.switch();
+        self.waits = false;
         self.note = None;
         self.drag = None;
         self.card = CardTime::default();
     }
 
-    /// Moves the TV's turning on or off along by `elapsed`. Returns
-    /// whether there's more.
-    pub fn advance_power(&mut self, elapsed: Duration) -> bool {
-        self.power.advance(elapsed)
+    /// Has turning it off wait for its player to close, or not any more.
+    pub fn wait(&mut self, waits: bool) {
+        self.waits = waits;
     }
 
-    /// The part that changes while the TV turns on or off, in the
+    /// Moves its turning on or off along by `elapsed`. Returns whether
+    /// there's more.
+    pub fn advance_power(&mut self, elapsed: Duration) -> bool {
+        !self.waits && self.power.advance(elapsed)
+    }
+
+    /// The part that changes while it turns on or off, in the
     /// widget's units.
     pub fn power_area(&self, width: u16) -> Area {
         let frame = self.frame(width);
@@ -320,12 +453,12 @@ impl YoutubeUi {
     /// Where bars move with the sound now, in the widget's units.
     pub fn bars_area(&self, width: u16) -> Option<Area> {
         let tv = self.tv.as_ref()?;
-        tv.spec.bars(width).filter(|_| self.power().is_ready())
+        tv.spec.bars(width).filter(|_| self.is_ready())
     }
 
     /// Notes how far along the video is.
     pub fn set_track(&mut self, track: Track) {
-        if self.playing && !self.held {
+        if self.is_playing() && !self.held {
             if self.track.playing && !track.playing {
                 self.winding = 0;
             }
@@ -342,9 +475,14 @@ impl YoutubeUi {
         self.held = false;
     }
 
-    /// Whether it's winding: back if it's negative, 0 for not.
-    pub fn winding(&self) -> i32 {
-        self.winding
+    /// What it's doing, as the players' buttons show it.
+    pub fn running(&self) -> Running {
+        let plays =
+            self.is_playing() && self.shelf != Shelf::Open && !self.paused;
+        Running {
+            plays: plays || (self.is_waiting() && !self.is_off()),
+            winding: self.winding,
+        }
     }
 
     /// The record that plays it is held, or was let go.
@@ -354,7 +492,7 @@ impl YoutubeUi {
 
     /// Rewinds, or goes `forward`, as `wind` says.
     fn wind(&mut self, forward: bool, wind: Wind) -> Press {
-        if !self.playing || self.shelf == Shelf::Open || self.is_off() {
+        if !self.is_playing() || self.shelf == Shelf::Open {
             return Press::Nothing;
         }
         let way = if forward { 1 } else { -1 };
@@ -372,9 +510,10 @@ impl YoutubeUi {
         })
     }
 
-    /// What a player's `button` should do to the TV now.
-    /// `wind` is what rewind and fast forward are set to do.
-    pub fn press(&mut self, button: Button, wind: Wind) -> Press {
+    /// What a player's `button` should do to it now.
+    /// `controls` is what they're set to do.
+    pub fn press(&mut self, button: Button, controls: Controls) -> Press {
+        let Controls { wind, stop } = controls;
         let stops = match button {
             Button::Eject => return Press::Nothing,
             Button::Rewind => return self.wind(false, wind),
@@ -383,25 +522,61 @@ impl YoutubeUi {
             Button::Stop => true,
             // One that's still turning on is on its way to playing.
             Button::PlayStop => {
-                let plays = self.playing || !self.power().is_ready();
+                let plays = self.is_playing() || !self.is_ready();
                 plays && !self.paused && !self.is_off()
             }
         };
         if self.is_off() {
-            if stops { Press::Nothing } else { Press::TurnOn }
+            if stops {
+                return Press::Nothing;
+            }
+            self.player = Video::Waiting;
+            Press::TurnOn
         } else if stops {
-            Press::Stop
-        } else if !self.power().is_ready() {
+            self.stop(stop)
+        } else if !self.is_ready() {
             // It plays once it's on.
             Press::Nothing
-        } else if !self.playing || self.shelf == Shelf::Open {
+        } else if !self.is_playing() || self.shelf == Shelf::Open {
             Press::Play
         } else if self.paused || self.winding != 0 {
             self.winding = 0;
+            // The player will say so in a moment.
+            self.paused = false;
+            self.track.playing = true;
             Press::Tell(Command::Resume)
         } else {
             Press::Nothing
         }
+    }
+
+    /// Stops what's on, as `stop` says.
+    fn stop(&mut self, stop: Stop) -> Press {
+        // There's only something to pause once it has started.
+        let started = self.is_playing() && self.shelf != Shelf::Open;
+        if stop == Stop::Close || !started {
+            return Press::Stop;
+        }
+        if self.paused {
+            return Press::Nothing;
+        }
+        if !self.track.playing {
+            return Press::Stop;
+        }
+        self.paused = true;
+        self.winding = 0;
+        Press::Tell(Command::Pause)
+    }
+
+    /// Whether it plays as soon as it's on.
+    pub fn is_waiting(&self) -> bool {
+        self.player == Video::Waiting
+    }
+
+    /// Has it play as soon as it's on (again).
+    pub fn play_later(&mut self) {
+        self.set_playing(false);
+        self.player = Video::Waiting;
     }
 
     /// How far along the video is.
@@ -418,7 +593,7 @@ impl YoutubeUi {
 
     /// Whether a video is open.
     pub fn is_playing(&self) -> bool {
-        self.playing
+        self.player == Video::Open
     }
 
     /// Changes the channel dial's channels.
@@ -441,7 +616,7 @@ impl YoutubeUi {
             Knob::Channel => channel.is_some(),
             Knob::Volume => volume.is_some(),
         });
-        if !there || !self.power().is_ready() {
+        if !there {
             return false;
         }
         if knob == Knob::Channel && self.channels.is_empty() {
@@ -542,10 +717,14 @@ impl YoutubeUi {
         let source = Some(channel.source.clone());
         let away = self.shelf != Shelf::None;
         let changed = away || source != self.source;
-        self.set_source(source);
+        if source != Some(Source::Mirror) {
+            self.set_source(source);
+        } else if changed {
+            self.go_mirror();
+        }
         // While something plays, the player covers the screen and shows
         // it instead.
-        if changed && !self.playing {
+        if changed && !self.is_playing() {
             self.card = CardTime::start();
         }
         changed
@@ -615,7 +794,7 @@ impl YoutubeUi {
 
     /// Notes whether a video is open.
     pub fn set_playing(&mut self, playing: bool) {
-        self.playing = playing;
+        self.player = if playing { Video::Open } else { Video::None };
         self.forget_track();
         self.shelf = Shelf::None;
         self.card = CardTime::default();
@@ -648,7 +827,7 @@ impl YoutubeUi {
 
     /// The still picture's address, the first time it's needed.
     pub fn wanted_image(&mut self) -> Option<String> {
-        let url = self.source.as_ref()?.thumbnail_url()?;
+        let url = self.on_screen()?.thumbnail_url()?;
         if self.asked.as_ref() == Some(&url) {
             return None;
         }
@@ -656,29 +835,19 @@ impl YoutubeUi {
         Some(url)
     }
 
-    /// Takes a downloaded picture if it's this widget's; else gives it
-    /// back.
-    pub fn add_image(
-        &mut self,
-        url: String,
-        image: Image,
-    ) -> Option<(String, Image)> {
-        if self.asked.as_ref() == Some(&url) {
-            self.picture = Some((url, image));
-            None
-        } else {
-            Some((url, image))
+    /// Takes a downloaded picture if it's this TV's. Returns whether it
+    /// is.
+    pub fn add_image(&mut self, url: &str, image: &Rc<Image>) -> bool {
+        let wanted = self.asked.as_deref() == Some(url);
+        if wanted {
+            self.picture = Some((url.to_owned(), Rc::clone(image)));
         }
+        wanted
     }
 
     /// Puts the video in a TV, or takes it out (`None`).
-    pub fn set_tv(&mut self, tv: Option<Tv>) {
+    pub fn set_tv(&mut self, tv: Option<Rc<Tv>>) {
         self.tv = tv;
-    }
-
-    /// The shape the video is cut to.
-    pub fn shape(&self) -> Shape {
-        self.tv.as_ref().map(|tv| tv.spec.shape).unwrap_or_default()
     }
 
     /// The widget's size in design units, for a video `width` wide.
@@ -743,8 +912,8 @@ impl YoutubeUi {
         }
     }
 
-    /// Draws the widget, for a video `width` units wide. `levels` is how
-    /// loud each band of the sound is, for a TV with bars.
+    /// Draws it, for a video `width` units wide. `levels` is how loud
+    /// each band of the sound is, for a TV with bars.
     pub(super) fn draw(
         &self,
         pen: &mut Pen<'_, '_>,
@@ -754,7 +923,7 @@ impl YoutubeUi {
         let frame = self.frame(width);
         let power = self.power();
         if let Some(tv) = &self.tv {
-            self.draw_tv(pen, tv, &frame);
+            self.draw_tv(pen, tv, &frame, power);
         } else {
             // An empty area shows as a faint box.
             let (color, alpha) = (INK, EMPTY);
@@ -779,7 +948,7 @@ impl YoutubeUi {
             ];
             for (dial, knob) in dials {
                 if let Some(dial) = dial {
-                    self.draw_dial(pen, dial, knob);
+                    self.draw_dial(pen, dial, knob, power.is_ready());
                 }
             }
         }
@@ -791,8 +960,14 @@ impl YoutubeUi {
     }
 
     /// Draws the TV and what's on its screen, however far off it is.
-    fn draw_tv(&self, pen: &mut Pen<'_, '_>, tv: &Tv, frame: &Frame) {
-        let (set, power) = (frame.set, self.power());
+    fn draw_tv(
+        &self,
+        pen: &mut Pen<'_, '_>,
+        tv: &Tv,
+        frame: &Frame,
+        power: Power,
+    ) {
+        let set = frame.set;
         let gone = power.gone();
         // The screen is black behind the picture (or partly, for a
         // hologram).
@@ -925,7 +1100,13 @@ impl YoutubeUi {
 
     /// A dial's pointer (the TV's picture has the rest), and its halves
     /// to click while the TV is on: left for down, right for up.
-    fn draw_dial(&self, pen: &mut Pen<'_, '_>, dial: Spot, knob: Knob) {
+    fn draw_dial(
+        &self,
+        pen: &mut Pen<'_, '_>,
+        dial: Spot,
+        knob: Knob,
+        turns: bool,
+    ) {
         let (x, y) = dial.centre;
         let shown = match knob {
             Knob::Channel => self.shown.0,
@@ -946,7 +1127,7 @@ impl YoutubeUi {
             dial.radius * POINTER_WIDTH,
             Paint { color, alpha: 1.0 },
         );
-        if !self.power().is_ready() {
+        if !turns {
             return;
         }
         let whole = square(dial);
@@ -958,9 +1139,9 @@ impl YoutubeUi {
 
     /// The current video's still picture, once it's here.
     fn still(&self) -> Option<&Image> {
-        let url = self.source.as_ref()?.thumbnail_url()?;
+        let url = self.on_screen()?.thumbnail_url()?;
         let (of, image) = self.picture.as_ref()?;
-        (*of == url).then_some(image)
+        (*of == url).then_some(image.as_ref())
     }
 
     /// The buttons, and between them any note, what's under the pointer,
@@ -986,6 +1167,10 @@ impl YoutubeUi {
                 left.push((icon, Action::YoutubeTurn(knob, turn)));
             }
         }
+        let offers = |c: &Channel| c.source == Source::Mirror;
+        if self.channels.iter().any(offers) {
+            left.push((Icon::Mirror, Action::YoutubeMirror));
+        }
         // Last, so the others stay put when it comes and goes.
         if self.shelf == Shelf::Picked {
             left.push((Icon::Back, Action::YoutubeBack));
@@ -1005,7 +1190,7 @@ impl YoutubeUi {
         }
         let mut end = row.x1 - BUTTON_PAD / 2.0;
         let signs_in = self.source.as_ref().is_some_and(Source::has_sign_in);
-        let last = if self.playing {
+        let last = if self.is_playing() {
             Some((Icon::Stop, Action::YoutubeClose))
         } else {
             signs_in.then_some((Icon::SignIn, Action::YoutubeSignIn))
@@ -1038,6 +1223,10 @@ impl YoutubeUi {
                 (Knob::Channel, None) => self.station(),
             };
         }
+        if self.link != Link::Alone && self.hover == Some(Action::YoutubeMirror)
+        {
+            return Some("STOP MIRRORING".to_owned());
+        }
         if let Some(name) = self.hover.as_ref().and_then(name) {
             return Some(name.to_owned());
         }
@@ -1062,7 +1251,9 @@ impl YoutubeUi {
         icon: Icon,
         action: Action,
     ) {
-        let hovered = self.hover.as_ref() == Some(&action);
+        // Mirroring stays lit while it's on.
+        let lit = self.link != Link::Alone && action == Action::YoutubeMirror;
+        let hovered = lit || self.hover.as_ref() == Some(&action);
         let spec = self.tv.as_ref().map(|tv| &tv.spec);
         let buttons = spec.map_or(Buttons::Plain, |spec| spec.buttons);
         let style = (buttons, self.accent(), hovered);
@@ -1192,20 +1383,24 @@ mod tests {
 
     #[test]
     fn a_players_buttons_work_the_tv() {
-        use super::{Command, Press, Wind};
+        use super::{Command, Controls, Press, Stop};
         use std::time::Duration;
 
         let mut dashboard = Dashboard::default();
-        let tv = &mut dashboard.youtube;
+        let tv = dashboard.tvs.at_mut(0);
+        let close = Controls {
+            stop: Stop::Close,
+            ..Controls::default()
+        };
         let all = |tv: &mut super::YoutubeUi| {
             let buttons = [Button::Play, Button::Stop, Button::PlayStop];
-            buttons.map(|button| tv.press(button, Wind::Skip))
+            buttons.map(|button| tv.press(button, close))
         };
         let spec = tv::load(&Choice::named("vintage")).unwrap().spec;
-        tv.set_tv(Some(Tv {
+        tv.set_tv(Some(std::rc::Rc::new(Tv {
             spec,
             image: Image::from_pbgra(1, 1, &[0; 4]).unwrap(),
-        }));
+        })));
         assert_eq!(all(tv), [Press::Play, Press::Stop, Press::Play]);
         let track = |playing| Track {
             playing,
@@ -1220,7 +1415,8 @@ mod tests {
         tv.set_track(track(false));
         tv.set_track(track(false));
         let resume = Press::Tell(Command::Resume);
-        let paused = [resume.clone(), Press::Stop, resume];
+        // It counts as playing again from the first press.
+        let paused = [resume, Press::Stop, Press::Stop];
         assert_eq!(all(tv), paused);
         tv.set_playing(false);
         tv.switch_power();
@@ -1234,31 +1430,35 @@ mod tests {
 
     #[test]
     fn rewind_and_fast_forward() {
-        use super::{Command, Press, Wind};
+        use super::{Command, Controls, Press, Wind};
 
+        let to = |wind| Controls {
+            wind,
+            ..Controls::default()
+        };
         let mut dashboard = Dashboard::default();
-        let tv = &mut dashboard.youtube;
+        let tv = dashboard.tvs.at_mut(0);
         let track = |playing| Track {
             playing,
             part: None,
         };
         let back = Button::Rewind;
-        assert_eq!(tv.press(back, Wind::Skip), Press::Nothing, "not on");
+        assert_eq!(tv.press(back, to(Wind::Skip)), Press::Nothing, "not on");
         tv.set_playing(true);
         tv.set_track(track(true));
         let tell = Press::Tell;
-        assert_eq!(tv.press(back, Wind::Skip), tell(Command::Skip(-10)));
-        assert_eq!(tv.press(back, Wind::Video), tell(Command::Step(-1)));
+        assert_eq!(tv.press(back, to(Wind::Skip)), tell(Command::Skip(-10)));
+        assert_eq!(tv.press(back, to(Wind::Video)), tell(Command::Step(-1)));
         let on = Button::Forward;
-        assert_eq!(tv.press(on, Wind::Fast), tell(Command::Wind(1)));
-        assert_eq!(tv.press(back, Wind::Fast), tell(Command::Wind(-1)));
-        assert_eq!(tv.press(back, Wind::Fast), tell(Command::Wind(0)));
-        tv.press(on, Wind::Fast);
-        let play = tv.press(Button::Play, Wind::Fast);
-        assert_eq!((play, tv.winding()), (tell(Command::Resume), 0));
-        tv.press(on, Wind::Fast);
+        assert_eq!(tv.press(on, to(Wind::Fast)), tell(Command::Wind(1)));
+        assert_eq!(tv.press(back, to(Wind::Fast)), tell(Command::Wind(-1)));
+        assert_eq!(tv.press(back, to(Wind::Fast)), tell(Command::Wind(0)));
+        tv.press(on, to(Wind::Fast));
+        let play = tv.press(Button::Play, to(Wind::Fast));
+        assert_eq!((play, tv.winding), (tell(Command::Resume), 0));
+        tv.press(on, to(Wind::Fast));
         tv.set_track(track(false));
-        assert_eq!(tv.winding(), 0, "it ran out");
+        assert_eq!(tv.winding, 0, "it ran out");
         // Holding the record pauses it, but it still counts as playing.
         tv.set_track(track(true));
         tv.hold(true);
@@ -1266,8 +1466,39 @@ mod tests {
         assert!(tv.track().playing);
     }
 
+    #[test]
+    fn stop_pauses() {
+        use super::{Command, Controls, Press};
+
+        let mut dashboard = Dashboard::default();
+        let tv = dashboard.tvs.at_mut(0);
+        let track = |playing| Track {
+            playing,
+            part: None,
+        };
+        let usual = Controls::default();
+        tv.set_playing(true);
+        let stop = Button::Stop;
+        assert_eq!(tv.press(stop, usual), Press::Stop, "still loading");
+        for button in [stop, Button::PlayStop] {
+            tv.set_track(track(true));
+            let pause = Press::Tell(Command::Pause);
+            assert!(tv.running().plays);
+            assert_eq!(tv.press(button, usual), pause);
+            // Before the player has said so, and after.
+            for _ in 0..2 {
+                assert!(!tv.running().plays);
+                assert_eq!(tv.press(stop, usual), Press::Nothing);
+                let play = tv.press(Button::PlayStop, usual);
+                assert_eq!(play, Press::Tell(Command::Resume));
+                assert!(tv.running().plays);
+                tv.set_track(track(false));
+            }
+        }
+    }
+
     /// The widget drawn at one pixel a unit.
-    const WIDGET: Widget = Widget::Youtube(400);
+    const WIDGET: Widget = Widget::Youtube(400, 0);
     /// Its size in pixels.
     const SIZE: (usize, usize) = (400, 249);
     /// Its pixel count.
@@ -1306,13 +1537,19 @@ mod tests {
             up,
         ];
         assert_eq!(actions(&dashboard), buttons);
-        dashboard.youtube.set_source(Source::parse("youtu.be/abc"));
+        dashboard
+            .tvs
+            .at_mut(0)
+            .set_source(Source::parse("youtu.be/abc"));
         let shown = actions(&dashboard);
         assert_eq!(shown.first(), Some(&Action::YoutubePlay));
         assert_eq!(shown[1..], buttons);
-        dashboard.youtube.set_source(Source::parse("kick.com/abc"));
+        dashboard
+            .tvs
+            .at_mut(0)
+            .set_source(Source::parse("kick.com/abc"));
         assert!(actions(&dashboard).contains(&Action::YoutubeSignIn));
-        dashboard.youtube.set_playing(true);
+        dashboard.tvs.at_mut(0).set_playing(true);
         let shown = actions(&dashboard);
         assert!(shown.contains(&Action::YoutubeClose));
         assert!(!shown.contains(&Action::YoutubeSignIn));
@@ -1328,30 +1565,39 @@ mod tests {
             actions(dashboard).contains(&Action::YoutubeBack)
         };
         let on = Source::parse("youtu.be/abc");
-        dashboard.youtube.set_source(on.clone());
-        dashboard.youtube.set_playing(true);
+        dashboard.tvs.at_mut(0).set_source(on.clone());
+        dashboard.tvs.at_mut(0).set_playing(true);
         // The page of what's on: there's nothing to go back to.
-        assert!(!dashboard.youtube.arrive(place("watch?v=abc&t=5")));
-        assert_eq!(dashboard.youtube.source(), on.as_ref());
+        assert!(!dashboard.tvs.at_mut(0).arrive(place("watch?v=abc&t=5")));
+        assert_eq!(dashboard.tvs.at_mut(0).source(), on.as_ref());
         assert!(!has_back(&dashboard));
-        assert!(!dashboard.youtube.arrive(place("results?search_query=x")));
-        assert_eq!(dashboard.youtube.source(), on.as_ref(), "until picked");
-        assert_eq!(dashboard.youtube.station().unwrap(), "YOUTUBE");
+        assert!(
+            !dashboard
+                .tvs
+                .at_mut(0)
+                .arrive(place("results?search_query=x"))
+        );
+        assert_eq!(
+            dashboard.tvs.at_mut(0).source(),
+            on.as_ref(),
+            "until picked"
+        );
+        assert_eq!(dashboard.tvs.at_mut(0).station().unwrap(), "YOUTUBE");
         assert!(!has_back(&dashboard));
-        assert!(dashboard.youtube.arrive(place("watch?v=other")));
+        assert!(dashboard.tvs.at_mut(0).arrive(place("watch?v=other")));
         assert!(has_back(&dashboard));
         assert_eq!(
-            dashboard.youtube.source(),
+            dashboard.tvs.at_mut(0).source(),
             Source::parse("youtu.be/other").as_ref()
         );
-        dashboard.youtube.set_playing(false);
+        dashboard.tvs.at_mut(0).set_playing(false);
         assert!(!has_back(&dashboard));
     }
 
     #[test]
     fn a_dial_leaves_the_results() {
         let mut dashboard = in_a_tv(0);
-        let tv = &mut dashboard.youtube;
+        let tv = dashboard.tvs.at_mut(0);
         tv.set_channels(channels(&["a"]));
         assert!(tv.turn(Knob::Channel, Turn::Up, 1));
         assert!(!tv.turn(Knob::Channel, Turn::Up, 1), "the only one");
@@ -1362,7 +1608,7 @@ mod tests {
     #[test]
     fn another_video_starts_from_its_beginning() {
         let mut dashboard = Dashboard::default();
-        let tv = &mut dashboard.youtube;
+        let tv = dashboard.tvs.at_mut(0);
         let halfway = Track {
             playing: true,
             part: Some(500),
@@ -1389,7 +1635,7 @@ mod tests {
     #[test]
     fn the_channel_dial_goes_round() {
         let mut dashboard = in_a_tv(0);
-        let tv = &mut dashboard.youtube;
+        let tv = dashboard.tvs.at_mut(0);
         assert!(!tv.turn(Knob::Channel, Turn::Up, 1), "no channels");
         tv.set_channels(channels(&["a", "b", "c"]));
         let mut turn = |turn| {
@@ -1401,7 +1647,7 @@ mod tests {
         assert_eq!(turn(Turn::Down), "CH 2 B");
         assert_eq!(turn(Turn::Up), "CH 3 C");
         assert_eq!(turn(Turn::Up), "CH 1 A");
-        let tv = &mut dashboard.youtube;
+        let tv = dashboard.tvs.at_mut(0);
         assert!((tv.angle(Knob::Channel) + 135.0).abs() < 1e-9);
         tv.set_source(Source::parse("youtu.be/abc"));
         assert_eq!(tv.station().unwrap(), "YOUTUBE");
@@ -1412,7 +1658,7 @@ mod tests {
     #[test]
     fn the_volume_dial_stops_at_its_ends() {
         let mut dashboard = Dashboard::default();
-        let tv = &mut dashboard.youtube;
+        let tv = dashboard.tvs.at_mut(0);
         assert!(!tv.turn(Knob::Volume, Turn::Down, 1));
         assert!(tv.turn(Knob::Volume, Turn::Up, 2));
         assert_eq!(tv.tuned().volume, 10);
@@ -1424,7 +1670,7 @@ mod tests {
     #[test]
     fn dragging_the_volume_goes_in_steps() {
         let mut dashboard = in_a_tv(0);
-        let tv = &mut dashboard.youtube;
+        let tv = dashboard.tvs.at_mut(0);
         assert!(tv.grab(Knob::Volume));
         assert!(!tv.drag((-20.0, 20.0)), "taking hold changes nothing");
         assert!(tv.drag((-20.0, -20.0)), "a quarter turn");
@@ -1436,16 +1682,14 @@ mod tests {
         assert!(!tv.is_tuning());
         assert_eq!(tv.release(), Some(Knob::Volume));
         assert_eq!(tv.release(), None);
-        tv.switch_power();
-        assert!(!tv.grab(Knob::Volume), "it's off");
-        dashboard.youtube.set_tv(None);
-        assert!(!dashboard.youtube.grab(Knob::Volume), "no dial");
+        dashboard.tvs.at_mut(0).set_tv(None);
+        assert!(!dashboard.tvs.at_mut(0).grab(Knob::Volume), "no dial");
     }
 
     #[test]
     fn dragging_the_channel_changes_it_on_letting_go() {
         let mut dashboard = in_a_tv(0);
-        let tv = &mut dashboard.youtube;
+        let tv = dashboard.tvs.at_mut(0);
         assert!(!tv.grab(Knob::Channel), "no channels");
         tv.set_channels(channels(&["a", "b"]));
         tv.set_source(Source::parse("kick.com/a"));
@@ -1463,7 +1707,7 @@ mod tests {
     #[test]
     fn videos_are_on_the_youtube_channel() {
         let mut dashboard = in_a_tv(0);
-        let tv = &mut dashboard.youtube;
+        let tv = dashboard.tvs.at_mut(0);
         let mut all = channels(&["a"]);
         all.push(Channel {
             name: "YouTube".to_owned(),
@@ -1483,8 +1727,8 @@ mod tests {
     #[test]
     fn a_new_channel_shows_its_logo() {
         let mut dashboard = in_a_tv(0);
-        dashboard.youtube.set_channels(channels(&["a", "b"]));
-        assert!(dashboard.youtube.turn(Knob::Channel, Turn::Up, 1));
+        dashboard.tvs.at_mut(0).set_channels(channels(&["a", "b"]));
+        assert!(dashboard.tvs.at_mut(0).turn(Knob::Channel, Turn::Up, 1));
         let green = |dashboard: &Dashboard| {
             let mut pixels = vec![0_u32; 625 * 475];
             let mut canvas = Canvas::new(625, 475, &mut pixels).unwrap();
@@ -1494,13 +1738,13 @@ mod tests {
             kick.count()
         };
         assert!(green(&dashboard) > 1_000);
-        let tv = &mut dashboard.youtube;
+        let tv = dashboard.tvs.at_mut(0);
         assert_eq!(tv.tuning_areas(400).len(), 3, "the screen and dials");
         tv.advance_tuning(std::time::Duration::from_secs(5), true);
         assert!(!tv.is_tuning());
         assert_eq!(green(&dashboard), 0, "it's gone");
         // The player shows it while something plays.
-        let tv = &mut dashboard.youtube;
+        let tv = dashboard.tvs.at_mut(0);
         tv.set_playing(true);
         assert!(tv.turn(Knob::Channel, Turn::Up, 1));
         assert_eq!(tv.tuning_areas(400).len(), 2);
@@ -1519,33 +1763,36 @@ mod tests {
 
     /// Turns the TV on or off and waits until it has.
     fn switch(dashboard: &mut Dashboard) {
-        dashboard.youtube.switch_power();
+        dashboard.tvs.at_mut(0).switch_power();
         let time = std::time::Duration::from_secs(5);
-        assert!(!dashboard.youtube.advance_power(time));
+        assert!(!dashboard.tvs.at_mut(0).advance_power(time));
     }
 
     #[test]
     fn only_the_power_button_works_while_off() {
         let mut dashboard = in_a_tv(0);
-        dashboard.youtube.set_source(Source::parse("youtu.be/abc"));
+        dashboard
+            .tvs
+            .at_mut(0)
+            .set_source(Source::parse("youtu.be/abc"));
         assert!(actions(&dashboard).len() > 1);
-        dashboard.youtube.switch_power();
+        dashboard.tvs.at_mut(0).switch_power();
         assert_eq!(actions(&dashboard), [Action::YoutubePower], "at once");
         switch(&mut dashboard);
-        assert!(!dashboard.youtube.is_off());
+        assert!(!dashboard.tvs.at_mut(0).is_off());
         switch(&mut dashboard);
         assert_eq!(actions(&dashboard), [Action::YoutubePower]);
-        assert!(dashboard.youtube.tuned().off);
+        assert!(dashboard.tvs.at_mut(0).tuned().off);
         // Without a power button there'd be no way back on.
-        dashboard.youtube.set_tv(None);
-        assert!(!dashboard.youtube.is_off());
+        dashboard.tvs.at_mut(0).set_tv(None);
+        assert!(!dashboard.tvs.at_mut(0).is_off());
         assert!(actions(&dashboard).contains(&Action::YoutubePlay));
     }
 
     #[test]
     fn a_hologram_has_bars_and_only_its_base_when_off() {
         let mut dashboard = in_a_tv(0);
-        dashboard.youtube.set_tv(Some(Tv {
+        dashboard.tvs.set_tv(Some(Tv {
             spec: tv::load(&Choice::named("hologram")).unwrap().spec,
             image: Image {
                 width: 1,
@@ -1575,7 +1822,10 @@ mod tests {
     #[test]
     fn shows_the_picture_of_its_own_link() {
         let mut dashboard = Dashboard::default();
-        dashboard.youtube.set_source(Source::parse("youtu.be/abc"));
+        dashboard
+            .tvs
+            .at_mut(0)
+            .set_source(Source::parse("youtu.be/abc"));
         let url = dashboard.wanted_images().pop().unwrap();
         assert!(dashboard.wanted_images().is_empty(), "asked twice");
         let red = Image {
@@ -1586,7 +1836,8 @@ mod tests {
         dashboard.add_image(url, red);
         assert_eq!(render(&dashboard).0[CORNER] & 0xFF_FFFF, 0xFF_0000);
         dashboard
-            .youtube
+            .tvs
+            .at_mut(0)
             .set_source(Source::parse("youtu.be/other"));
         assert_ne!(render(&dashboard).0[CORNER] & 0xFF_FFFF, 0xFF_0000);
     }
@@ -1594,7 +1845,7 @@ mod tests {
     #[test]
     fn highlights_only_its_own_buttons() {
         let mut dashboard = Dashboard::default();
-        let widget = &mut dashboard.youtube;
+        let widget = dashboard.tvs.at_mut(0);
         assert!(widget.set_hover(Some(&Action::YoutubePaste)));
         assert!(!widget.set_hover(Some(&Action::YoutubePaste)));
         assert!(widget.set_hover(None));
@@ -1606,7 +1857,7 @@ mod tests {
     /// A widget in the built-in TV, whose picture is all `pixel`.
     fn in_a_tv(pixel: u32) -> Dashboard {
         let mut dashboard = Dashboard::default();
-        dashboard.youtube.set_tv(Some(Tv {
+        dashboard.tvs.set_tv(Some(Tv {
             spec: tv::load(&tv::default_choice()).unwrap().spec,
             image: Image {
                 width: 1,
@@ -1622,14 +1873,14 @@ mod tests {
         let mut dashboard = in_a_tv(0);
         let (width, height) = dashboard.size(WIDGET);
         assert_eq!((width, height), (625.0, 475.0));
-        let video = dashboard.youtube.video_area(400);
+        let video = dashboard.tvs.at_mut(0).video_area(400);
         assert!((video.x1 - video.x0 - 400.0).abs() < 1e-9);
         assert!(video.x0 > 0.0 && video.x1 < width);
         assert!(video.y0 > 0.0 && video.y1 < height);
-        assert_ne!(dashboard.youtube.shape(), Shape::default());
-        dashboard.youtube.set_tv(None);
+        assert_ne!(dashboard.tvs.shape(), Shape::default());
+        dashboard.tvs.set_tv(None);
         assert_eq!(dashboard.size(WIDGET), (400.0, 249.0));
-        assert_eq!(dashboard.youtube.shape(), Shape::default());
+        assert_eq!(dashboard.tvs.shape(), Shape::default());
     }
 
     #[test]

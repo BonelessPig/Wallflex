@@ -10,14 +10,14 @@ use serde::Deserialize;
 
 use crate::backdrop::{Backdrop, Background, Fit, Wallpaper};
 use crate::color::Rgb;
-use crate::deck::Wind;
+use crate::deck::{Controls, Stop, Wind};
 use crate::geometry::Rect;
 use crate::pace::Mode;
 use crate::skin;
 use crate::source::{Channel, Lineup, Source};
 use crate::tv;
 use crate::widgets::{
-    BookLook, ClockLook, Content, PANE_NAMES, Parts, Widget,
+    BookLook, CameraLook, ClockLook, Content, PANE_NAMES, Parts, Widget,
     YOUTUBE_DEFAULT_WIDTH, YOUTUBE_WIDTH_RANGE,
 };
 
@@ -69,8 +69,8 @@ pub struct Settings {
     /// The record and tape players the visualizers are, in the order of
     /// [`Widget::Visualizer`]'s numbers, from 1.
     pub players: Vec<skin::Choice>,
-    /// What their rewind and fast forward buttons do.
-    pub wind: Wind,
+    /// What their buttons do.
+    pub controls: Controls,
     /// The computer monitor the panel is shown on, if any.
     pub monitor: Option<skin::Choice>,
 }
@@ -135,6 +135,42 @@ pub struct Placement {
     /// How big it's drawn, on top of the layout's size (which alone
     /// scales `offset`, so resizing a widget keeps it where it's put).
     pub size: f64,
+}
+
+/// The TVs and players on the desktop, as [`Self::number`] finds them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Numbered {
+    /// Where each TV is: its monitor's name, and a number if that has
+    /// more. What it's set to is kept by this.
+    pub tvs: Vec<String>,
+    /// Which of [`Settings::players`] each record or tape player is, from
+    /// 1, and the number of the first TV on its monitor.
+    pub players: Vec<(u8, Option<usize>)>,
+}
+
+impl Numbered {
+    /// Gives each TV and player in `layout`, for the monitor called
+    /// `monitor`, a number of its own, so that each works by itself.
+    pub fn number(&mut self, layout: &mut Layout, monitor: &str) {
+        let first = self.tvs.len();
+        for placement in &mut layout.widgets {
+            if let Widget::Youtube(_, set) = &mut placement.widget {
+                let before = self.tvs.len().saturating_sub(first);
+                *set = u8::try_from(self.tvs.len()).unwrap_or(u8::MAX);
+                self.tvs.push(match before {
+                    0 => monitor.to_owned(),
+                    more => format!("{monitor} {}", more.saturating_add(1)),
+                });
+            }
+        }
+        let tv = (self.tvs.len() > first).then_some(first);
+        for placement in &mut layout.widgets {
+            if let Widget::Visualizer(player @ 1..) = &mut placement.widget {
+                self.players.push((*player, tv));
+                *player = u8::try_from(self.players.len()).unwrap_or(u8::MAX);
+            }
+        }
+    }
 }
 
 /// Which monitors a layout applies to.
@@ -379,7 +415,7 @@ impl Default for Settings {
             lineup: Lineup::default(),
             tv: Some(tv::default_choice()),
             players: Vec::new(),
-            wind: Wind::default(),
+            controls: Controls::default(),
             monitor: None,
         }
     }
@@ -428,7 +464,7 @@ struct RawConfig {
 }
 
 /// `[visualizer]` as written.
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawVisualizer {
     /// The record or tape player visualizers look like unless they have
@@ -437,6 +473,8 @@ struct RawVisualizer {
     /// What rewind and fast forward do: `"skip"`, `"fast"` or
     /// `"video"`.
     wind: Option<String>,
+    /// What stop does: `"pause"` or `"close"`.
+    stop: Option<String>,
 }
 
 /// A `[[channel]]` as written.
@@ -606,9 +644,12 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
         .transpose()
         .map_err(ConfigError)?
         .unwrap_or_default();
-    let (style, wind) =
-        raw.visualizer.map_or((None, None), |v| (v.style, v.wind));
-    let wind = parse_wind(wind.as_deref()).map_err(ConfigError)?;
+    let visualizer = raw.visualizer.unwrap_or_default();
+    let style = visualizer.style;
+    let controls = Controls {
+        wind: parse_wind(visualizer.wind.as_deref()).map_err(ConfigError)?,
+        stop: parse_stop(visualizer.stop.as_deref()).map_err(ConfigError)?,
+    };
     let mut looks = Looks {
         usual: parse_look(style.as_deref())
             .map_err(|e| ConfigError(format!("visualizer: style: {e}")))?,
@@ -677,7 +718,7 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
         lineup: Lineup { link, channels },
         tv,
         players: looks.players,
-        wind,
+        controls,
         monitor,
     })
 }
@@ -706,6 +747,17 @@ fn parse_wind(wind: Option<&str>) -> Result<Wind, String> {
         Some("video") => Ok(Wind::Video),
         Some(other) => Err(format!(
             "visualizer: wind: '{other}' isn't \"skip\", \"fast\" or \"video\""
+        )),
+    }
+}
+
+/// Parses `[visualizer] stop`, if given.
+fn parse_stop(stop: Option<&str>) -> Result<Stop, String> {
+    match stop {
+        None | Some("pause") => Ok(Stop::Pause),
+        Some("close") => Ok(Stop::Close),
+        Some(other) => Err(format!(
+            "visualizer: stop: '{other}' isn't \"pause\" or \"close\""
         )),
     }
 }
@@ -936,6 +988,11 @@ fn parse_widget(
         ("settings", None) => {
             Widget::Settings(book_look(raw.style.as_deref())?)
         }
+        ("camera", None) => {
+            Widget::Camera(CameraLook::named(raw.style.as_deref()).ok_or_else(
+                || "style isn't \"hologram\" or \"none\"".to_owned(),
+            )?)
+        }
         ("youtube", None) => {
             let width = raw.width.unwrap_or(YOUTUBE_DEFAULT_WIDTH);
             if !YOUTUBE_WIDTH_RANGE.contains(&width) {
@@ -945,7 +1002,8 @@ fn parse_widget(
                     YOUTUBE_WIDTH_RANGE.end()
                 ));
             }
-            Widget::Youtube(width)
+            // Which it is depends on the monitors: see `Numbered`.
+            Widget::Youtube(width, 0)
         }
         ("gpu", Some(number)) if number >= 1 => {
             let index = number.saturating_sub(1);
@@ -957,7 +1015,7 @@ fn parse_widget(
         }
         (other, None) => return Err(format!("unknown kind '{other}'")),
     };
-    if raw.width.is_some() && !matches!(widget, Widget::Youtube(_)) {
+    if raw.width.is_some() && !matches!(widget, Widget::Youtube(..)) {
         return Err("width = ... only goes with kind = \"youtube\"".into());
     }
     let widget = match Content::of(widget) {
@@ -966,7 +1024,7 @@ fn parse_widget(
     };
     let elsewhere = match widget {
         Widget::Panel => Some("[panel] style"),
-        Widget::Youtube(_) => Some("[youtube] tv"),
+        Widget::Youtube(..) => Some("[youtube] tv"),
         _ => None,
     };
     if let (Some(_), Some(elsewhere)) = (&raw.style, elsewhere) {
@@ -1069,7 +1127,7 @@ mod tests {
     use crate::backdrop::{Background, Fit, Wallpaper};
     use crate::color::Rgb;
     use crate::geometry::Rect;
-    use crate::widgets::{BookLook, ClockLook, Content, Widget};
+    use crate::widgets::{BookLook, CameraLook, ClockLook, Content, Widget};
 
     const MONITOR: Rect = Rect {
         left: 0,
@@ -1357,7 +1415,7 @@ x = 5";
 
     #[test]
     fn each_visualizer_has_its_style() {
-        use crate::deck::Wind;
+        use crate::deck::{Controls, Stop, Wind};
 
         let read = |usual: &str, styles: &[&str]| {
             let mut text = usual.to_owned();
@@ -1384,9 +1442,11 @@ x = 5";
         let (numbers, names) = read("", &[deck, "", disc, deck]);
         assert_eq!(numbers, [1, 0, 2, 1]);
         assert_eq!(names, ["cassette", "turntable"]);
-        assert_eq!(parse("").unwrap().wind, Wind::Skip);
-        let fast = parse("[visualizer]\nwind = \"fast\"").unwrap();
-        assert_eq!(fast.wind, Wind::Fast);
+        assert_eq!(parse("").unwrap().controls, Controls::default());
+        let own = "[visualizer]\nwind = \"fast\"\nstop = \"close\"";
+        let own = parse(own).unwrap().controls;
+        assert_eq!((own.wind, own.stop), (Wind::Fast, Stop::Close));
+        assert!(parse("[visualizer]\nstop = \"x\"").is_err());
         assert!(parse("[visualizer]\nwind = \"x\"").is_err());
         let usual = "[visualizer]\nstyle = \"turntable\"";
         let (numbers, names) = read(usual, &["", plain, deck]);
@@ -1482,6 +1542,38 @@ x = 5";
     }
 
     #[test]
+    fn numbers_each_tv_and_player() {
+        let settings = parse(
+            "[[layout]]\n\
+             [[layout.widget]]\nkind = \"visualizer\"\nstyle = \"turntable\"\n\
+             [[layout.widget]]\nkind = \"visualizer\"\n\
+             [[layout.widget]]\nkind = \"youtube\"\n\
+             [[layout.widget]]\nkind = \"visualizer\"\nstyle = \"turntable\"\n\
+             [[layout.widget]]\nkind = \"camera\"",
+        )
+        .unwrap();
+        let mut numbered = super::Numbered::default();
+        let widgets = ["A", "B"].map(|monitor| {
+            let mut layout = settings.layouts[0].clone();
+            numbered.number(&mut layout, monitor);
+            layout.widgets.iter().map(|p| p.widget).collect::<Vec<_>>()
+        });
+        let is = |first, tv, second| {
+            [
+                Widget::Visualizer(first),
+                Widget::Visualizer(0),
+                Widget::Youtube(400, tv),
+                Widget::Visualizer(second),
+                Widget::Camera(CameraLook::Wall),
+            ]
+        };
+        assert_eq!(widgets, [is(1, 0, 2), is(3, 1, 4)]);
+        assert_eq!(numbered.tvs, ["A", "B"]);
+        let pairs = [0, 0, 1, 1].map(|tv| (1, Some(tv)));
+        assert_eq!(numbered.players, pairs);
+    }
+
+    #[test]
     fn reads_the_youtube_widget() {
         let widget = |extra: &str| {
             parse(&format!(
@@ -1489,8 +1581,8 @@ x = 5";
             ))
             .map(|s| s.layouts[0].widgets[0].widget)
         };
-        assert_eq!(widget(""), Ok(Widget::Youtube(400)));
-        assert_eq!(widget("width = 800"), Ok(Widget::Youtube(800)));
+        assert_eq!(widget(""), Ok(Widget::Youtube(400, 0)));
+        assert_eq!(widget("width = 800"), Ok(Widget::Youtube(800, 0)));
         assert!(widget("width = 100").is_err(), "too small for YouTube");
         assert!(widget("gpu = 1").is_err());
         let cpu = "[[layout]]\n[[layout.widget]]\nkind = \"cpu\"\nwidth = 400";

@@ -7,6 +7,7 @@
 //! [`Canvas`]; text comes back as [`Label`]s for GDI to draw on top.
 
 mod book;
+mod camera;
 mod clock;
 mod discord;
 mod guides;
@@ -17,10 +18,12 @@ mod pane;
 mod projector;
 mod settings;
 mod turning;
+mod tvs;
 mod visualizer;
 mod youtube;
 
 pub use book::Look as BookLook;
+pub use camera::CameraLook;
 pub use clock::{Look as ClockLook, Time};
 pub use discord::{Action, Demo};
 pub use motion::{Ease, Glide};
@@ -277,17 +280,21 @@ pub enum Widget {
     Discord,
     /// One of the plain ones above on a pane of glowing glass.
     Pane(Content),
-    /// Music visualizer: bars for what's playing. 0 is plain bars, 1 the
-    /// first of the record and tape players in use, and so on.
+    /// Music visualizer: bars for what's playing. 0 is plain bars. In the
+    /// settings, 1 is the first of the record and tape players in use, and
+    /// so on; on the desktop each player has its own number.
     Visualizer(u8),
     /// A book that opens the guides reader.
     Guides(BookLook),
     /// A gear or a book that opens the settings app.
     Settings(BookLook),
+    /// A security camera that turns the PC's camera on and off.
+    Camera(CameraLook),
     /// A clock.
     Clock(ClockLook),
-    /// A `YouTube` video this many units wide, and any TV round it.
-    Youtube(u16),
+    /// A `YouTube` video this many units wide, and any TV round it. The
+    /// second number tells the TVs on the desktop apart, from 0.
+    Youtube(u16, u8),
 }
 
 impl Widget {
@@ -417,7 +424,10 @@ pub struct Dashboard {
     /// The monitor the panel is shown on, if any.
     monitor: Option<crate::crt::Monitor>,
     /// The `YouTube` widget's state.
-    pub youtube: youtube::YoutubeUi,
+    pub tvs: tvs::Tvs,
+    /// The TV on the monitor of each record and tape player, by the
+    /// player's number less one.
+    pairs: Vec<Option<usize>>,
 }
 
 /// Which parts the panel shows (the config's `[panel]`). By default
@@ -735,13 +745,41 @@ impl Dashboard {
         elapsed: Duration,
     ) {
         self.visualizer.feed(samples, rate, elapsed);
-        self.visualizer.advance(elapsed, self.youtube.track());
+        let last = u8::try_from(self.pairs.len()).unwrap_or(u8::MAX);
+        let looks = 0..=last;
+        let tracks: Vec<_> = looks
+            .map(|look| self.tvs.at(self.tv_for(look)).track())
+            .collect();
+        let track = |look| tracks.get(usize::from(look)).copied();
+        self.visualizer
+            .advance(elapsed, |look| track(look).unwrap_or_default());
     }
 
     /// Takes the record and tape players in use, in the order of
     /// [`Widget::Visualizer`]'s numbers; `None` shows plain bars.
     pub fn set_players(&mut self, players: Vec<Option<crate::deck::Deck>>) {
         self.visualizer.set_decks(players);
+    }
+
+    /// Takes which of those each player on the desktop is, from 1, and the
+    /// number of the TV it works, if there's one on its monitor.
+    pub fn set_player_widgets(&mut self, players: &[(u8, Option<usize>)]) {
+        self.pairs = players.iter().map(|(_, tv)| *tv).collect();
+        let copies = players.iter().map(|(player, _)| *player);
+        self.visualizer.set_copies(copies.collect());
+    }
+
+    /// The number of the TV that player `look` works: the one on its
+    /// monitor (or that one's leader, if it mirrors), else the one in use.
+    pub fn tv_for(&self, look: u8) -> usize {
+        let at = usize::from(look).checked_sub(1);
+        let pair = at.and_then(|at| self.pairs.get(at).copied().flatten());
+        pair.map_or_else(|| self.tvs.current(), |tv| self.tvs.acts_on(tv))
+    }
+
+    /// What the TV that player `look` works is doing.
+    fn running(&self, look: u8) -> visualizer::Running {
+        self.tvs.at(self.tv_for(look)).running()
     }
 
     /// Puts the panel on a computer monitor, or not (`None`).
@@ -781,9 +819,12 @@ impl Dashboard {
     pub fn visualizer_areas(&self, widget: Widget) -> Vec<Area> {
         match widget {
             Widget::Visualizer(look) => self.visualizer.moving_areas(look),
-            Widget::Youtube(width) => {
-                self.youtube.bars_area(width).into_iter().collect()
-            }
+            Widget::Youtube(width, set) => self
+                .tvs
+                .at(set.into())
+                .bars_area(width)
+                .into_iter()
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -814,7 +855,8 @@ impl Dashboard {
     /// whether there's one.
     pub fn hold_record(&mut self, look: u8) -> bool {
         let held = self.visualizer.hold(look);
-        self.youtube.hold(held);
+        let tv = self.tv_for(look);
+        self.tvs.at_mut(tv).hold(held);
         held
     }
 
@@ -827,7 +869,7 @@ impl Dashboard {
 
     /// Lets go of the record. Returns how many seconds it was turned on.
     pub fn release_record(&mut self) -> Option<f64> {
-        self.youtube.hold(false);
+        self.tvs.let_go();
         self.visualizer.release()
     }
 
@@ -840,22 +882,30 @@ impl Dashboard {
     /// Whether the TV's dials, a new channel's logo, or a player's button,
     /// tape or record is moving.
     pub fn is_tuning(&self) -> bool {
-        self.youtube.is_tuning()
-            || self.visualizer.is_handled(self.youtube.winding())
+        self.tvs.is_tuning()
+            || self.visualizer.is_handled(|look| self.running(look))
     }
 
     /// Moves them along by `elapsed`; without `glides` the dials jump.
     pub fn advance_tuning(&mut self, elapsed: Duration, glides: bool) {
-        self.youtube.advance_tuning(elapsed, glides);
-        let winding = self.youtube.winding();
-        self.visualizer.advance_handled(elapsed, winding);
+        self.tvs.advance_tuning(elapsed, glides);
+        let count = u8::try_from(self.pairs.len()).unwrap_or(u8::MAX);
+        let running: Vec<_> = (0..=count).map(|n| self.running(n)).collect();
+        let idle = visualizer::Running::default();
+        self.visualizer.advance_handled(elapsed, |look| {
+            running.get(usize::from(look)).copied().unwrap_or(idle)
+        });
     }
 
     /// The parts of `widget` that move meanwhile, in its units.
     pub fn tuning_areas(&self, widget: Widget) -> Vec<Area> {
         match widget {
-            Widget::Youtube(width) => self.youtube.tuning_areas(width),
-            Widget::Visualizer(look) => self.visualizer.handled_areas(look),
+            Widget::Youtube(width, tv) => {
+                self.tvs.at(tv.into()).tuning_areas(width)
+            }
+            Widget::Visualizer(look) => {
+                self.visualizer.handled_areas(look, self.running(look))
+            }
             _ => Vec::new(),
         }
     }
@@ -925,8 +975,9 @@ impl Dashboard {
             | Widget::Visualizer(_)
             | Widget::Guides(_)
             | Widget::Settings(_)
+            | Widget::Camera(_)
             | Widget::Clock(_)
-            | Widget::Youtube(_) => Vec::new(),
+            | Widget::Youtube(..) => Vec::new(),
         }
     }
 
@@ -1013,7 +1064,8 @@ impl Dashboard {
             Widget::Discord => self.discord.size(),
             Widget::Guides(look) | Widget::Settings(look) => book::size(look),
             Widget::Clock(look) => clock::size(look),
-            Widget::Youtube(width) => self.youtube.size(width),
+            Widget::Camera(look) => camera::size(look),
+            Widget::Youtube(width, tv) => self.tvs.at(tv.into()).size(width),
         }
     }
 
@@ -1065,13 +1117,21 @@ impl Dashboard {
                 let hovered = self.pointed == Some(Action::OpenGuides);
                 guides::draw(&mut pen, look, hovered);
             }
+            Widget::Camera(look) => {
+                let hovered = self.pointed == Some(Action::Camera);
+                camera::draw(&mut pen, look, self.tvs.camera_is_on(), hovered);
+            }
             Widget::Settings(look) => {
                 let hovered = self.pointed == Some(Action::OpenSettings);
                 settings::draw(&mut pen, look, hovered);
             }
             Widget::Clock(look) => clock::draw(&mut pen, look, self.time),
-            Widget::Youtube(width) => {
-                self.youtube.draw(&mut pen, width, self.visualizer.levels());
+            Widget::Youtube(width, set) => {
+                self.tvs.at(set.into()).draw(
+                    &mut pen,
+                    width,
+                    self.visualizer.levels(),
+                );
             }
         }
         Drawing {
@@ -1134,7 +1194,7 @@ impl Dashboard {
     /// yet. Each URL is returned once.
     pub fn wanted_images(&mut self) -> Vec<String> {
         let mut wanted = self.discord.wanted_images();
-        wanted.extend(self.youtube.wanted_image());
+        wanted.extend(self.tvs.wanted_images());
         wanted
     }
 
@@ -1153,7 +1213,7 @@ impl Dashboard {
         url: String,
         image: crate::image::Image,
     ) -> bool {
-        match self.youtube.add_image(url, image) {
+        match self.tvs.add_image(url, image) {
             Some((url, image)) => {
                 self.discord.add_image(url, image);
                 false

@@ -32,7 +32,7 @@ use crate::color::Rgb;
 use crate::config::Layout as ConfigLayout;
 use crate::geometry::{Point, Rect};
 use crate::log;
-use crate::widgets::{Action, BookLook, Dashboard, Hold, Widget};
+use crate::widgets::{Action, BookLook, CameraLook, Dashboard, Hold, Widget};
 
 /// Window class for surfaces.
 const SURFACE_CLASS: PCWSTR = w!("WallflexSurface");
@@ -60,6 +60,11 @@ impl Surface {
     /// The monitor it covers, in desktop pixels.
     pub fn monitor(&self) -> Rect {
         self.monitor
+    }
+
+    /// The widgets on it, each TV and player with its own number.
+    pub fn widgets(&self) -> impl Iterator<Item = Widget> {
+        self.painter.widgets()
     }
 
     /// Whether this monitor's layout places any widgets.
@@ -235,6 +240,9 @@ impl Surface {
         for look in BookLook::ALL {
             self.invalidate_widget(dashboard, Widget::Guides(look));
             self.invalidate_widget(dashboard, Widget::Settings(look));
+        }
+        for look in CameraLook::ALL {
+            self.invalidate_widget(dashboard, Widget::Camera(look));
         }
     }
 

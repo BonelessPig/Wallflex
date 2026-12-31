@@ -224,11 +224,14 @@ impl Player {
             Command::Card(ref card) => self.view.show_card(card),
             Command::Back => self.view.back(),
             Command::Resume => self.view.control("resume", 0),
+            Command::Pause => self.view.control("pause", 0),
             Command::Skip(seconds) => self.view.control("skip", seconds),
             Command::Step(to) => self.view.control("step", to),
             Command::Wind(to) => self.view.control("wind", to),
             Command::Grab => self.view.control("grab", 0),
             Command::LetGo(ms) => self.view.control("letgo", ms),
+            Command::Role(role) => self.view.set_role(role),
+            Command::Follow(beat) => self.view.follow(beat),
             Command::Raise => {
                 self.set_position((0, 0, 0, 0), SWP_NOMOVE | SWP_NOSIZE);
             }

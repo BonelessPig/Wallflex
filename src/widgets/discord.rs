@@ -215,6 +215,10 @@ pub enum Action {
     YoutubeBack,
     /// The `YouTube` widget: close the player.
     YoutubeClose,
+    /// The `YouTube` widget: show the same on every TV, or stop that.
+    YoutubeMirror,
+    /// The security camera: turn the PC's camera on or off.
+    Camera,
     /// The `YouTube` widget: open the channel's website in a window.
     YoutubeSignIn,
     /// The `YouTube` widget: turn a dial, up or down.
@@ -602,6 +606,8 @@ impl DiscordUi {
             | Action::YoutubeBack
             | Action::YoutubeClose
             | Action::YoutubeSignIn
+            | Action::YoutubeMirror
+            | Action::Camera
             | Action::YoutubePower
             | Action::PlayerButton(..)
             | Action::Record(_)

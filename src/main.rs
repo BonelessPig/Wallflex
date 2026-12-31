@@ -252,6 +252,7 @@ fn info(options: &Options) -> serde_json::Value {
             serde_json::json!({
                 "name": name, "label": spec.label,
                 "size": [spec.size.0, spec.size.1], "winds": spec.winds(),
+                "stops": spec.stops(),
             })
         })
         .collect();
@@ -291,7 +292,7 @@ fn preview_tv(
     let tv = win32::images::load_tv(choice, wide)
         .inspect_err(|error| eprintln!("wallflex: {error}"));
     tv.is_ok_and(|tv| {
-        dashboard.youtube.set_tv(Some(tv));
+        dashboard.tvs.set_tv(Some(tv));
         true
     })
 }
@@ -351,7 +352,7 @@ fn preview_looks(
 /// background apply.
 fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
     use args::PreviewWidget;
-    use widgets::{BookLook, ClockLook, Widget};
+    use widgets::{BookLook, CameraLook, ClockLook, Widget};
     let settings = match options.config.as_ref().map(|_| load_settings(options))
     {
         Some(Ok(settings)) => Some(settings),
@@ -368,8 +369,8 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
         dashboard.set_parts(settings.parts.clone());
         dashboard.set_net_seconds(settings.net_seconds);
         let lineup = settings.lineup.clone();
-        dashboard.youtube.set_tuned(lineup.recall(None));
-        dashboard.youtube.set_channels(lineup.channels);
+        dashboard.tvs.set_tunings(lineup.recall(None));
+        dashboard.tvs.set_channels(lineup.channels);
     }
     let tv = settings
         .as_ref()
@@ -403,10 +404,11 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
         PreviewWidget::Info => Widget::Info,
         PreviewWidget::Guides => Widget::Guides(BookLook::Icon),
         PreviewWidget::Settings => Widget::Settings(BookLook::Icon),
+        PreviewWidget::Camera => Widget::Camera(CameraLook::Wall),
         PreviewWidget::Clock => Widget::Clock(ClockLook::default()),
         PreviewWidget::Youtube => {
             dashboard.show_visualizer_demo();
-            Widget::Youtube(widgets::YOUTUBE_DEFAULT_WIDTH)
+            Widget::Youtube(widgets::YOUTUBE_DEFAULT_WIDTH, 0)
         }
         PreviewWidget::Visualizer => {
             dashboard.show_visualizer_demo();
@@ -458,7 +460,7 @@ fn preview_all(
     height: u32,
     dir: &str,
 ) -> ExitCode {
-    use widgets::{BookLook, ClockLook, Widget};
+    use widgets::{BookLook, CameraLook, ClockLook, Widget};
     if let Err(error) = std::fs::create_dir_all(dir) {
         eprintln!("wallflex: can't make {dir}: {error}");
         return ExitCode::FAILURE;
@@ -478,8 +480,8 @@ fn preview_all(
     dashboard.show_visualizer_demo();
     dashboard.show_discord_demo(widgets::Demo::Names);
     dashboard.set_monitor(None);
-    dashboard.youtube.set_tv(None);
-    let youtube = Widget::Youtube(widgets::YOUTUBE_DEFAULT_WIDTH);
+    dashboard.tvs.set_tv(None);
+    let youtube = Widget::Youtube(widgets::YOUTUBE_DEFAULT_WIDTH, 0);
     let mut all = vec![
         ("panel".to_owned(), Widget::Panel),
         ("cpu".to_owned(), Widget::Cpu),
@@ -505,6 +507,8 @@ fn preview_all(
     for (opener, widget) in [
         ("guides-hologram", Widget::Guides(BookLook::Hologram)),
         ("settings-hologram", Widget::Settings(BookLook::Hologram)),
+        ("camera", Widget::Camera(CameraLook::Wall)),
+        ("camera-hologram", Widget::Camera(CameraLook::Hologram)),
     ] {
         all.push((opener.to_owned(), widget));
     }

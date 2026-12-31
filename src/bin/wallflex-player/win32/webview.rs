@@ -15,11 +15,15 @@ use std::time::{Duration, Instant};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
     COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
-    COREWEBVIEW2_PERMISSION_STATE_DENY, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
-    CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2_19,
-    ICoreWebView2Controller, ICoreWebView2Controller3,
+    COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_CAMERA,
+    COREWEBVIEW2_PERMISSION_STATE_ALLOW, COREWEBVIEW2_PERMISSION_STATE_DENY,
+    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+    CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2_8,
+    ICoreWebView2_19, ICoreWebView2Controller, ICoreWebView2Controller3,
     ICoreWebView2Environment, ICoreWebView2EnvironmentOptions,
     ICoreWebView2NavigationStartingEventHandler,
+    ICoreWebView2PermissionRequestedEventArgs,
+    ICoreWebView2PermissionRequestedEventArgs3,
 };
 use webview2_com::{
     AddScriptToExecuteOnDocumentCreatedCompletedHandler,
@@ -37,7 +41,7 @@ use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 use crate::logo::{Card, Logo, Part};
 use crate::outline;
-use crate::player::{Report, Shape, VOLUME_MAX};
+use crate::player::{Beat, CAMERA, Report, Role, Shape, VOLUME_MAX};
 
 /// The page's address. Only this program ever sees it, apart from
 /// the embedded player, which gets the host as the page the video is on.
@@ -49,6 +53,8 @@ const EMBEDS: [&str; 3] = [
     "https://player.twitch.tv/?",
     "https://player.kick.com/",
 ];
+/// The page that shows this PC's camera, at [`CAMERA`].
+const CAMERA_PAGE: &str = include_str!("../camera.html");
 /// Runs in every page and frame, first.
 const MEDIA_SCRIPT: &str = include_str!("../media.js");
 /// Our own page's style and script. Twitch won't start in a small player,
@@ -120,8 +126,12 @@ pub struct WebView {
     shape: Cell<Shape>,
     /// The volume, in percent.
     volume: Rc<Cell<u8>>,
+    /// What it does while the TVs show the same.
+    role: Rc<Cell<Role>>,
     /// A website is open rather than our own page.
     on_site: Rc<Cell<bool>>,
+    /// The page that shows the PC's camera is open, so it may.
+    on_camera: Rc<Cell<bool>>,
     /// How wide the website is laid out, in page pixels.
     site_width: Cell<f64>,
     /// The channel last changed to.
@@ -159,7 +169,9 @@ impl WebView {
             page: Rc::default(),
             shape: Cell::default(),
             volume: Rc::new(Cell::new(VOLUME_MAX)),
+            role: Rc::default(),
             on_site: Rc::default(),
+            on_camera: Rc::default(),
             site_width: Cell::new(SITE_WIDTH),
             card: Rc::default(),
         };
@@ -170,7 +182,7 @@ impl WebView {
 
     /// Hooks up the browser's events: serves the page, keeps the browser
     /// on it, passes links on to Wallflex and refuses permissions
-    /// (nobody could see the question).
+    /// (nobody could see the question), but for the camera on its page.
     fn listen(
         &self,
         environment: &ICoreWebView2Environment,
@@ -178,6 +190,7 @@ impl WebView {
         let environment = environment.clone();
         let page = Rc::clone(&self.page);
         let on_site = Rc::clone(&self.on_site);
+        let on_camera = Rc::clone(&self.on_camera);
         let mut token = 0_i64;
         // SAFETY: COM calls on live interfaces; `token` is a valid place
         // for each call to write. The handlers live as long as the
@@ -210,6 +223,7 @@ impl WebView {
             self.webview.add_NavigationStarting(
                 &navigation_handler(move |uri| {
                     uri == PAGE
+                        || uri == CAMERA
                         || (on_site.get() && uri.starts_with("https://"))
                 }),
                 &raw mut token,
@@ -236,10 +250,8 @@ impl WebView {
             )?;
             self.webview.add_PermissionRequested(
                 &PermissionRequestedEventHandler::create(Box::new(
-                    |_, args| match args {
-                        Some(args) => {
-                            args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)
-                        }
+                    move |_, args| match args {
+                        Some(args) => answer(&args, on_camera.get()),
                         None => Ok(()),
                     },
                 )),
@@ -253,6 +265,7 @@ impl WebView {
     fn listen_to_pages(&self) -> windows::core::Result<()> {
         let on_site = Rc::clone(&self.on_site);
         let volume = Rc::clone(&self.volume);
+        let role = Rc::clone(&self.role);
         let card = Rc::clone(&self.card);
         let mut token = 0_i64;
         // SAFETY: COM calls on live interfaces; the strings outlive them
@@ -291,7 +304,9 @@ impl WebView {
                         let mut message = PWSTR::null();
                         args.TryGetWebMessageAsString(&raw mut message)?;
                         match take_pwstr(message).as_str() {
-                            "volume" => post_volume(&webview, volume.get()),
+                            "volume" => {
+                                post_volume(&webview, volume.get(), role.get());
+                            }
                             "fill" => dev_tools(
                                 &webview,
                                 "Runtime.evaluate",
@@ -315,7 +330,11 @@ impl WebView {
                                         volume.set(percent);
                                         println!("{}", Report::Volume(percent));
                                     }
-                                    Ok(report @ Report::Track(_)) => {
+                                    Ok(
+                                        report @ (Report::Track(_)
+                                        | Report::Beat(_)
+                                        | Report::Advert(_)),
+                                    ) => {
                                         println!("{report}");
                                     }
                                     _ => {}
@@ -334,7 +353,9 @@ impl WebView {
     /// hold nothing that means something in HTML but `&`.
     pub fn play(&self, url: &str) {
         let embed = EMBEDS.iter().any(|start| url.starts_with(start));
-        self.on_site.set(!embed);
+        let camera = url == CAMERA;
+        self.on_site.set(!embed && !camera);
+        self.on_camera.set(camera);
         self.site_width.set(if url.starts_with(YOUTUBE) {
             YOUTUBE_WIDTH
         } else {
@@ -350,6 +371,10 @@ impl WebView {
                  referrerpolicy=\"strict-origin-when-cross-origin\">\
                  </iframe>"
             );
+        } else if camera {
+            let clip = clip_path(self.shape.get());
+            *self.page.borrow_mut() =
+                format!("{CAMERA_PAGE}<style>main{{clip-path:{clip}}}</style>");
         }
         let address = if embed { PAGE } else { url };
         // SAFETY: COM call on a live interface; the string outlives it.
@@ -392,7 +417,36 @@ impl WebView {
     /// Sets how loud everything plays, in percent.
     pub fn set_volume(&self, percent: u8) {
         self.volume.set(percent);
-        post_volume(&self.webview, percent);
+        post_volume(&self.webview, percent, self.role.get());
+    }
+
+    /// Has it lead other players, follow one, or neither. One that follows
+    /// is silent, whatever its page does.
+    pub fn set_role(&self, role: Role) {
+        self.role.set(role);
+        let muted = role == Role::Follow;
+        // SAFETY: COM calls on a live interface; a plain value.
+        let done = self
+            .webview
+            .cast::<ICoreWebView2_8>()
+            .and_then(|webview| unsafe { webview.SetIsMuted(muted) });
+        if let Err(error) = done {
+            println!("can't mute: {error}");
+        }
+        post_volume(&self.webview, self.volume.get(), role);
+    }
+
+    /// Has the page be where the player it follows is.
+    pub fn follow(&self, beat: Beat) {
+        let Beat { playing, at, rate } = beat;
+        let at = at.map_or_else(|| "null".to_owned(), |at| at.to_string());
+        let message = HSTRING::from(format!(
+            "{{\"wallflexFollow\":{{\"playing\":{playing},\"at\":{at},\
+             \"rate\":{rate}}}}}"
+        ));
+        // SAFETY: COM call on a live interface; the string outlives it.
+        // If it fails, the next one comes in a second.
+        let _ = unsafe { self.webview.PostWebMessageAsJson(&message) };
     }
 
     /// Zooms a website out so it's laid out for a desktop, however small
@@ -418,7 +472,7 @@ impl WebView {
             return;
         }
         let script = format!(
-            "document.querySelector('iframe')?.style\
+            "document.querySelector('iframe,main')?.style\
              .setProperty('clip-path', '{}')",
             clip_path(shape)
         );
@@ -532,6 +586,35 @@ impl WebView {
     }
 }
 
+/// Answers a page that asks for a permission: only the page that shows the
+/// PC's camera gets one, that one, and only while it's `on_camera`. It
+/// isn't kept, so it's asked for each time.
+fn answer(
+    args: &ICoreWebView2PermissionRequestedEventArgs,
+    on_camera: bool,
+) -> windows::core::Result<()> {
+    let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+    let mut uri = PWSTR::null();
+    // SAFETY: COM calls on the live event arguments; both are valid places
+    // to write, and the string is ours to free, which `take_pwstr` does.
+    unsafe {
+        args.PermissionKind(&raw mut kind)?;
+        args.Uri(&raw mut uri)?;
+        let ours = take_pwstr(uri).starts_with(PAGE);
+        let allow =
+            on_camera && ours && kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA;
+        // An older browser can't be told, and keeps it for our page alone.
+        let _ = args
+            .cast::<ICoreWebView2PermissionRequestedEventArgs3>()
+            .and_then(|args| args.SetSavesInProfile(false));
+        args.SetState(if allow {
+            COREWEBVIEW2_PERMISSION_STATE_ALLOW
+        } else {
+            COREWEBVIEW2_PERMISSION_STATE_DENY
+        })
+    }
+}
+
 /// Calls one of the browser's `DevTools` methods. A lost call is no worse
 /// than a missed click.
 fn dev_tools(webview: &ICoreWebView2, method: &str, arguments: &str) {
@@ -591,11 +674,14 @@ fn card_script(card: &Card, hold: Duration) -> String {
     format!("window.wallflexCard?.({shown},{})", hold.as_millis())
 }
 
-/// Tells the page how loud to play. A page that isn't ready yet asks for
+/// Tells the page how loud to play, and its role. A page that isn't ready yet asks for
 /// the volume when it is.
-fn post_volume(webview: &ICoreWebView2, percent: u8) {
+fn post_volume(webview: &ICoreWebView2, percent: u8, role: Role) {
     let volume = f64::from(percent) / f64::from(VOLUME_MAX);
-    let message = format!("{{\"wallflexVolume\":{volume}}}");
+    let message = format!(
+        "{{\"wallflexVolume\":{volume},\"wallflexRole\":\"{}\"}}",
+        role.name()
+    );
     // SAFETY: COM call on a live interface; the string outlives it.
     let _ = unsafe { webview.PostWebMessageAsJson(&HSTRING::from(message)) };
 }

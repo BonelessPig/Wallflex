@@ -48,13 +48,13 @@ use super::{class_name, clipboard, monitors, struct_size};
 use crate::args::Options;
 use crate::backdrop::{self, Backdrop, Background, Screen};
 use crate::color::Rgb;
-use crate::config::{self, DiscordSettings, MonitorInfo, Settings};
+use crate::config::{self, DiscordSettings, MonitorInfo, Numbered, Settings};
 use crate::deck::Button;
 use crate::discord::session::Credentials;
 use crate::geometry::{Point, Rect};
 use crate::log;
 use crate::pace::{GLIDE_MS, Governor, Level};
-use crate::player::{self, Command, Report};
+use crate::player::{self, Command, Report, Role};
 use crate::source::{self, Follow, Lineup, Place, Source};
 use crate::tv::Spec;
 use crate::widgets::{Action, Dashboard, Hold, Knob, Press, Turn, Widget};
@@ -160,6 +160,10 @@ const DISCORD_TOKEN_FILE: &str = "discord-token.json";
 const YOUTUBE_FILE: &str = "youtube.json";
 /// Shown when the clipboard doesn't hold a link to play.
 const NOT_A_LINK: &str = "NO VIDEO LINK ON THE CLIPBOARD";
+/// Shown when a TV is to play the camera while that's off.
+const CAMERA_OFF: &str = "TURN ON THE SECURITY CAMERA";
+/// Shown when a TV is to mirror another and there's none that's on.
+const NO_MIRROR: &str = "NO TV TO MIRROR IS ON";
 /// Shown when the player can't be started.
 const NO_PLAYER: &str = "THE PLAYER DIDN'T START (SEE THE LOG)";
 
@@ -240,15 +244,15 @@ struct State {
     governor: Option<Governor>,
     /// Wallflex's own CPU use.
     cpu_meter: CpuMeter,
-    /// The video player, while a video is open.
-    player: Option<Player>,
-    /// The TV being turned on or off.
+    /// The video players, one for each TV that has something open.
+    players: Vec<Player>,
+    /// The TVs being turned on or off.
     power: PowerSwitch,
     /// The last frame of the TV's dials gliding or a logo showing, while
     /// one is.
     tuning_frame: Cell<Option<Instant>>,
-    /// The middle of the dial or record being dragged, in desktop pixels.
-    held_middle: Option<Point>,
+    /// The dial or record being dragged.
+    held: Option<Held>,
     /// The sound of the record being scratched, while one is.
     scratch: Option<Scratch>,
     /// Which `YouTube` widget the search box is for.
@@ -268,16 +272,23 @@ struct Quiet {
     hidden_since: Option<Instant>,
 }
 
-/// The TV being turned on or off.
+/// The TVs being turned on or off.
 #[derive(Default)]
 struct PowerSwitch {
-    /// It goes off once the player, which covers the screen, has closed.
-    waits: bool,
-    /// The last frame of it turning on or off.
+    /// The players that are closing, by process id, and the numbers of the
+    /// TVs that go off once they have: they cover the screens.
+    closing: Vec<(usize, usize)>,
+    /// The last frame of one turning on or off.
     frame: Option<Instant>,
-    /// Which `YouTube` widget was playing when it was turned off, to
-    /// carry on when it's turned on.
-    resume: Option<usize>,
+}
+
+/// A dial or record held with the mouse.
+#[derive(Clone, Copy)]
+struct Held {
+    /// Its middle, in desktop pixels.
+    middle: Point,
+    /// The number of the TV it works.
+    tv: usize,
 }
 
 /// The config file and when it was last loaded.
@@ -589,7 +600,7 @@ fn on_destroy() {
         state.tray = None;
         state.mouse_hook = None;
         state.watch = None;
-        state.player = None;
+        state.players.clear();
         Some((state.audio.take(), state.media.take()))
     });
     // Left to the thread-local's own drop, they'd be waited for
@@ -783,7 +794,7 @@ fn on_work_area_change(hwnd: HWND) {
             }
         }
         if matched {
-            place_player(state);
+            place_players(state, Some);
         }
         matched
     });
@@ -834,7 +845,7 @@ fn on_health_tick(hwnd: HWND) {
         }
         match state.host {
             Some(host) => {
-                let playing = state.player.is_some();
+                let playing = !state.players.is_empty();
                 Some(check(&host, &state.surfaces, playing))
             }
             None if state.skip_ticks > 0 => {
@@ -852,7 +863,7 @@ fn on_health_tick(hwnd: HWND) {
     }
 }
 
-/// Starts or stops listening to the sound to suit the settings.
+/// Starts or stops listening to the sound to suit what's shown.
 fn apply_audio_settings() {
     STATE.with(|state| {
         if let Ok(mut state) = state.try_borrow_mut() {
@@ -863,15 +874,15 @@ fn apply_audio_settings() {
 
 /// Listens to the sound while a layout has something that moves with it
 /// (the visualizer, or a TV with bars that's on), and watches what's
-/// playing while one has the visualizer.
+/// playing while one has the visualizer. Goes by the widgets on the
+/// surfaces: only there does each TV and player have its number.
 fn set_audio(state: &mut State) {
     let controller = CONTROLLER.load(Ordering::Acquire);
     let notify = HWND(std::ptr::with_exposed_provenance_mut(controller));
     let awake = state.sleep == Sleep::Awake && !state.quiet.game;
     let shown = |wanted: &dyn Fn(Widget) -> bool| {
-        let layouts = state.settings.layouts.iter();
-        let mut widgets = layouts.flat_map(|layout| &layout.widgets);
-        awake && widgets.any(|placement| wanted(placement.widget))
+        let mut widgets = state.surfaces.iter().flat_map(Surface::widgets);
+        awake && widgets.any(wanted)
     };
     let dashboard = &state.dashboard;
     let sound = shown(&|w| !dashboard.visualizer_areas(w).is_empty());
@@ -1122,13 +1133,13 @@ fn check_cover(hwnd: HWND) {
         let State {
             surfaces,
             dashboard,
-            player,
+            players,
             ..
         } = &mut *state;
         for surface in surfaces.iter_mut().filter(|s| s.has_widgets()) {
             surface.hide_covered(dashboard, cover::is_covered);
         }
-        if let Some(player) = player {
+        for player in players {
             let hidden = cover::is_covered(player.area());
             player.set_hidden(hidden);
         }
@@ -1364,7 +1375,7 @@ fn on_sensor_tick() -> (bool, bool) {
 }
 
 /// Judges whether the surfaces are still where they should be, with the
-/// video player in front of them if one is `playing`.
+/// video players in front of them if any is `playing`.
 fn check(host: &DesktopHost, surfaces: &[Surface], playing: bool) -> Health {
     // SAFETY: IsWindow only reads window state.
     let host_alive = unsafe {
@@ -1381,13 +1392,16 @@ fn check(host: &DesktopHost, surfaces: &[Surface], playing: bool) -> Health {
         // SAFETY: GetWindow only reads window relationships.
         let mut below_icons =
             unsafe { GetWindow(host.icons, GW_HWNDNEXT) }.ok();
-        // The video player belongs in front of the widgets.
-        if let Some(hwnd) = below_icons
+        // The video players belong in front of the widgets.
+        let mut players = false;
+        while let Some(hwnd) = below_icons
             && class_name(hwnd) == player::CLASS
         {
+            players = true;
             // SAFETY: as above.
             below_icons = unsafe { GetWindow(hwnd, GW_HWNDNEXT) }.ok();
-        } else if playing {
+        }
+        if playing && !players {
             return Health::WrongOrder;
         }
         let ours = below_icons.is_some_and(|hwnd| {
@@ -1414,7 +1428,7 @@ fn restore_order() {
                 log!("can't restore window order: {error}");
             }
         }
-        if let Some(player) = &mut state.player {
+        for player in &mut state.players {
             player.send(&Command::Raise);
         }
     });
@@ -1443,8 +1457,6 @@ fn rebuild() {
     apply_youtube_settings();
     apply_visualizer_settings();
     apply_panel_settings();
-    // After the TV is known, as it may have bars.
-    apply_audio_settings();
     STATE.with(|state| {
         if let Ok(mut state) = state.try_borrow_mut() {
             let kbps = state.settings.net_max_mbps.map(|mbps| mbps * 1_000.0);
@@ -1479,7 +1491,7 @@ fn rebuild() {
         }
     };
 
-    let surfaces = make_surfaces(&host, instance, &settings, color);
+    let (surfaces, numbered) = make_surfaces(&host, instance, &settings, color);
     log!(
         "drawing on {} monitor(s), {:?} layout",
         surfaces.len(),
@@ -1493,20 +1505,26 @@ fn rebuild() {
             state.host = Some(host);
             state.surfaces = surfaces;
             state.skip_ticks = 0;
-            place_player(&mut state);
+            let moved = state.dashboard.tvs.set_places(numbered.tvs);
+            state.dashboard.set_player_widgets(&numbered.players);
+            // After the TVs are known, as they may have bars.
+            set_audio(&mut state);
+            place_players(&mut state, |tv| moved.get(tv).copied().flatten());
+            // The players' buttons go where the TV has them.
+            start_tuning_frames(&state);
         }
     });
 }
 
 /// Creates a surface on every monitor, each with the layout and
 /// backdrop the settings give it (`color`, from `--color`, beats the
-/// settings' backdrop).
+/// settings' backdrop). Returns them and the TVs and players on them.
 fn make_surfaces(
     host: &DesktopHost,
     instance: HINSTANCE,
     settings: &Settings,
     color: Option<Rgb>,
-) -> Vec<Surface> {
+) -> (Vec<Surface>, Numbered) {
     let monitors = monitors::list();
     let layouts: Vec<_> = monitors
         .iter()
@@ -1534,6 +1552,7 @@ fn make_surfaces(
         .collect();
     let views = backdrop::views(&screens);
     let mut surfaces = Vec::new();
+    let mut numbered = Numbered::default();
     for (((monitor, layout), backdrop), view) in
         monitors.iter().zip(layouts).zip(&backdrops).zip(views)
     {
@@ -1553,19 +1572,27 @@ fn make_surfaces(
             );
         }
         let picture = backdrop.image.as_ref().zip(view);
+        let mut layout = layout.cloned();
+        let before = numbered.clone();
+        if let Some(layout) = &mut layout {
+            numbered.number(layout, short_name);
+        }
         let made = surface::create(
             host,
             monitor,
             instance,
             (backdrop, picture.map(|(image, view)| (&*image.path, view))),
-            layout,
+            layout.as_ref(),
         );
         match made {
             Ok(surface) => surfaces.push(surface),
-            Err(error) => log!("no surface for {short_name}: {error}"),
+            Err(error) => {
+                log!("no surface for {short_name}: {error}");
+                numbered = before;
+            }
         }
     }
-    surfaces
+    (surfaces, numbered)
 }
 
 /// After a failed attempt, waits a few health checks before retrying.
@@ -1587,7 +1614,8 @@ fn set_mouse_hook(state: &mut State) {
                     p.widget,
                     Widget::Guides(_)
                         | Widget::Settings(_)
-                        | Widget::Youtube(_)
+                        | Widget::Youtube(..)
+                        | Widget::Camera(_)
                         | Widget::Visualizer(1..)
                 )
             })
@@ -1673,22 +1701,21 @@ fn on_desktop_hover() {
         let Ok(mut state) = state.try_borrow_mut() else {
             return;
         };
-        let State {
-            surfaces,
-            dashboard,
-            player,
-            ..
-        } = &mut *state;
-        let over = surfaces.iter().find_map(|s| s.hit_test(point));
+        let over = state.surfaces.iter().find_map(|s| s.hit_test(point));
         // Only the desktop itself counts, not a window above it.
         let hover = over.filter(|_| desktop_under(point));
         // The player covers part of its widget, so being over it always
         // means being over a control.
-        let on_player = player
-            .as_mut()
-            .is_some_and(|p| p.hover(hover.is_some().then_some(point)));
+        let at = hover.is_some().then_some(point);
+        let on_player = hover_players(&mut state, at);
         mouse::set_hovering(hover.is_some() || on_player);
-        let on_tv = dashboard.youtube.set_hover(hover.as_ref());
+        let tv = at.and_then(|at| youtube_spot_at(&state, at));
+        let State {
+            surfaces,
+            dashboard,
+            ..
+        } = &mut *state;
+        let on_tv = dashboard.tvs.set_hover(tv, hover.as_ref());
         if dashboard.set_hover(hover) {
             for surface in surfaces.iter() {
                 surface.invalidate_hoverable(dashboard);
@@ -1702,6 +1729,21 @@ fn on_desktop_hover() {
     });
 }
 
+/// Passes the pointer's place (`None`: not over the desktop) on to the
+/// video players. Over one that shows the same as another, both show
+/// their controls: clicks there are for the other. Returns whether it's
+/// over any.
+fn hover_players(state: &mut State, at: Option<POINT>) -> bool {
+    let meant = at.and_then(|at| player_at(state, at));
+    let meant = meant.map(|(player, at)| (player.id(), at));
+    let mut over = false;
+    for player in &mut state.players {
+        let its = meant.filter(|(id, _)| *id == player.id());
+        over |= player.hover(its.map(|(_, at)| at).or(at));
+    }
+    over
+}
+
 /// The mouse is at `point`, dragging the TV's dial or the record that was
 /// pressed at `from`.
 fn on_drag(from: POINT, point: POINT) {
@@ -1709,18 +1751,23 @@ fn on_drag(from: POINT, point: POINT) {
         let Ok(mut state) = state.try_borrow_mut() else {
             return false;
         };
-        let taken = state.held_middle.is_none();
+        let taken = state.held.is_none();
         if taken {
             let mut holds = state.surfaces.iter().flat_map(Surface::holds);
             let on = holds.find(|(_, grip)| grip.contains(from));
             let Some((hold, grip)) = on else {
                 return false;
             };
+            let tv = match hold {
+                Hold::Dial(_) => youtube_spot_at(&state, from).unwrap_or(0),
+                Hold::Record(look) => state.dashboard.tv_for(look),
+            };
             // Kept even if it can't be turned, so it's only tried once.
-            state.held_middle = Some(grip.rect.center());
+            let middle = grip.rect.center();
+            state.held = Some(Held { middle, tv });
             let turns = match hold {
-                Hold::Dial(knob) => state.dashboard.youtube.grab(knob),
-                Hold::Record(look) => hold_record(&mut state, look),
+                Hold::Dial(knob) => state.dashboard.tvs.at_mut(tv).grab(knob),
+                Hold::Record(look) => hold_record(&mut state, look, tv),
             };
             if turns {
                 turn_held(&mut state, from);
@@ -1735,38 +1782,36 @@ fn on_drag(from: POINT, point: POINT) {
     }
 }
 
-/// Takes hold of the record on the player numbered `look`: the TV waits
-/// while it's scratched. Returns whether there's one.
-fn hold_record(state: &mut State, look: u8) -> bool {
+/// Takes hold of the record on the player numbered `look`: TV number `tv`,
+/// which it works, waits while it's scratched. Returns whether there's one.
+fn hold_record(state: &mut State, look: u8, tv: usize) -> bool {
     if !state.dashboard.hold_record(look) {
         return false;
     }
     let sound = state.audio.as_ref().map(AudioTap::history);
     state.scratch = sound.map(Scratch::start);
-    if let Some(player) = &mut state.player {
-        player.send(&Command::Grab);
-    }
+    tell_player(state, tv, &Command::Grab);
     true
 }
 
 /// Lets go of what's held, if anything is: a record's TV plays on from
-/// where it was turned to. Returns the dial it was, if it's set to
-/// something else now.
-fn let_go(state: &mut State) -> Option<Knob> {
-    state.held_middle = None;
+/// where it was turned to. Returns the dial it was and the number of its
+/// TV, if it's set to something else now.
+fn let_go(state: &mut State) -> Option<(usize, Knob)> {
     state.scratch = None;
-    if let Some(seconds) = state.dashboard.release_record()
-        && let Some(player) = &mut state.player
-    {
+    let turned = state.dashboard.release_record();
+    let tv = state.held.take()?.tv;
+    if let Some(seconds) = turned {
         let moved = super::paint::round_px(seconds * 1_000.0);
-        player.send(&Command::LetGo(moved));
+        tell_player(state, tv, &Command::LetGo(moved));
     }
-    state.dashboard.youtube.release()
+    let knob = state.dashboard.tvs.at_mut(tv).release()?;
+    Some((tv, knob))
 }
 
 /// Turns the dial or record being dragged to where the mouse is.
 fn turn_held(state: &mut State, point: POINT) {
-    let Some(middle) = state.held_middle else {
+    let Some(Held { middle, tv }) = state.held else {
         return;
     };
     let offset = (
@@ -1780,8 +1825,8 @@ fn turn_held(state: &mut State, point: POINT) {
         for surface in &state.surfaces {
             surface.invalidate_tuning(&state.dashboard);
         }
-    } else if state.dashboard.youtube.drag(offset) {
-        send_volume(state);
+    } else if state.dashboard.tvs.at_mut(tv).drag(offset) {
+        send_volume(state, tv);
         for surface in &state.surfaces {
             surface.invalidate_youtube_highlights(&state.dashboard);
         }
@@ -1796,8 +1841,8 @@ fn on_release() {
         let Ok(mut state) = state.try_borrow_mut() else {
             return;
         };
-        if let Some(knob) = let_go(&mut state) {
-            after_turn(&mut state, knob);
+        if let Some((tv, knob)) = let_go(&mut state) {
+            after_turn(&mut state, tv, knob);
         }
         repaint_youtube(&state);
     });
@@ -1813,18 +1858,18 @@ fn on_desktop_wheel(notches: i32, point: POINT) {
         let Ok(mut state) = state.try_borrow_mut() else {
             return;
         };
-        if state
-            .player
-            .as_mut()
-            .is_some_and(|p| p.scroll(point, notches))
-        {
+        if let Some((player, at)) = player_at(&mut state, point) {
+            player.scroll(at, notches);
             return;
         }
         let over = state.surfaces.iter().find_map(|s| s.hit_test(point));
-        if let Some(Action::YoutubeTurn(knob, _)) = over {
+        if let Some(Action::YoutubeTurn(knob, _)) = over
+            && let Some(tv) = youtube_spot_at(&state, point)
+        {
             let turn = if notches > 0 { Turn::Up } else { Turn::Down };
             let steps = u8::try_from(notches.unsigned_abs());
-            turn_knob(&mut state, (knob, turn), steps.unwrap_or(u8::MAX));
+            let steps = steps.unwrap_or(u8::MAX);
+            turn_knob(&mut state, tv, (knob, turn), steps);
             repaint_youtube(&state);
         }
     });
@@ -1860,7 +1905,8 @@ fn on_desktop_click(point: POINT) {
         let Ok(mut state) = state.try_borrow_mut() else {
             return;
         };
-        if state.player.as_mut().is_some_and(|p| p.click(point)) {
+        if let Some((player, at)) = player_at(&mut state, point) {
+            player.click(at);
             return;
         }
         let action = state.surfaces.iter().find_map(|s| s.hit_test(point));
@@ -1905,42 +1951,12 @@ fn on_desktop_click(point: POINT) {
     });
 }
 
-/// Handles a click on one of a `YouTube` widget's buttons, at `point`.
-/// Returns whether `action` was one.
+/// Handles a click at `point` on something that works the TVs. Returns
+/// whether `action` was that.
 fn on_youtube_click(state: &mut State, action: &Action, point: POINT) -> bool {
     match action {
-        Action::YoutubePlay => play_video(state, point),
-        Action::YoutubePaste => {
-            let owner = CONTROLLER.load(Ordering::Acquire);
-            let owner = HWND(std::ptr::with_exposed_provenance_mut(owner));
-            let link = clipboard::text(owner).and_then(|t| Source::parse(&t));
-            if let Some(link) = link {
-                state.dashboard.youtube.set_source(Some(link));
-                remember_tuned(state);
-                fetch_thumbnail(state);
-                play_video(state, point);
-            } else {
-                state.dashboard.youtube.set_note(Some(NOT_A_LINK));
-            }
-        }
-        Action::YoutubeSearch => {
-            if let Some(spot) = youtube_spot_at(state, point) {
-                open_search(state, spot);
-            }
-        }
-        Action::YoutubeBrowse => {
-            if let Some(spot) = youtube_spot_at(state, point) {
-                open_shelf(state, spot, source::YOUTUBE.to_owned());
-            }
-        }
-        Action::YoutubeBack => {
-            if let Some(player) = &mut state.player {
-                player.send(&Command::Back);
-            }
-        }
-        Action::YoutubeClose => stop_video(state),
         &Action::PlayerButton(look, button) => {
-            press_button(state, (look, button), point);
+            press_button(state, look, button);
             // After, so that starting the TV doesn't cut it short.
             state.dashboard.press_button(look, button);
         }
@@ -1949,29 +1965,109 @@ fn on_youtube_click(state: &mut State, action: &Action, point: POINT) -> bool {
                 eject(state, look);
             }
         }
-        Action::YoutubePower => switch_power(state),
-        Action::YoutubeSignIn => {
-            let source = state.dashboard.youtube.source();
-            if let Some(Err(error)) = source.map(open_window) {
-                log!("can't open the sign-in window: {error}");
-                state.dashboard.youtube.set_note(Some(NO_PLAYER));
+        Action::Camera => switch_camera(state),
+        action => {
+            let on_tv = youtube_spot_at(state, point);
+            if !on_tv.is_some_and(|tv| on_tv_click(state, action, tv)) {
+                return false;
             }
         }
-        &Action::YoutubeTurn(knob, turn) => {
-            turn_knob(state, (knob, turn), 1);
-        }
-        _ => return false,
     }
+    sync_players(state);
     repaint_youtube(state);
     true
 }
 
-/// Closes the player: the still picture shows again.
-fn stop_video(state: &mut State) {
-    state.player = None;
-    // One that's turning on isn't to play after all.
-    state.power.resume = None;
-    state.dashboard.youtube.set_playing(false);
+/// Handles a click on one of TV number `tv`'s own buttons. Returns whether
+/// `action` was one.
+fn on_tv_click(state: &mut State, action: &Action, tv: usize) -> bool {
+    match action {
+        Action::YoutubePlay => play_on(state, tv),
+        Action::YoutubePaste => {
+            let owner = CONTROLLER.load(Ordering::Acquire);
+            let owner = HWND(std::ptr::with_exposed_provenance_mut(owner));
+            let link = clipboard::text(owner).and_then(|t| Source::parse(&t));
+            if let Some(link) = link {
+                watch(state, tv, link);
+            } else {
+                state.dashboard.tvs.at_mut(tv).set_note(Some(NOT_A_LINK));
+            }
+        }
+        Action::YoutubeSearch => open_search(state, tv),
+        Action::YoutubeBrowse => {
+            open_shelf(state, tv, source::YOUTUBE.to_owned());
+        }
+        Action::YoutubeBack => {
+            let tv = state.dashboard.tvs.acts_on(tv);
+            tell_player(state, tv, &Command::Back);
+        }
+        Action::YoutubeClose => stop_video(state, tv),
+        Action::YoutubePower => switch_power(state, tv),
+        Action::YoutubeMirror => {
+            state.dashboard.tvs.press_mirror(tv);
+            state.dashboard.tvs.follow_along();
+            play_waiting(state);
+            remember_tuned(state);
+            fetch_thumbnail(state);
+        }
+        Action::YoutubeSignIn => {
+            let tv = state.dashboard.tvs.at_mut(tv);
+            if let Some(Err(error)) = tv.source().map(open_window) {
+                log!("can't open the sign-in window: {error}");
+                tv.set_note(Some(NO_PLAYER));
+            }
+        }
+        &Action::YoutubeTurn(knob, turn) => {
+            turn_knob(state, tv, (knob, turn), 1);
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// Turns the PC's camera on or off: the TVs that are on its channel show
+/// it, or close, which lets go of it.
+fn switch_camera(state: &mut State) {
+    let tvs = &mut state.dashboard.tvs;
+    tvs.switch_camera();
+    if tvs.camera_is_on() {
+        for tv in 0..tvs.count() {
+            let tvs = &state.dashboard.tvs;
+            let shows = tvs.at(tv).source() == Some(&Source::Camera);
+            if shows && tvs.at(tv).is_ready() {
+                play_on(state, tv);
+            }
+        }
+    }
+    repaint_all(state, |widget| matches!(widget, Widget::Camera(_)));
+}
+
+/// Has TV number `tv` play `source` from now on.
+fn watch(state: &mut State, tv: usize, source: Source) {
+    state.dashboard.tvs.at_mut(tv).set_source(Some(source));
+    play_on(state, tv);
+    remember_tuned(state);
+    fetch_thumbnail(state);
+}
+
+/// The player on TV number `tv`, if it has one.
+fn player_on(state: &mut State, tv: usize) -> Option<&mut Player> {
+    state.players.iter_mut().find(|p| p.spot() == tv)
+}
+
+/// Sends `command` to the player on TV number `tv`, if it has one.
+fn tell_player(state: &mut State, tv: usize, command: &Command) {
+    if let Some(player) = player_on(state, tv) {
+        player.send(command);
+    }
+}
+
+/// Stops what TV number `tv` shows, wherever that's from: the still
+/// picture shows again.
+fn stop_video(state: &mut State, tv: usize) {
+    let tv = state.dashboard.tvs.acts_on(tv);
+    state.players.retain(|p| p.spot() != tv);
+    state.dashboard.tvs.at_mut(tv).set_playing(false);
 }
 
 /// Takes the tape or record out of the player numbered `look`, or puts it
@@ -1981,9 +2077,8 @@ fn eject(state: &mut State, look: u8) {
     set_audio(state);
 }
 
-/// Works the TV for a button of the record or tape player numbered
-/// `look`, clicked at `point`.
-fn press_button(state: &mut State, (look, button): (u8, Button), point: POINT) {
+/// Works its TV for a button of the record or tape player numbered `look`.
+fn press_button(state: &mut State, look: u8, button: Button) {
     let loaded = state.dashboard.is_loaded(look);
     let button = match button {
         Button::Eject => {
@@ -1999,88 +2094,66 @@ fn press_button(state: &mut State, (look, button): (u8, Button), point: POINT) {
         Button::Rewind | Button::Forward if !loaded => return,
         button => button,
     };
-    let wind = state.settings.wind;
-    let press = state.dashboard.youtube.press(button, wind);
-    match press {
+    if state.dashboard.tvs.count() == 0 {
+        return;
+    }
+    let controls = state.settings.controls;
+    let tv = state.dashboard.tv_for(look);
+    match state.dashboard.tvs.at_mut(tv).press(button, controls) {
         Press::Nothing => {}
-        Press::Stop => stop_video(state),
-        Press::Tell(command) => {
-            if let Some(player) = &mut state.player {
-                player.send(&command);
-            }
-        }
-        Press::Play | Press::TurnOn => {
-            let Some(spot) = tv_for(state, point) else {
-                return;
-            };
-            if press == Press::Play {
-                play_on(state, spot);
-            } else {
-                state.power.resume = Some(spot);
-                switch_power(state);
-            }
-        }
+        Press::Stop => stop_video(state, tv),
+        Press::Tell(command) => tell_player(state, tv, &command),
+        Press::Play => play_on(state, tv),
+        Press::TurnOn => switch_power(state, tv),
     }
 }
 
-/// The number of the `YouTube` widget to play on for a click at `point`:
-/// the one in use, else one on the same monitor, else the first.
-fn tv_for(state: &State, point: POINT) -> Option<usize> {
-    let used = state.player.as_ref().map(Player::spot);
-    if let Some(spot) = used.or(state.power.resume) {
-        return Some(spot);
-    }
-    let near = state
-        .surfaces
-        .iter()
-        .find(|s| s.monitor().contains(point.x, point.y))
-        .map(Surface::monitor);
-    let spots = youtube_spots(state);
-    let on_it = |(whole, _): &(Rect, Rect)| {
-        let middle = whole.center();
-        near.is_some_and(|area| area.contains(middle.x, middle.y))
-    };
-    let found = spots.iter().position(on_it);
-    found.or_else(|| (!spots.is_empty()).then_some(0))
-}
-
-/// Turns one of the TV's dials `steps` steps. A video that's playing
-/// follows; the TV isn't turned on.
-fn turn_knob(state: &mut State, (knob, turn): (Knob, Turn), steps: u8) {
-    if state.dashboard.youtube.turn(knob, turn, steps) {
-        after_turn(state, knob);
+/// Turns one of TV number `tv`'s dials `steps` steps. A video that's
+/// playing follows; the TV isn't turned on.
+fn turn_knob(
+    state: &mut State,
+    tv: usize,
+    (knob, turn): (Knob, Turn),
+    steps: u8,
+) {
+    if state.dashboard.tvs.at_mut(tv).turn(knob, turn, steps) {
+        after_turn(state, tv, knob);
     }
 }
 
-/// One of the TV's dials was turned: tells the player, and keeps it for
-/// next time.
-fn after_turn(state: &mut State, knob: Knob) {
+/// One of TV number `tv`'s dials was turned: tells the player, and keeps
+/// it for next time.
+fn after_turn(state: &mut State, tv: usize, knob: Knob) {
     match knob {
-        Knob::Volume => send_volume(state),
+        Knob::Volume => send_volume(state, tv),
         Knob::Channel => {
-            let youtube = &state.dashboard.youtube;
-            let address = youtube.source().map(Source::play_url);
-            let card = youtube.card();
-            if youtube.is_playing()
-                && let (Some(player), Some(address)) =
-                    (&mut state.player, address)
-            {
-                if let Some(card) = card {
-                    player.send(&Command::Card(card));
+            let tvs = &mut state.dashboard.tvs;
+            let ui = tvs.at(tv);
+            if ui.is_playing() && !ui.is_mirror() {
+                let card = ui.card();
+                if let Some(card) = card.filter(|_| !tvs.lacks_camera(tv)) {
+                    tell_player(state, tv, &Command::Card(card));
                 }
-                player.send(&Command::Play(address));
+                play_on(state, tv);
             }
+            sync_players(state);
         }
     }
     remember_tuned(state);
     fetch_thumbnail(state);
 }
 
-/// Tells the player, if there's one, how loud to play.
-fn send_volume(state: &mut State) {
-    let volume = state.dashboard.youtube.tuned().volume;
-    if let Some(player) = &mut state.player {
-        player.send(&Command::Volume(volume));
+/// TV number `tv`'s volume was changed: has the ones that show the same
+/// take it on, and tells their players.
+fn send_volume(state: &mut State, tv: usize) {
+    let tvs = &mut state.dashboard.tvs;
+    tvs.share_volume(tv);
+    let volume = tvs.at(tv).volume();
+    let first = tvs.acts_on(tv);
+    for player in &mut state.players {
+        if tvs.acts_on(player.spot()) == first {
+            player.send(&Command::Volume(volume));
+        }
     }
 }
 
@@ -2147,15 +2220,7 @@ fn youtube_spot_at(state: &State, point: POINT) -> Option<usize> {
         .position(|(whole, _)| whole.contains(point.x, point.y))
 }
 
-/// Plays the current link on the `YouTube` widget at `point`.
-fn play_video(state: &mut State, point: POINT) {
-    if let Some(spot) = youtube_spot_at(state, point) {
-        play_on(state, spot);
-    }
-}
-
-/// Opens the box to type a search in over `YouTube` widget number
-/// `spot`.
+/// Opens the box to type a search in over TV number `spot`.
 fn open_search(state: &mut State, spot: usize) {
     let Some(&(_, video)) = youtube_spots(state).get(spot) else {
         return;
@@ -2163,7 +2228,7 @@ fn open_search(state: &mut State, spot: usize) {
     state.search_spot = spot;
     let owner = CONTROLLER.load(Ordering::Acquire);
     let owner = HWND(std::ptr::with_exposed_provenance_mut(owner));
-    let accent = state.dashboard.youtube.accent();
+    let accent = state.dashboard.tvs.at(spot).accent();
     if let Err(error) = search::open(video, accent, (owner, WM_SEARCH)) {
         log!("can't open the search box: {error}");
     }
@@ -2179,106 +2244,260 @@ fn on_search() {
         let Ok(mut state) = state.try_borrow_mut() else {
             return;
         };
+        let spot = state.search_spot;
         // The TV may have been turned off meanwhile.
-        if state.dashboard.youtube.is_off() {
+        if state.dashboard.tvs.at(spot).is_off() {
             return;
         }
-        let spot = state.search_spot;
         if let Some(source) = Source::parse(&text) {
-            state.dashboard.youtube.set_source(Some(source));
-            remember_tuned(&state);
-            fetch_thumbnail(&mut state);
-            play_on(&mut state, spot);
+            watch(&mut state, spot, source);
         } else {
             open_shelf(&mut state, spot, source::search_url(&text));
         }
+        sync_players(&mut state);
         repaint_youtube(&state);
     });
 }
 
-/// Shows the page of `YouTube`'s at `address`, to choose a video, on
-/// `YouTube` widget number `spot`.
-fn open_shelf(state: &mut State, spot: usize, address: String) {
-    if show_on(state, spot, address) {
-        state.dashboard.youtube.open_shelf();
+/// Shows the page of `YouTube`'s at `address`, to choose a video, on TV
+/// number `tv`. One that mirrors another doesn't any more.
+fn open_shelf(state: &mut State, tv: usize, address: String) {
+    let ui = state.dashboard.tvs.at_mut(tv);
+    if ui.is_mirror() {
+        ui.go_back();
+        remember_tuned(state);
+    }
+    if show_on(state, tv, address) {
+        state.dashboard.tvs.at_mut(tv).open_shelf();
     }
 }
 
-/// Plays the current link on `YouTube` widget number `spot`.
-fn play_on(state: &mut State, spot: usize) {
-    let source = state.dashboard.youtube.source();
-    if let Some(address) = source.map(Source::play_url) {
-        show_on(state, spot, address);
-    }
-}
-
-/// Shows `address` on `YouTube` widget number `spot`, starting the player
-/// if it isn't running. Returns whether it could.
-fn show_on(state: &mut State, spot: usize, address: String) -> bool {
-    let shape = state.dashboard.youtube.shape();
-    let spot = youtube_spots(state)
-        .get(spot)
-        .map(|&(_, video)| (spot, video, shape));
-    let volume = state.dashboard.youtube.tuned().volume;
-    let (Some(spot), Some(host)) = (spot, state.host) else {
-        return false;
-    };
-    if state.player.as_mut().is_some_and(Player::has_ended) {
-        state.player = None;
-    }
-    if let Some(player) = &mut state.player {
-        player.place(spot);
+/// Plays what TV number `tv` is set to, or if it mirrors another, what
+/// that is.
+fn play_on(state: &mut State, tv: usize) {
+    let tvs = &mut state.dashboard.tvs;
+    let on = tvs.acts_on(tv);
+    let ui = tvs.at(on);
+    let note = if ui.is_mirror() || (on != tv && !ui.is_ready()) {
+        Some(NO_MIRROR)
+    } else if tvs.lacks_camera(on) {
+        Some(CAMERA_OFF)
     } else {
-        let address = CONTROLLER.load(Ordering::Acquire);
-        let notify = HWND(std::ptr::with_exposed_provenance_mut(address));
-        let messages = (notify, WM_PLAYER, WM_PLAYER_REPORT);
-        match Player::start(&host, spot, messages) {
-            Ok(player) => state.player = Some(player),
-            Err(error) => {
-                log!("can't start the video player: {error}");
-                state.dashboard.youtube.set_note(Some(NO_PLAYER));
-                return false;
-            }
+        None
+    };
+    if note.is_some() {
+        tvs.at_mut(tv).set_note(note);
+    } else if let Some(address) = ui.source().map(Source::play_url) {
+        show_on(state, on, address);
+    }
+}
+
+/// Plays on every TV that was to as soon as it's on, and is.
+fn play_waiting(state: &mut State) {
+    for tv in 0..state.dashboard.tvs.count() {
+        let ui = state.dashboard.tvs.at(tv);
+        if !ui.is_waiting() || !ui.is_ready() {
+            continue;
+        }
+        play_on(state, tv);
+        let ui = state.dashboard.tvs.at_mut(tv);
+        if ui.is_waiting() {
+            // It couldn't.
+            ui.set_playing(false);
         }
     }
-    if let Some(player) = &mut state.player {
-        player.send(&Command::Volume(volume));
-        player.send(&Command::Play(address));
+}
+
+/// Shows `address` on TV number `tv`, starting a player there if it has
+/// none. Returns whether it could.
+fn show_on(state: &mut State, tv: usize, address: String) -> bool {
+    // It has its own volume back if it's no mirror any more.
+    state.dashboard.tvs.follow_along();
+    if !has_player(state, tv) {
+        let ui = state.dashboard.tvs.at_mut(tv);
+        ui.set_note(Some(NO_PLAYER));
+        ui.set_playing(false);
+        return false;
     }
-    state.dashboard.youtube.set_note(None);
-    state.dashboard.youtube.set_playing(true);
+    let volume = state.dashboard.tvs.at(tv).volume();
+    if let Some(player) = player_on(state, tv) {
+        // [`sync_players`] tells it if others follow it.
+        player.set_role(Role::Alone);
+        player.send(&Command::Volume(volume));
+        player.play(address);
+    }
+    let tvs = &mut state.dashboard.tvs;
+    tvs.note_used(tv);
+    tvs.at_mut(tv).set_note(None);
+    tvs.at_mut(tv).set_playing(true);
     true
 }
 
-/// Turns the TV on or off. Turning it off closes the player; turning it
-/// on again carries on with what was playing.
-fn switch_power(state: &mut State) {
-    search::close();
-    state.dashboard.youtube.switch_power();
-    state.power.waits = false;
-    if state.dashboard.youtube.is_off()
-        && let Some(player) = state.player.take()
-    {
-        state.power.resume = Some(player.spot());
-        // The screen is under the player's window until it has closed.
-        state.power.waits = true;
-        state.dashboard.youtube.set_playing(false);
+/// Starts a player on TV number `tv` unless it has one. Returns whether it
+/// has one now.
+fn has_player(state: &mut State, tv: usize) -> bool {
+    state
+        .players
+        .retain_mut(|p| p.spot() != tv || !p.has_ended());
+    if player_on(state, tv).is_some() {
+        return true;
     }
+    let shape = state.dashboard.tvs.shape();
+    let area = youtube_spots(state).get(tv).map(|&(_, video)| video);
+    let (Some(area), Some(host)) = (area, state.host) else {
+        return false;
+    };
+    let address = CONTROLLER.load(Ordering::Acquire);
+    let notify = HWND(std::ptr::with_exposed_provenance_mut(address));
+    let messages = (notify, WM_PLAYER, WM_PLAYER_REPORT);
+    match Player::start(&host, (tv, area, shape), messages) {
+        Ok(player) => {
+            state.players.push(player);
+            true
+        }
+        Err(error) => {
+            log!("can't start the video player: {error}");
+            false
+        }
+    }
+}
+
+/// Turns TV number `tv` on or off; the others stay as they are. Turning it
+/// off closes its player, and turning it on again carries on with what was
+/// playing. If others show the same, one of them takes over.
+fn switch_power(state: &mut State, tv: usize) {
+    search::close();
+    let tvs = &mut state.dashboard.tvs;
+    tvs.at_mut(tv).switch_power();
+    let mut waits = false;
+    if tvs.at(tv).is_off() {
+        if tvs.at(tv).is_playing() {
+            if tvs.at(tv).is_mirror() {
+                tvs.at_mut(tv).set_playing(false);
+            } else if let Some(heir) = tvs.hand_over(tv) {
+                take_over(state, heir);
+            } else {
+                tvs.at_mut(tv).play_later();
+            }
+        }
+        // The screen is under the player's window until it has closed.
+        if let Some(id) = player_on(state, tv).map(|p| p.id()) {
+            state.players.retain(|p| p.spot() != tv);
+            state.power.closing.push((id, tv));
+            state.dashboard.tvs.at_mut(tv).wait(true);
+            waits = true;
+        }
+    }
+    sync_players(state);
     remember_tuned(state);
     set_audio(state);
-    if !state.power.waits {
+    if !waits {
         start_power_frames(state);
     }
 }
 
-/// Starts the frames of the TV turning on or off, or in Light jumps to
+/// The player on TV number `tv` followed another, which closes: it has the
+/// sound from now on, and plays on if that did.
+fn take_over(state: &mut State, tv: usize) {
+    state.dashboard.tvs.follow_along();
+    let ui = state.dashboard.tvs.at(tv);
+    let (volume, plays) = (ui.volume(), ui.running().plays);
+    if let Some(player) = player_on(state, tv) {
+        player.set_role(Role::Alone);
+        player.send(&Command::Volume(volume));
+        if plays {
+            player.send(&Command::Resume);
+        }
+    }
+}
+
+/// Brings the players in line with what the TVs are set to: each one that
+/// mirrors another has a silent player that follows it, and nothing else
+/// that isn't playing has one.
+fn sync_players(state: &mut State) {
+    let tvs = &mut state.dashboard.tvs;
+    let count = tvs.count();
+    for tv in 0..count {
+        if tvs.lacks_camera(tv) && tvs.at(tv).is_playing() {
+            tvs.at_mut(tv).set_playing(false);
+            tvs.at_mut(tv).set_note(Some(CAMERA_OFF));
+        }
+    }
+    tvs.follow_along();
+    for tv in 0..count {
+        let tvs = &mut state.dashboard.tvs;
+        if tvs.at(tv).is_mirror() {
+            let first = tvs.leader(tv).filter(|_| tvs.at(tv).is_ready());
+            let address = first.and_then(|n| tvs.at(n).mirrored_address());
+            if address.is_some_and(|address| follow_on(state, tv, address)) {
+                continue;
+            }
+            let ui = state.dashboard.tvs.at_mut(tv);
+            if ui.is_playing() {
+                ui.set_playing(false);
+            }
+        }
+        let tvs = &state.dashboard.tvs;
+        if tvs.at(tv).is_playing() {
+            let mut mirrors = tvs.mirrors(tv).into_iter();
+            let leads = mirrors.any(|n| tvs.at(n).is_ready());
+            if let Some(player) = player_on(state, tv) {
+                player.set_role(if leads { Role::Lead } else { Role::Alone });
+            }
+        } else {
+            state.players.retain(|p| p.spot() != tv);
+        }
+    }
+}
+
+/// Has the player on TV number `tv` show `address`, silently, along with
+/// the one it follows. Returns whether it could.
+fn follow_on(state: &mut State, tv: usize, address: String) -> bool {
+    if !has_player(state, tv) {
+        return false;
+    }
+    if let Some(player) = player_on(state, tv) {
+        // Before it plays anything, so it's never heard.
+        player.set_role(Role::Follow);
+        if player.address() != address {
+            player.play(address);
+        }
+    }
+    let ui = state.dashboard.tvs.at_mut(tv);
+    if !ui.is_playing() {
+        ui.set_playing(true);
+        ui.set_note(None);
+    }
+    true
+}
+
+/// The player a click at `point` is for, and where on it. One on a TV that
+/// mirrors another is for that one, which it then follows; but an advert
+/// is only on the TV that shows it.
+fn player_at(state: &mut State, point: POINT) -> Option<(&mut Player, POINT)> {
+    let on = |p: &&Player| p.area().contains(point.x, point.y);
+    let over = state.players.iter().find(on)?;
+    let first = state.dashboard.tvs.acts_on(over.spot());
+    let mut meant = (over.id(), point);
+    let first = state.players.iter().find(|p| p.spot() == first);
+    if let Some(first) = first
+        && !over.shows_advert()
+        && !first.shows_advert()
+    {
+        let to = over.area().counterpart(point.x, point.y, first.area());
+        meant = (first.id(), POINT { x: to.x, y: to.y });
+    }
+    let player = state.players.iter_mut().find(|p| p.id() == meant.0)?;
+    Some((player, meant.1))
+}
+
+/// Starts the frames of the TVs turning on or off, or in Light jumps to
 /// the end.
 fn start_power_frames(state: &mut State) {
-    state.power.waits = false;
     state.power.frame = Some(Instant::now());
     let level = current_level_of(state.governor.as_ref());
     if level == Level::Light {
-        state.dashboard.youtube.advance_power(Duration::MAX);
+        state.dashboard.tvs.advance_power(Duration::MAX);
         finish_power(state);
         return;
     }
@@ -2289,7 +2508,7 @@ fn start_power_frames(state: &mut State) {
     let timer =
         unsafe { SetTimer(Some(hwnd), POWER_TIMER, level.frame_ms(), None) };
     if timer == 0 {
-        state.dashboard.youtube.advance_power(Duration::MAX);
+        state.dashboard.tvs.advance_power(Duration::MAX);
         finish_power(state);
     }
 }
@@ -2303,12 +2522,12 @@ fn on_power_frame(hwnd: HWND) {
         let now = Instant::now();
         let last = state.power.frame.replace(now).unwrap_or(now);
         let elapsed = now.duration_since(last);
-        let moving = state.dashboard.youtube.advance_power(elapsed);
-        if moving {
-            for surface in &state.surfaces {
-                surface.invalidate_youtube_power(&state.dashboard);
-            }
-        } else {
+        // Before moving on, so one that just finished is drawn once more.
+        for surface in &state.surfaces {
+            surface.invalidate_youtube_power(&state.dashboard);
+        }
+        let moving = state.dashboard.tvs.advance_power(elapsed);
+        if !moving {
             finish_power(&mut state);
         }
         moving
@@ -2319,52 +2538,62 @@ fn on_power_frame(hwnd: HWND) {
     }
 }
 
-/// The TV has finished turning on or off: brings back the buttons and
-/// what was playing if it's on.
+/// The TVs have finished turning on or off: brings back the buttons, and
+/// what was playing on one that's on again.
 fn finish_power(state: &mut State) {
-    if !state.dashboard.youtube.is_off() {
-        set_audio(state);
-        if let Some(spot) = state.power.resume.take() {
-            play_on(state, spot);
-        }
-    }
+    set_audio(state);
+    play_waiting(state);
+    sync_players(state);
     repaint_youtube(state);
 }
 
-/// Puts the player back over its widget after the widgets moved, or
-/// closes it if there's no `YouTube` widget any more.
-fn place_player(state: &mut State) {
-    let Some(spot) = state.player.as_ref().map(Player::spot) else {
-        return;
-    };
+/// Puts the players back over their TVs after the widgets moved. `moved`
+/// gives a TV's new number from its last one; the players of those that
+/// are gone close.
+fn place_players(state: &mut State, moved: impl Fn(usize) -> Option<usize>) {
     let spots = youtube_spots(state);
-    let shape = state.dashboard.youtube.shape();
-    let found = spots.get(spot).map(|&(_, video)| (spot, video));
-    let first = || spots.first().map(|&(_, video)| (0, video));
-    if let Some((spot, video)) = found.or_else(first) {
-        if let Some(player) = &mut state.player {
-            player.place((spot, video, shape));
+    let shape = state.dashboard.tvs.shape();
+    state.power.closing.retain_mut(|(_, tv)| {
+        let now = moved(*tv);
+        *tv = now.unwrap_or(*tv);
+        now.is_some()
+    });
+    state.players.retain_mut(|player| {
+        let now = moved(player.spot());
+        let area = now.and_then(|tv| Some((tv, spots.get(tv)?.1)));
+        if let Some((tv, video)) = area {
+            player.place((tv, video, shape));
         }
-    } else {
-        state.player = None;
-        state.dashboard.youtube.set_playing(false);
-    }
+        area.is_some()
+    });
+    // One whose monitor is back plays on.
+    play_waiting(state);
+    sync_players(state);
 }
 
-/// The player with process id `id` ended (closed, crashed, or lost its window to an Explorer
-/// restart): shows the still picture again.
+/// The player with process id `id` ended (closed, crashed, or lost its
+/// window to an Explorer restart): shows the still picture again.
 fn on_player_end(id: usize) {
     STATE.with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else {
             return;
         };
         // It may be an earlier player than the one running now.
-        if state.player.as_ref().is_some_and(|p| p.id() != id) {
-            return;
+        let ended = state.players.iter().find(|p| p.id() == id);
+        if let Some(tv) = ended.map(Player::spot) {
+            state.players.retain(|p| p.id() != id);
+            let ui = state.dashboard.tvs.at_mut(tv);
+            ui.set_playing(false);
+            // One that followed another starts again with the next video,
+            // not at once, or it could go on ending for ever.
+            if !ui.is_mirror() {
+                sync_players(&mut state);
+            }
         }
-        state.player = None;
-        state.dashboard.youtube.set_playing(false);
-        if state.power.waits {
+        let mut closing = state.power.closing.iter();
+        if let Some(at) = closing.position(|&(closed, _)| closed == id) {
+            let (_, tv) = state.power.closing.remove(at);
+            state.dashboard.tvs.at_mut(tv).wait(false);
             start_power_frames(&mut state);
         }
         repaint_youtube(&state);
@@ -2377,36 +2606,25 @@ fn on_player_report(id: usize) {
         let Ok(mut state) = state.try_borrow_mut() else {
             return;
         };
-        let player = state.player.as_ref().filter(|p| p.id() == id);
-        let Some((spot, reports)) = player.map(|p| (p.spot(), p.reports()))
+        let player = state.players.iter_mut().find(|p| p.id() == id);
+        let Some((tv, reports)) = player.map(|p| (p.spot(), p.reports()))
         else {
             return;
         };
+        if state.dashboard.tvs.at(tv).is_mirror() {
+            // Whether it shows an advert is all that matters of it, and it
+            // keeps that itself.
+            return;
+        }
         // The needle's frames show it; the TV itself doesn't.
-        let only_track = reports.iter().all(|r| matches!(r, Report::Track(_)));
+        let only_track = reports.iter().all(|r| {
+            matches!(r, Report::Track(_) | Report::Beat(_) | Report::Advert(_))
+        });
         for report in reports {
-            match report {
-                Report::Link(url) => follow_link(&mut state, &url),
-                Report::At(url) => {
-                    let place = Place::of(&url);
-                    let tv = &mut state.dashboard.youtube;
-                    if place.is_some_and(|place| tv.arrive(place)) {
-                        remember_tuned(&state);
-                        fetch_thumbnail(&mut state);
-                    }
-                }
-                Report::Search => open_search(&mut state, spot),
-                Report::Volume(percent) => {
-                    if state.dashboard.youtube.set_volume(percent) {
-                        remember_tuned(&state);
-                    }
-                }
-                Report::Track(track) => {
-                    state.dashboard.youtube.set_track(track);
-                }
-            }
+            on_report(&mut state, tv, report);
         }
         if !only_track {
+            sync_players(&mut state);
             repaint_youtube(&state);
         }
         // Fast forward comes out when it's over.
@@ -2414,16 +2632,49 @@ fn on_player_report(id: usize) {
     });
 }
 
-/// A link was clicked on the player: another video takes over the TV; a
+/// The player on TV number `tv` told us this.
+fn on_report(state: &mut State, tv: usize, report: Report) {
+    let tvs = &mut state.dashboard.tvs;
+    match report {
+        Report::Link(url) => follow_link(state, tv, &url),
+        Report::At(url) => {
+            let place = Place::of(&url);
+            if place.is_some_and(|place| tvs.at_mut(tv).arrive(place)) {
+                remember_tuned(state);
+                fetch_thumbnail(state);
+            }
+        }
+        Report::Search => open_search(state, tv),
+        Report::Volume(percent) => {
+            if tvs.at_mut(tv).set_volume(percent) {
+                tvs.share_volume(tv);
+                remember_tuned(state);
+            }
+        }
+        Report::Track(track) => tvs.at_mut(tv).set_track(track),
+        Report::Beat(beat) => {
+            let mirrors = tvs.mirrors(tv);
+            for player in &mut state.players {
+                if mirrors.contains(&player.spot()) {
+                    player.follow(beat);
+                }
+            }
+        }
+        // The player keeps that itself.
+        Report::Advert(_) => {}
+    }
+}
+
+/// A link was clicked on TV number `tv`: another video takes over there; a
 /// link to another website opens in the browser.
-fn follow_link(state: &mut State, url: &str) {
-    let on = state.dashboard.youtube.source().cloned();
+fn follow_link(state: &mut State, tv: usize, url: &str) {
+    let on = state.dashboard.tvs.at(tv).source().cloned();
     // Without one, only `YouTube`'s own pages can be showing.
     let on = on.unwrap_or_else(|| Source::Site(source::YOUTUBE.to_owned()));
     let address = match on.follow(url) {
         Follow::Watch(source) => {
             let address = source.play_url();
-            state.dashboard.youtube.set_source(Some(source));
+            state.dashboard.tvs.at_mut(tv).set_source(Some(source));
             remember_tuned(state);
             fetch_thumbnail(state);
             address
@@ -2434,8 +2685,8 @@ fn follow_link(state: &mut State, url: &str) {
             return;
         }
     };
-    if let Some(player) = &mut state.player {
-        player.send(&Command::Play(address));
+    if let Some(player) = player_on(state, tv) {
+        player.play(address);
     }
 }
 
@@ -2461,18 +2712,15 @@ fn open_in_browser(url: &str) {
 
 /// Repaints the `YouTube` widgets, and lets their dials catch up.
 fn repaint_youtube(state: &State) {
-    repaint_all(state, |widget| matches!(widget, Widget::Youtube(_)));
+    repaint_all(state, |widget| matches!(widget, Widget::Youtube(..)));
     start_tuning_frames(state);
 }
 
 /// Repaints the widgets that are `wanted`.
 fn repaint_all(state: &State, wanted: impl Fn(Widget) -> bool) {
-    let widgets = state.settings.layouts.iter().flat_map(|l| &l.widgets);
-    for placement in widgets {
-        if wanted(placement.widget) {
-            for surface in &state.surfaces {
-                surface.invalidate_widget(&state.dashboard, placement.widget);
-            }
+    for surface in &state.surfaces {
+        for widget in surface.widgets().filter(|&widget| wanted(widget)) {
+            surface.invalidate_widget(&state.dashboard, widget);
         }
     }
 }
@@ -2483,9 +2731,9 @@ fn youtube_file(state: &State) -> Option<PathBuf> {
     config.path.parent().map(|dir| dir.join(YOUTUBE_FILE))
 }
 
-/// Keeps what the TV is set to for next time.
+/// Keeps what the TVs are set to for next time.
 fn remember_tuned(state: &State) {
-    let tuned = state.dashboard.youtube.tuned();
+    let tuned = state.dashboard.tvs.tunings();
     if let Some(path) = youtube_file(state)
         && let Err(error) = state.settings.lineup.remember(&path, &tuned)
     {
@@ -2500,19 +2748,20 @@ fn apply_youtube_settings() {
         let Ok(mut state) = state.try_borrow_mut() else {
             return;
         };
-        let shown = state.settings.layouts.iter().any(|layout| {
-            let mut widgets = layout.widgets.iter();
-            widgets.any(|p| matches!(p.widget, Widget::Youtube(_)))
-        });
-        if !shown {
+        let layouts = state.settings.layouts.iter();
+        let widgets: Vec<_> =
+            layouts.flat_map(|l| &l.widgets).map(|p| p.widget).collect();
+        let camera = widgets.iter().any(|w| matches!(w, Widget::Camera(_)));
+        state.dashboard.tvs.set_camera_there(camera);
+        if !widgets.iter().any(|w| matches!(w, Widget::Youtube(..))) {
             return;
         }
         let lineup = state.settings.lineup.clone();
         if state.lineup_applied.as_ref() != Some(&lineup) {
             let tuned = lineup.recall(youtube_file(&state).as_deref());
-            let widget = &mut state.dashboard.youtube;
-            widget.set_tuned(tuned);
-            widget.set_channels(lineup.channels.clone());
+            let tvs = &mut state.dashboard.tvs;
+            tvs.set_tunings(tuned);
+            tvs.set_channels(lineup.channels.clone());
             state.lineup_applied = Some(lineup);
         }
         let tv = state.settings.tv.as_ref().and_then(|choice| {
@@ -2522,7 +2771,7 @@ fn apply_youtube_settings() {
             .inspect_err(|error| log!("{error}; showing no TV"))
             .ok()
         });
-        state.dashboard.youtube.set_tv(tv);
+        state.dashboard.tvs.set_tv(tv);
         fetch_thumbnail(&mut state);
     });
 }
@@ -2575,7 +2824,7 @@ fn apply_panel_settings() {
 /// biggest.
 fn tv_pixels(settings: &Settings, spec: &Spec) -> u32 {
     widest(settings, |widget| match widget {
-        Widget::Youtube(width) => Some(spec.units(width).0),
+        Widget::Youtube(width, _) => Some(spec.units(width).0),
         _ => None,
     })
 }
@@ -2617,18 +2866,17 @@ fn monitor_info(monitor: &monitors::Monitor) -> MonitorInfo<'_> {
     }
 }
 
-/// Fetches the current video's still picture, if it's still needed,
-/// starting the image thread if Discord hasn't.
+/// Fetches the still pictures the TVs need, starting the image thread if
+/// Discord hasn't.
 fn fetch_thumbnail(state: &mut State) {
-    let Some(url) = state.dashboard.youtube.wanted_image() else {
-        return;
-    };
     let address = CONTROLLER.load(Ordering::Acquire);
     let notify = HWND(std::ptr::with_exposed_provenance_mut(address));
-    state
-        .images
-        .get_or_insert_with(|| ImageFetcher::start(notify, WM_IMAGES))
-        .fetch(&url);
+    for url in state.dashboard.tvs.wanted_images() {
+        state
+            .images
+            .get_or_insert_with(|| ImageFetcher::start(notify, WM_IMAGES))
+            .fetch(&url);
+    }
 }
 
 /// Asks the image thread for pictures the widgets now need.
