@@ -189,8 +189,9 @@ pub fn cpu_clock_ghz(
     nominal_mhz: f64,
     performance_percent: f64,
 ) -> Option<f64> {
-    (nominal_mhz > 0.0)
-        .then(|| nominal_mhz * performance_percent / PERCENT_MAX / MHZ_PER_GHZ)
+    (nominal_mhz > 0.0).then_some(
+        nominal_mhz * performance_percent / PERCENT_MAX / MHZ_PER_GHZ,
+    )
 }
 
 /// Puts `\Processor(*)` counter values into `loads` by processor
