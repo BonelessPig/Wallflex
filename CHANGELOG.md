@@ -75,6 +75,10 @@ patch number (0.x.**y**) for fixes only.
   `[panel]` or in the settings app. It grows with the panel, and you can
   add your own (see "Your own monitors" in `SETUP.md`).
 
+- Every widget can have its own size: `size` in `[[layout.widget]]`
+  (0.25 to 4), or the **Size** slider in its options in the settings
+  app. It keeps its distance from the corner or edge it's against.
+
 ### Changed
 
 - The settings app is easier to use. It's organised by monitor instead

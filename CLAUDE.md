@@ -487,7 +487,9 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
     region (clipped canvas + clipped text), so glide frames redraw only
     the moving parts. `app.rs` runs a 33 ms frame timer only while a
     glide is under way.
-    Scale = monitor height / 1000 (at least 1 px per unit) x layout size.
+    Scale = monitor height / 1000 (at least 1 px per unit) x layout size
+    x the widget's own `size` (`Painter::scale_of`; offsets use the
+    layout's scale alone).
   - `monitors.rs`: each monitor's rectangle, work area, name, size in
     mm (EDID from the registry, via `EnumDisplayDevicesW` with
     `EDD_GET_DEVICE_INTERFACE_NAME`) and primary

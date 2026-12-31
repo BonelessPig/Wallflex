@@ -536,7 +536,7 @@ function fromConfig(c) {
         const anchor = w.anchor === "centre" ? "center" : (w.anchor || "bottom-right");
         const [dx, dy] = defaultOffset(anchor);
         return { kind: w.kind, anchor, x: w.x ?? dx, y: w.y ?? dy, gpu: w.gpu ?? 1,
-          width: w.width ?? YT_DEFAULT,
+          width: w.width ?? YT_DEFAULT, size: w.size ?? 1,
           // Once there was one look for all of them.
           style: w.style ?? (w.kind === "visualizer" && c.visualizer?.style || LOOK_NONE) };
       }),
@@ -595,6 +595,7 @@ function toToml(m) {
       if (w.kind === "gpu") out.push(`gpu = ${Math.max(1, Math.round(w.gpu))}`);
       if (w.kind === "youtube" && w.width !== YT_DEFAULT) out.push(`width = ${w.width}`);
       if (STYLED.includes(w.kind) && w.style !== LOOK_NONE) out.push(`style = ${str(w.style)}`);
+      if (w.size !== 1) out.push(`size = ${num(w.size)}`);
       out.push(`anchor = ${str(w.anchor)}`, `x = ${num(w.x)}`, `y = ${num(w.y)}`);
     }
   }
@@ -698,7 +699,8 @@ function unitSize(w) {
 function placeWidget(mon, layout, w) {
   const scale = monitorScale(mon, layout);
   const u = unitSize(w);
-  const width = Math.ceil(u.w * scale), height = Math.ceil(u.h * scale);
+  // Its own size doesn't scale its distance from the edge.
+  const width = Math.ceil(u.w * scale * w.size), height = Math.ceil(u.h * scale * w.size);
   const [h, v] = sides(w.anchor);
   const work = mon.work, r = mon.rect;
   let left = along(h, work.left, work.right, width, Math.round(w.x * scale));
@@ -1531,6 +1533,12 @@ function slider(range, get, set, unit) {
   return el("div", { class: "range" }, bar, box, unit && el("span", { class: "note" }, unit));
 }
 
+/** The size of a widget or of everything on a monitor, in percent. */
+function sizeSlider(of) {
+  return slider({ min: SIZE_MIN * 100, max: SIZE_MAX * 100, step: 5 },
+    () => Math.round(of.size * 100), (v) => { of.size = v / 100; }, "%");
+}
+
 /** A widget's preview by picture name, filled in when it's been drawn. */
 function previewPic(name) {
   const box = el("span", { class: "pic", "data-preview": name });
@@ -1571,9 +1579,9 @@ function paneWidgets() {
     ? el("div", { class: "items" }, l.widgets.map((w, wi) => widgetItem(li, w, wi)))
     : el("p", {}, "No widgets here yet."));
   out.push(el("h2", {}, "Size of everything"),
-    slider({ min: SIZE_MIN * 100, max: SIZE_MAX * 100, step: 5 },
-      () => Math.round(l.size * 100), (v) => { l.size = v / 100; }, "%"),
-    el("p", {}, "Makes every widget on this monitor bigger or smaller."),
+    sizeSlider(l),
+    el("p", {}, "Makes every widget on this monitor bigger or smaller. Each one's own size is "
+      + "with its options."),
     fold("setup", "Advanced", false, setupFields(l, li)));
   return out;
 }
@@ -1644,7 +1652,8 @@ function setupFields(l, li) {
 // ---- Adding, copying and removing widgets ----
 
 function newWidget(kind) {
-  return { kind, anchor: "center", x: 0, y: 0, gpu: 1, width: YT_DEFAULT, style: LOOK_NONE };
+  return { kind, anchor: "center", x: 0, y: 0, gpu: 1, width: YT_DEFAULT, size: 1,
+    style: LOOK_NONE };
 }
 
 /** Adds `w` to layout `li`, clear of any other in the same place. */
@@ -1706,6 +1715,8 @@ function widgetEditor(li, wi) {
         putWidget(li, { ...w, x: w.x + ADD_STEP, y: w.y + ADD_STEP }) }, "Duplicate"),
       el("button", { title: "Remove (Delete)", onclick: () => removeWidget(li, wi) }, "Remove")),
     lookFields(w),
+    // The TV's size is its video's width, with its other options.
+    w.kind === "youtube" ? [] : [el("h2", {}, "Size"), sizeSlider(w)],
     extra ? extra(w) : [],
     positionFields(li, wi),
     l.widgets.length > 1 && fold("order", "Overlapping widgets", false,

@@ -2410,9 +2410,12 @@ fn widths(
         let Some(layout) = settings.layout_for(&monitor_info(&monitor)) else {
             continue;
         };
-        for units in layout.widgets.iter().filter_map(|p| units(p.widget)) {
-            let height = monitor.rect.height();
-            widths.insert(super::paint::pixels(units * layout.size, height));
+        let height = monitor.rect.height();
+        for place in &layout.widgets {
+            if let Some(units) = units(place.widget) {
+                let units = units * place.size * layout.size;
+                widths.insert(super::paint::pixels(units, height));
+            }
         }
     }
     widths.into_iter().collect()

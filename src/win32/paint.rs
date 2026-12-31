@@ -187,6 +187,11 @@ impl Painter {
         changed
     }
 
+    /// Pixels per unit inside the widget at `placement`.
+    fn scale_of(&self, placement: Placement) -> f64 {
+        self.scale * placement.size
+    }
+
     /// How many widgets this monitor shows.
     pub fn widget_count(&self) -> usize {
         self.slots.len()
@@ -365,7 +370,8 @@ impl Painter {
                 continue;
             };
             let video = dashboard.youtube.video_area(width);
-            let px = |units: f64| round_px((units * self.scale).round());
+            let scale = self.scale_of(slot.placement);
+            let px = |units: f64| round_px((units * scale).round());
             found.push((
                 whole,
                 Rect {
@@ -387,9 +393,10 @@ impl Painter {
             let Some(rect) = slot.last else {
                 continue;
             };
+            let scale = self.scale_of(slot.placement);
             for area in areas_of(slot.placement.widget) {
                 let px = |units: f64, round: fn(f64) -> f64| {
-                    round_px(round(units * self.scale))
+                    round_px(round(units * scale))
                 };
                 let part = Rect {
                     left: rect.left.saturating_add(px(area.x0, f64::floor)),
@@ -445,7 +452,7 @@ impl Painter {
                     };
                     let job = WidgetJob {
                         widget: slot.placement.widget,
-                        scale: self.scale,
+                        scale: self.scale * slot.placement.size,
                         background: self.background_color,
                         layered: false,
                     };
@@ -512,7 +519,7 @@ impl Painter {
             for (slot, rect) in self.slots.iter_mut().zip(rects) {
                 let job = WidgetJob {
                     widget: slot.placement.widget,
-                    scale: self.scale,
+                    scale: self.scale * slot.placement.size,
                     background: Rgb::BLACK,
                     layered: true,
                 };
@@ -591,9 +598,10 @@ impl Painter {
         dashboard: &Dashboard,
     ) -> Option<Rect> {
         let (width, height) = dashboard.size(placement.widget);
+        let scale = self.scale_of(placement);
         let size = (
-            round_px((width * self.scale).ceil()),
-            round_px((height * self.scale).ceil()),
+            round_px((width * scale).ceil()),
+            round_px((height * scale).ceil()),
         );
         if size.0 <= 0 || size.1 <= 0 {
             return None;

@@ -93,9 +93,9 @@ file). Save it and the change shows about a second later.
   on across the gap between them. To line it up exactly, a layout can
   set `image_zoom` (bigger or smaller on its monitor) and
   `image_offset = [x, y]` (moved right and down, in pixels). In the
-  settings app these are **Zoom** and **Shift** under each layout;
-  Alt+drag a monitor to move its picture, and tick **Real size** under
-  the monitors to see them at their physical sizes.
+  settings app these are under **Move or zoom the picture** on the
+  **Background** tab; Alt+drag a monitor to move its picture, and tick
+  **Show monitors at their real sizes** to see how they line up.
 - `performance`: `"smooth"` (the default) for smooth animations until
   your PC's CPU or RAM is 90% used (then it switches to light), or
   `"light"` for no animations and the least work. Either way Wallflex
@@ -109,6 +109,9 @@ file). Save it and the change shows about a second later.
 - `[[layout.widget]]`: a widget's `kind`, the corner or edge it sits
   in, and how far from it. Distances are in thousandths of the
   monitor's height, so a layout looks the same at any resolution.
+  `size` makes just that widget bigger or smaller (0.25 to 4, 1 being
+  normal), on top of the layout's own `size`. In the settings app it's
+  the **Size** slider in the widget's options.
 
 If you make a mistake, Wallflex keeps the last good settings and says
 what's wrong in the log.
@@ -271,8 +274,8 @@ you picked or pasted is remembered.
 
 `tv = "hologram"` in `[youtube]` swaps the vintage TV for a futuristic
 one, a glowing pane above a projector; the settings app has both under
-**TV**. To have just the video, without the TV, add `tv = "none"` to
-`[youtube]`, or pick **None** under **TV** in the settings app.
+the TV's **Look**. To have just the video, without the TV, add `tv = "none"` to
+`[youtube]`, or pick **Just the video** there.
 
 Until you click play, the widget is only a picture. An open video uses
 about 300 MB of memory, and keeps playing behind full-screen windows.

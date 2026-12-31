@@ -71,6 +71,8 @@ size = 1.0
 # Positions are measured from the edges of the area the taskbar leaves
 # free. x and y move the widget in from its edges (64 if left out);
 # along a centred axis they move it right or down (0 if left out).
+# "size" makes just that widget bigger or smaller (0.25 to 4; 1 if left
+# out), on top of the layout's.
 [[layout.widget]]
 kind = "panel"
 anchor = "bottom-right"

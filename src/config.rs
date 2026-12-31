@@ -129,6 +129,9 @@ pub struct Placement {
     pub anchor: Anchor,
     /// How far in from that corner or edge, in design units.
     pub offset: (f64, f64),
+    /// How big it's drawn, on top of the layout's size (which alone
+    /// scales `offset`, so resizing a widget keeps it where it's put).
+    pub size: f64,
 }
 
 /// Which monitors a layout applies to.
@@ -357,6 +360,7 @@ impl Default for Settings {
                     widget: Widget::Panel,
                     anchor: Anchor::BottomRight,
                     offset: (DEFAULT_OFFSET, DEFAULT_OFFSET),
+                    size: 1.0,
                 }],
                 background: None,
                 image: ImageChoice::Inherit,
@@ -528,6 +532,8 @@ struct RawWidget {
     x: Option<f64>,
     /// Vertical offset.
     y: Option<f64>,
+    /// How big, 1 being as designed.
+    size: Option<f64>,
     /// GPU number for `kind = "gpu"`, from 1.
     gpu: Option<u32>,
     /// Width in design units for `kind = "youtube"`.
@@ -795,16 +801,22 @@ fn parse_discord(raw: RawDiscord) -> Result<DiscordSettings, String> {
     })
 }
 
-/// Validates one layout.
-fn parse_layout(raw: RawLayout, looks: &mut Looks) -> Result<Layout, String> {
-    let monitor = parse_monitor(raw.monitor.as_deref().unwrap_or("*"))?;
-    let size = raw.size.unwrap_or(1.0);
+/// Checks a layout's or widget's `size`, 1 without one.
+fn parse_size(size: Option<f64>) -> Result<f64, String> {
+    let size = size.unwrap_or(1.0);
     if !(SIZE_RANGE.0..=SIZE_RANGE.1).contains(&size) {
         return Err(format!(
             "size {size} is outside {} to {}",
             SIZE_RANGE.0, SIZE_RANGE.1
         ));
     }
+    Ok(size)
+}
+
+/// Validates one layout.
+fn parse_layout(raw: RawLayout, looks: &mut Looks) -> Result<Layout, String> {
+    let monitor = parse_monitor(raw.monitor.as_deref().unwrap_or("*"))?;
+    let size = parse_size(raw.size)?;
     let widgets = (1_u32..)
         .zip(raw.widget)
         .map(|(number, widget)| {
@@ -952,6 +964,7 @@ fn parse_widget(
         widget,
         anchor,
         offset: (x, y),
+        size: parse_size(raw.size)?,
     })
 }
 
@@ -1071,6 +1084,7 @@ mod tests {
             anchor = "top-left"
             x = 10
             y = 20
+            size = 0.5
             [[layout]]
             monitor = "DISPLAY1"
         "##;
@@ -1092,6 +1106,7 @@ mod tests {
                     widget: Widget::Gpu(1),
                     anchor: Anchor::TopLeft,
                     offset: (10.0, 20.0),
+                    size: 0.5,
                 }],
                 background: None,
                 image: ImageChoice::Inherit,
@@ -1184,6 +1199,8 @@ background = \"clear\""
             error("[[layout]]\nmonitor = \"left one\"").contains("layout 1")
         );
         assert!(error("[[layout]]\nsize = 9").contains("size"));
+        let widget = "[[layout]]\n[[layout.widget]]\nkind = \"cpu\"\n";
+        assert!(error(&format!("{widget}size = 0")).contains("size"));
         let bad_kind = "[[layout]]\n[[layout.widget]]\nkind = \"toaster\"";
         assert!(error(bad_kind).contains("widget 1: unknown kind 'toaster'"));
         let no_number = "[[layout]]\n[[layout.widget]]\nkind = \"gpu\"";
