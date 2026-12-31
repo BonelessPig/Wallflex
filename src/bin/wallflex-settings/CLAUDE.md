@@ -1,0 +1,54 @@
+# The settings app
+
+`src/bin/wallflex-settings/`: the optional settings app, a second
+binary using only std + serde_json + toml (no `unsafe`, no Win32).
+`server.rs` serves `ui.html` on `127.0.0.1:<random port>`; API calls
+need the token from the page's address (`X-Wallflex-Token`) and a
+matching `Host`. It never validates or renders itself: it runs
+`wallflex.exe --check`, `--info` and `--preview 1000 <dir> --widget
+all --config <draft>` next to it, so it can't disagree with the
+app. Saving checks first, refuses if the file's stamp changed since
+loading (409), keeps `config.toml.bak` and swaps the file in by
+rename. The page heartbeats; the app exits ~4 s after the window
+closes (5 min of silence otherwise). The page never says "layout" or
+"unit": it's organised by monitor (`selMon`; `sharedNote` splits or
+copies a setup, `spareLayouts` are ones no monitor uses), and a
+widget's options, `[panel]` and `[network]` included, are in its own
+editor (`widgetEditor`). Undo is JSON snapshots of `model`
+(`record`, `step`), so everything edited must go through `changed()`.
+`renderPane` rebuilds the whole tab but waits while the mouse is
+down on it and keeps the focus. Previews are see-through and cover
+every look (`visualizer-<style>`, `youtube-<tv>`, `panel-<style>`),
+so choosing one draws nothing new. `ui.html` mirrors
+`Anchor::place` and monitor matching in JS; drags re-pick the anchor
+by which third the widget's centre is in. It writes TOML itself
+(the user's comments are not kept). `POST /api/picture` (body: the
+path) returns a picture file so the page can draw it on the
+monitors; only picture extensions, up to 128 MB. `library.rs` is the
+picture library, `Pictures\` next to the config (settings store the
+relative `Pictures\<name>`, which wallflex already resolves). The
+page's "Browse..." gallery lists it (`GET /api/library`), loads
+thumbnails (`GET /api/library/file?t=&n=`: token in the address,
+since `<img>` can't send headers), imports by upload (`POST
+/api/library/import`, name percent-encoded in `X-Wallflex-Name`; the
+only route allowed a body over 1 MB, and only with the token) and
+deletes. `library::resolve` checks every name (plain parts, at most
+4 folders deep, a picture extension) so nothing outside is touched;
+a taken name gets ` (2)`, an identical file is reused. `scenes.rs`
+keeps the **Scenes** tab's saved setups in `scenes.json` next to the
+config (`GET`/`POST /api/scenes`, with a stamp like the config's):
+each is a name and TOML of the layouts, backgrounds, `[panel]`, TV
+look and graph seconds. It refuses a `[discord]` table, so secrets
+never get in. `withScene` in the page lays one over the current
+`model`, keeping everything else, and switching saves at once. "Real size" draws
+each monitor shrunk by its pitch about its shared edges (from
+`--info`'s `mm`), so a span lines up there as on the desk. `window.rs` opens Edge with
+`--app=`, else the default browser. The tray's "Open settings"
+starts it with `--config` when it sits next to `wallflex.exe`, else
+opens the file. Test with `--no-open --config <scratch file>` and
+curl (copy the token from its output).
+
+`fetch` goes to `/api` only, but for the weather's place search
+(`findPlaces`), which asks Open-Meteo's geocoding straight from the page;
+`http.rs`'s content security policy names that one host. `model.weather`
+is the PC's, not a scene's.
