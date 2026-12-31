@@ -70,7 +70,15 @@ pub(super) fn apply_prop_settings() {
             return;
         };
         let settings = &state.settings;
-        let props = Prop::ALL.into_iter().map(|(prop, ..)| prop);
+        let layouts = settings.layouts.iter();
+        let mut props: Vec<Prop> = Vec::new();
+        for place in layouts.flat_map(|layout| &layout.widgets) {
+            if let Widget::Prop(prop, _) = place.widget
+                && !props.contains(&prop)
+            {
+                props.push(prop);
+            }
+        }
         // Those on no monitor have no widths, so nothing's decoded.
         let art = images::load_props(props, |prop, wide| {
             widths(settings, |widget| {

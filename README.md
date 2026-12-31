@@ -15,7 +15,8 @@ the PC's readings, a Discord call on a chalkboard, music players, clocks, a
 lamp, books, a mug and a TV](docs/screenshot.png)
 
 **[Download the latest release](https://github.com/BonelessPig/Wallflex/releases/latest)**
-and see [docs/SETUP.md](docs/SETUP.md) to get started.
+and see [docs/SETUP.md](docs/SETUP.md) to get started. To make a look of
+your own, see [docs/STYLES.md](docs/STYLES.md).
 
 Wallflex draws between the wallpaper and the icons on every monitor: a
 solid colour, a picture of your own, or nothing (so your Windows
@@ -55,7 +56,8 @@ Most have a retro and a futuristic look, two from the 2000s (see-through
 candy plastic, and lime and black), an Art Deco one, a pirate one, a Wild
 West one and one for the beach. A **theme** puts one of those on
 everything, wallpaper included, and **scenes** switch between whole
-setups in a click.
+setups in a click. You can also **make a style of your own** from a few
+colours, and share it as a folder.
 
 Everything glides smoothly while your PC has room and eases off when
 it's busy (or set `performance = "light"`). Sizes follow the monitor's

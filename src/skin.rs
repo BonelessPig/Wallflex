@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 use crate::canvas::Area;
 use crate::color::Rgb;
+use crate::dye::Dye;
 use crate::image::Image;
+use crate::widgets::Own;
 
 /// What the config calls having no look.
 pub const NONE: &str = "none";
@@ -30,14 +32,62 @@ const PNG_START: &[u8; 16] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
 /// One that's built in: name, description file and picture.
 pub type BuiltIn = (&'static str, &'static str, &'static [u8]);
 
+/// The built-in one of this name whose files are in this folder of
+/// `assets`.
+macro_rules! built_in {
+    ($folder:literal, $name:literal) => {
+        (
+            $name,
+            include_str!(concat!("../assets/", $folder, "/", $name, ".toml")),
+            include_bytes!(concat!("../assets/", $folder, "/", $name, ".png")),
+        )
+    };
+}
+pub(crate) use built_in;
+
 /// A kind of look.
 pub struct Kind {
+    /// What a style someone made calls it.
+    pub part: &'static str,
     /// What to call one in messages.
     pub what: &'static str,
     /// The folder for the user's own, next to the config.
     pub folder: &'static str,
     /// The built-in ones.
     pub built_in: &'static [BuiltIn],
+}
+
+impl Kind {
+    /// Whether a built-in one is called `name`.
+    pub fn has(&self, name: &str) -> bool {
+        find(self, name).is_some()
+    }
+}
+
+/// One's files, and what they need to go with a style someone made.
+pub struct Files {
+    /// The description.
+    pub text: String,
+    /// The picture.
+    pub png: Cow<'static, [u8]>,
+    /// The style, unless it's just a look.
+    pub dress: Option<Dress>,
+}
+
+/// What a style someone made changes on a look.
+#[derive(Clone, Debug)]
+pub struct Dress {
+    /// The style.
+    pub own: &'static Own,
+    /// What recolours the look, if anything does.
+    pub dye: Option<Dye>,
+}
+
+impl Dress {
+    /// `color`, as it is in this style.
+    pub fn color(&self, color: Rgb) -> Rgb {
+        self.dye.as_ref().map_or(color, |dye| dye.color(color))
+    }
 }
 
 /// The look the config asks for.
@@ -74,8 +124,8 @@ impl Choice {
         self.dir = Some(dir.to_owned());
     }
 
-    /// Reads its files, a built-in one's or else those in the user's
-    /// folder, and has `parse` make sense of the text and the picture.
+    /// Reads its files: a built-in one's, or those in the user's folder,
+    /// or those of a style someone made. Has `parse` make sense of them.
     ///
     /// # Errors
     ///
@@ -83,33 +133,74 @@ impl Choice {
     pub fn load<T>(
         &self,
         kind: &Kind,
-        parse: impl FnOnce(&str, Cow<'static, [u8]>) -> Result<T, String>,
+        parse: impl FnOnce(Files) -> Result<T, String>,
     ) -> Result<T, String> {
+        let error = |error| format!("{} '{}': {error}", kind.what, self.name);
+        self.files(kind).and_then(parse).map_err(error)
+    }
+
+    /// Its files.
+    fn files(&self, kind: &Kind) -> Result<Files, String> {
         let name = &self.name;
-        let read = || {
-            if let Some(&(_, text, png)) = built_in(kind, name) {
-                return parse(text, Cow::Borrowed(png));
-            }
-            let dir = self.dir.as_ref();
-            let folder = dir.map(|dir| dir.join(kind.folder));
-            let folder =
-                folder.ok_or_else(|| format!("there's no such {}", kind.what));
-            let folder = folder?;
-            let file = |extension: &str| {
-                let path = folder.join(format!("{name}.{extension}"));
-                std::fs::read(&path)
-                    .map_err(|e| format!("can't read {}: {e}", path.display()))
-            };
-            let text =
-                String::from_utf8(file("toml")?).map_err(|e| e.to_string())?;
-            parse(&text, Cow::Owned(file("png")?))
+        if let Some(files) = find(kind, name) {
+            return Ok(files);
+        }
+        let dir = self.dir.as_ref();
+        let folder = dir.map(|dir| dir.join(kind.folder));
+        let file = |ext: &str| {
+            let folder = folder.as_ref()?;
+            Some(folder.join(format!("{name}.{ext}")))
         };
-        read().map_err(|error| format!("{} '{name}': {error}", kind.what))
+        let (text, png) = (file("toml"), file("png"));
+        if !text.as_ref().is_some_and(|text| text.is_file())
+            && let Some(own) = crate::widgets::own_style(name)
+        {
+            return own_files(kind, own);
+        }
+        let (Some(text), Some(png)) = (text, png) else {
+            return Err(format!("there's no such {}", kind.what));
+        };
+        read_files(&text, &png, None)
     }
 }
 
+/// Reads a description and a picture.
+fn read_files(
+    text: &Path,
+    png: &Path,
+    dress: Option<Dress>,
+) -> Result<Files, String> {
+    let read = |path: &Path| {
+        std::fs::read(path)
+            .map_err(|e| format!("can't read {}: {e}", path.display()))
+    };
+    Ok(Files {
+        text: String::from_utf8(read(text)?).map_err(|e| e.to_string())?,
+        png: Cow::Owned(read(png)?),
+        dress,
+    })
+}
+
+/// The files of this `kind` for a style someone made: its own, those of
+/// the look it asks for, or those of the look it starts from, recoloured.
+fn own_files(kind: &Kind, own: &'static Own) -> Result<Files, String> {
+    let file = |ext: &str| own.file(&format!("{}.{ext}", kind.part));
+    let dress = |dye| Some(Dress { own, dye });
+    if let (Some(text), Some(png)) = (file("toml"), file("png")) {
+        return read_files(&text, &png, dress(None));
+    }
+    let (name, dye) = match own.look(kind.part) {
+        Some(name) => (name, None),
+        None => (own.like.names().0, own.dye()),
+    };
+    let mut files = find(kind, name)
+        .ok_or_else(|| format!("there's no {} '{name}'", kind.what))?;
+    files.dress = dress(dye);
+    Ok(files)
+}
+
 /// Every one there may be: the built-in ones, then those in the user's
-/// folder in `dir`, by name.
+/// folder in `dir`, by name, then the styles people made.
 pub fn list(kind: &Kind, dir: Option<&Path>) -> Vec<Choice> {
     let mut own: Vec<String> = dir
         .and_then(|dir| std::fs::read_dir(dir.join(kind.folder)).ok())
@@ -120,12 +211,18 @@ pub fn list(kind: &Kind, dir: Option<&Path>) -> Vec<Choice> {
             let is_toml = path.extension()?.eq_ignore_ascii_case("toml");
             is_toml.then(|| path.file_stem()?.to_str().map(str::to_owned))?
         })
-        .filter(|name| is_name(name) && built_in(kind, name).is_none())
+        .filter(|name| is_name(name) && !kind.has(name))
         .collect();
     own.sort_unstable();
+    let styles = crate::widgets::own_styles().into_iter();
+    let styles: Vec<_> = styles
+        .map(|style| style.name.clone())
+        .filter(|name| !own.contains(name))
+        .collect();
     let built_in = kind.built_in.iter().map(|(name, ..)| (*name).to_owned());
     built_in
         .chain(own)
+        .chain(styles)
         .map(|name| Choice {
             name,
             dir: dir.map(Path::to_owned),
@@ -134,7 +231,7 @@ pub fn list(kind: &Kind, dir: Option<&Path>) -> Vec<Choice> {
 }
 
 /// Whether one can be called `name`.
-fn is_name(name: &str) -> bool {
+pub fn is_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= NAME_MAX
         && name != NONE
@@ -144,8 +241,13 @@ fn is_name(name: &str) -> bool {
 }
 
 /// The built-in one called `name`.
-fn built_in(kind: &Kind, name: &str) -> Option<&'static BuiltIn> {
-    kind.built_in.iter().find(|(known, ..)| *known == name)
+fn find(kind: &Kind, name: &str) -> Option<Files> {
+    let found = kind.built_in.iter().find(|(known, ..)| *known == name);
+    found.map(|&(_, text, png)| Files {
+        text: text.to_owned(),
+        png: Cow::Borrowed(png),
+        dress: None,
+    })
 }
 
 /// How bars that move with the sound look.

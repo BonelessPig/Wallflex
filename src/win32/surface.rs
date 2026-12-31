@@ -32,7 +32,7 @@ use crate::color::Rgb;
 use crate::config::Layout as ConfigLayout;
 use crate::geometry::{Point, Rect};
 use crate::log;
-use crate::widgets::{Action, BookLook, CameraLook, Dashboard, Hold, Widget};
+use crate::widgets::{Action, Dashboard, Hold, Widget};
 
 /// Window class for surfaces.
 const SURFACE_CLASS: PCWSTR = w!("WallflexSurface");
@@ -238,13 +238,14 @@ impl Surface {
     /// [`Dashboard::set_hover`] changes.
     pub fn invalidate_hoverable(&self, dashboard: &Dashboard) {
         self.invalidate_widget(dashboard, Widget::Discord);
-        for look in BookLook::ALL {
-            self.invalidate_widget(dashboard, Widget::Guides(look));
-            self.invalidate_widget(dashboard, Widget::Settings(look));
-        }
-        for look in CameraLook::ALL {
-            self.invalidate_widget(dashboard, Widget::Camera(look));
-        }
+        let highlights = |widget| {
+            matches!(
+                widget,
+                Widget::Guides(_) | Widget::Settings(_) | Widget::Camera(_)
+            )
+        };
+        let rects = self.painter.changed_rects(dashboard, highlights);
+        self.invalidate_rects(&rects);
         self.invalidate_rects(&self.painter.panel_key_rects(dashboard));
         self.invalidate_rects(&self.painter.prop_hover_rects());
     }

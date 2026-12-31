@@ -26,6 +26,10 @@ patch number (0.x.**y**) for fixes only.
   kept in bottles, leather ledgers or surfboards.
 - **Themes** in the settings app's Scenes tab: one click puts one of these
   looks on every widget, with a wallpaper to match.
+- **Styles of your own**: make a look for every widget from a name and a
+  few colours, in the settings app's Scenes tab or as a small file, with
+  pictures of your own if you like, and share it as a folder.
+  [docs/STYLES.md](docs/STYLES.md) shows how.
 - A portable CD player for the visualizer (`style = "cd-player"`), whose
   disc you can take out and scratch.
 - A digital clock with speakers and a pocket music player standing in it

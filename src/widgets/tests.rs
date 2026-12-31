@@ -344,7 +344,7 @@ fn clipped_repaints_match_the_full_panel() {
     }
     dashboard.settle();
     clipped_repaints_match(&dashboard, Widget::Panel(0));
-    for glass in Glass::ALL {
+    for glass in Glass::all() {
         let pane = Widget::Pane(Content::Gpu(0), glass);
         clipped_repaints_match(&dashboard, pane);
     }

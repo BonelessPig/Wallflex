@@ -21,6 +21,7 @@ use crate::http::{
 };
 use crate::library::{self, picture_type};
 use crate::scenes::{self, Scenes};
+use crate::styles;
 
 /// The page.
 const PAGE: &str = include_str!("ui.html");
@@ -319,6 +320,16 @@ fn route(shared: &Shared, request: &Request) -> Response {
             );
             Response::json(200, &done)
         }
+        ("POST", "/api/style/save") => {
+            let done = match shared.save_style(&body) {
+                Ok(()) => json!({ "ok": true }),
+                Err(error) => json!({ "ok": false, "error": error }),
+            };
+            Response::json(200, &done)
+        }
+        ("POST", "/api/style/open") => {
+            Response::json(200, &shared.open_style(body.trim()))
+        }
         ("POST", "/api/library/delete") => {
             Response::json(200, &shared.delete(body.trim()))
         }
@@ -404,13 +415,18 @@ impl Shared {
     /// Asks `wallflex --check` about `text`: `Ok` if it's valid, else
     /// what's wrong.
     fn validate(&self, text: &str) -> Result<(), String> {
+        self.validate_in(text, self.config_dir())
+    }
+
+    /// The same, with the pictures and styles in the folder `base`.
+    fn validate_in(&self, text: &str, base: &Path) -> Result<(), String> {
         let draft = self.draft(text)?;
         let ran = self.run(&[
             OsStr::new("--check"),
             OsStr::new("--config"),
             draft.as_os_str(),
             OsStr::new("--base"),
-            self.config_dir().as_os_str(),
+            base.as_os_str(),
         ]);
         // A leftover draft is cleaned up with the folder on exit.
         let _ = std::fs::remove_file(&draft);
@@ -671,19 +687,77 @@ impl Shared {
         }
     }
 
-    /// Opens the library in Explorer, making it first if need be.
-    fn open_library(&self) -> Value {
-        let folder = self.library_dir();
-        let opened = std::fs::create_dir_all(&folder)
-            .and_then(|()| Command::new("explorer.exe").arg(&folder).spawn());
-        match opened {
-            // Explorer runs on its own; there's nothing to wait for.
-            Ok(_) => json!({ "ok": true }),
-            Err(error) => json!({
-                "ok": false,
-                "error": format!("can't open {}: {error}", folder.display()),
-            }),
+    /// Saves a style someone made, if Wallflex accepts it. `text` is what
+    /// the page sends: the folder's `name`, whether it's `new`, the
+    /// `style` and maybe the path of a `wallpaper` to copy into it.
+    fn save_style(&self, text: &str) -> Result<(), String> {
+        let raw: Value =
+            serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let name = raw.get("name").and_then(Value::as_str);
+        let name = name.filter(|name| styles::is_name(name));
+        let name = name.ok_or("its name needs a letter or a digit")?;
+        let dir = styles::dir(self.config_dir(), name);
+        let file = dir.join(styles::FILE);
+        let is_new = raw.get("new").and_then(Value::as_bool) == Some(true);
+        if is_new && (dir.exists() || styles::is_taken(name, &self.info())) {
+            return Err(format!("there's already a look called {name}"));
         }
+        let old = std::fs::read_to_string(&file).ok();
+        let style = raw.get("style").unwrap_or(&Value::Null);
+        let style = styles::text(old.as_deref(), style)?;
+        self.check_style(name, &style)?;
+        write_config(&file, &style)?;
+        // The page asks again, and is told of the new one.
+        *lock(&self.info) = None;
+        match raw.get("wallpaper").and_then(Value::as_str) {
+            Some(path) => {
+                // Joining a full path gives just that.
+                let picture = self.config_dir().join(path);
+                styles::copy_wallpaper(&picture, &dir).map_err(|error| {
+                    format!(
+                        "the style is saved, but not its wallpaper: {error}"
+                    )
+                })
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// Asks `wallflex --check` about the style `name` with this
+    /// `style.toml`, in a folder of its own.
+    fn check_style(&self, name: &str, style: &str) -> Result<(), String> {
+        let number = self.drafts.fetch_add(1, Ordering::Relaxed);
+        let base = self.temp.join(format!("style-{number}"));
+        let settings = format!(
+            "[[layout]]\n[[layout.widget]]\nkind = \"cpu\"\n\
+             style = \"{name}\"\n"
+        );
+        let file = styles::dir(&base, name).join(styles::FILE);
+        let checked = write_config(&file, style)
+            .and_then(|()| self.validate_in(&settings, &base));
+        // A leftover is cleaned up with the folder on exit.
+        let _ = std::fs::remove_dir_all(&base);
+        checked.map_err(|error| {
+            // Only the style is new to whoever reads this.
+            let ours = format!("style '{name}': ");
+            let at = error.find(&ours).map(|at| at.saturating_add(ours.len()));
+            let rest = at.and_then(|at| error.get(at..));
+            rest.map_or(error.clone(), str::to_owned)
+        })
+    }
+
+    /// Opens the folder of the style `name` in Explorer, or that of all of
+    /// them without one.
+    fn open_style(&self, name: &str) -> Value {
+        if !name.is_empty() && !styles::is_name(name) {
+            return json!({ "ok": false, "error": "no such style" });
+        }
+        open_folder(&styles::dir(self.config_dir(), name))
+    }
+
+    /// Opens the library in Explorer.
+    fn open_library(&self) -> Value {
+        open_folder(&self.library_dir())
     }
 
     /// One preview picture.
@@ -700,6 +774,20 @@ impl Shared {
             },
             Err(_) => Response::text(404, "no such preview"),
         }
+    }
+}
+
+/// Opens `folder` in Explorer, making it first if need be.
+fn open_folder(folder: &Path) -> Value {
+    let opened = std::fs::create_dir_all(folder)
+        .and_then(|()| Command::new("explorer.exe").arg(folder).spawn());
+    match opened {
+        // Explorer runs on its own; there's nothing to wait for.
+        Ok(_) => json!({ "ok": true }),
+        Err(error) => json!({
+            "ok": false,
+            "error": format!("can't open {}: {error}", folder.display()),
+        }),
     }
 }
 

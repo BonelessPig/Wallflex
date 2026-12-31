@@ -88,6 +88,18 @@
   that draws itself carries the `Gel` in its look; `Prop`s and PNG looks
   have pictures. Our own shapes only: no real maker's logo or device.
   `Buttons::glass` says what a TV's channel guide is drawn on.
+- `src/widgets/own.rs`: the styles people make (`Gel::Own`), read from
+  `Styles\<name>\style.toml` next to the config; the format is in
+  `docs/STYLES.md`. One is the `Boards` of the look it starts from with
+  other colours, so `rustic.rs` draws it. Each is leaked, so a look stays
+  `Copy`, and the same one is given until its files change. `load` must run
+  before the config is parsed. Pictures come from the style's folder, else
+  `[looks]`, else the look it starts from, recoloured by `src/dye.rs` as
+  they're decoded (`skin::Dress`): each pixel moves as the nearest of the
+  look's colours do. A colour of the pictures that isn't in `Own::dye`
+  stays as it is.
+- `src/widgets/pen.rs` is what widgets draw with (units to pixels), and
+  `src/widgets/readings.rs` draws the CPU, network, GPUs and info.
 - `src/widgets/deco.rs`: the Art Deco look, `Gel::Deco`. It isn't plastic,
   but goes through `Gel` so every widget offers it; `gel.rs` hands its
   pane and button over. Its sign is a rising sun. Its TV has dials, so it
@@ -184,8 +196,9 @@
   crystals (vector) open a note each: text files in `Notes\`
   (`src/notes.rs`), edited in `win32/note.rs`'s window, which saves on
   closing and stays open if it can't. They move on `TUNING_TIMER` frames;
-  only books repaint under the pointer. To add one: the drawing, an entry
-  in `Prop::ALL`, and `KINDS`/`LOOKS`/`GUESS` in `ui.html`.
+  only books repaint under the pointer. To add a look: the drawing and an
+  entry in `Prop::ALL` (its label too); a new kind also needs
+  `KINDS`/`LOOKS`/`GUESS` in `ui.html`.
 - `src/widgets/weather.rs` (+ `weather/`): the weather as a newspaper, on
   a pane, as a TV channel (`Source::Weather`: drawn here, no player) and
   as the panel monitors' other page (`page` in a monitor's TOML,

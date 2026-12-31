@@ -44,6 +44,12 @@ never get in. `withScene` in the page lays one over the current
 wallpaper, unsaved until Save. The pictures (`assets/wallpapers/`, drawn
 with `render-tv.ps1 <name> wallpapers`) are in this exe only, and
 `POST /api/theme/import` copies one into the library when it's used.
+"Your styles" there makes and edits `Styles\<name>\style.toml`
+(`styles.rs`; `POST /api/style/save` and `/open`): the page sends only what
+differs from the look it starts from, whatever else is in the file stays,
+and `--check` judges it in a scratch folder first. The page lists no looks
+itself: they come from `--info` (`looks`, `styles`), which is asked again
+after a save.
 "Real size" draws
 each monitor shrunk by its pitch about its shared edges (from
 `--info`'s `mm`), so a span lines up there as on the desk. `window.rs` opens Edge with

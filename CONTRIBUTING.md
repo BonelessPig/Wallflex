@@ -79,6 +79,7 @@ request.
   [CHANGELOG.md](CHANGELOG.md).
 - If you change settings, the menu or the installer, update
   `config.default.toml` and [docs/SETUP.md](docs/SETUP.md) to match.
+- A new style may need no code: see [docs/STYLES.md](docs/STYLES.md).
 - Screenshots must use sample data (`--preview`), never a capture of a
   real desktop with someone's Discord friends, servers or media.
 

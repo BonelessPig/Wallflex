@@ -90,8 +90,9 @@ size = 1.0
 # Every kind also has style = "jelly" (see-through electronics of the
 # 2000s, in candy colours), "brat" (lime, black and pink), "deco" (Art
 # Deco, in black lacquer and brass), "pirate" (timber and rope), "west"
-# (the Wild West) and "beach" (bamboo and straw); the TV's
-# and the panel's are set in [youtube] and [panel].
+# (the Wild West) and "beach" (bamboo and straw), and the name of any style
+# in the Styles folder next to this file (STYLES.md says how to make one);
+# the TV's and the panel's are set in [youtube] and [panel].
 # "size" makes just that widget bigger or smaller (0.25 to 4; 1 if left
 # out), on top of the layout's.
 [[layout.widget]]

@@ -12,59 +12,30 @@ use crate::canvas::Area;
 use crate::color::Rgb;
 use crate::image::Image;
 use crate::player::Shape;
-use crate::skin::{self, Choice, Kind, Meter, Spot, area, color, scaled, spot};
+use crate::skin::{
+    self, Choice, Dress, Kind, Meter, Spot, area, built_in, color, scaled, spot,
+};
 use crate::widgets::{Gel, Glass};
 
 /// The TV shown unless the config says otherwise.
 pub const DEFAULT: &str = "vintage";
 /// The TVs' kind.
-const KIND: Kind = Kind {
+pub const KIND: Kind = Kind {
+    part: "tv",
     what: "TV",
     folder: "TVs",
     built_in: &BUILT_IN,
 };
 /// The built-in TVs: name, description file and picture.
 const BUILT_IN: [skin::BuiltIn; 8] = [
-    (
-        "vintage",
-        include_str!("../assets/tvs/vintage.toml"),
-        include_bytes!("../assets/tvs/vintage.png"),
-    ),
-    (
-        "hologram",
-        include_str!("../assets/tvs/hologram.toml"),
-        include_bytes!("../assets/tvs/hologram.png"),
-    ),
-    (
-        "jelly",
-        include_str!("../assets/tvs/jelly.toml"),
-        include_bytes!("../assets/tvs/jelly.png"),
-    ),
-    (
-        "brat",
-        include_str!("../assets/tvs/brat.toml"),
-        include_bytes!("../assets/tvs/brat.png"),
-    ),
-    (
-        "deco",
-        include_str!("../assets/tvs/deco.toml"),
-        include_bytes!("../assets/tvs/deco.png"),
-    ),
-    (
-        "pirate",
-        include_str!("../assets/tvs/pirate.toml"),
-        include_bytes!("../assets/tvs/pirate.png"),
-    ),
-    (
-        "west",
-        include_str!("../assets/tvs/west.toml"),
-        include_bytes!("../assets/tvs/west.png"),
-    ),
-    (
-        "beach",
-        include_str!("../assets/tvs/beach.toml"),
-        include_bytes!("../assets/tvs/beach.png"),
-    ),
+    built_in!("tvs", "vintage"),
+    built_in!("tvs", "hologram"),
+    built_in!("tvs", "jelly"),
+    built_in!("tvs", "brat"),
+    built_in!("tvs", "deco"),
+    built_in!("tvs", "pirate"),
+    built_in!("tvs", "west"),
+    built_in!("tvs", "beach"),
 ];
 /// Heights a screen may have, as shares of its width. `YouTube` wants
 /// at least 200 pixels each way, and the narrowest video is 330 units.
@@ -78,7 +49,7 @@ const BACKING_MAX: u8 = 100;
 
 /// How the buttons under the screen look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(try_from = "String")]
 pub enum Buttons {
     /// Just white icons.
     #[default]
@@ -87,18 +58,27 @@ pub enum Buttons {
     Ivory,
     /// Glowing outlines in the pointers' colour.
     Glow,
-    /// Shiny candy-coloured ones.
-    Jelly,
-    /// Lime ones.
-    Brat,
-    /// Black lacquer in rings of brass.
-    Deco,
-    /// Doubloons.
-    Pirate,
-    /// Patches of leather.
-    West,
-    /// Lifebuoys.
-    Beach,
+    /// Those that go with this look.
+    Gel(Gel),
+}
+
+impl TryFrom<String> for Buttons {
+    type Error = String;
+
+    /// The ones a TV's description calls `name`.
+    fn try_from(name: String) -> Result<Self, String> {
+        match name.as_str() {
+            "plain" => Ok(Self::Plain),
+            "ivory" => Ok(Self::Ivory),
+            "glow" => Ok(Self::Glow),
+            name => Gel::named(name).map(Self::Gel).ok_or_else(|| {
+                format!(
+                    "buttons: '{name}' isn't \"plain\", \"ivory\", \"glow\" \
+                     or a style that every widget has"
+                )
+            }),
+        }
+    }
 }
 
 impl Buttons {
@@ -108,12 +88,7 @@ impl Buttons {
         match self {
             Self::Plain | Self::Ivory => None,
             Self::Glow => Some(Glass::Hologram),
-            Self::Jelly => Some(Glass::Gel(Gel::Jelly)),
-            Self::Brat => Some(Glass::Gel(Gel::Brat)),
-            Self::Deco => Some(Glass::Gel(Gel::Deco)),
-            Self::Pirate => Some(Glass::Gel(Gel::Pirate)),
-            Self::West => Some(Glass::Gel(Gel::West)),
-            Self::Beach => Some(Glass::Gel(Gel::Beach)),
+            Self::Gel(gel) => Some(Glass::Gel(gel)),
         }
     }
 }
@@ -125,6 +100,8 @@ pub struct Source {
     pub spec: Spec,
     /// The PNG file.
     pub png: Cow<'static, [u8]>,
+    /// What a style someone made changes on it.
+    pub dress: Option<Dress>,
 }
 
 /// A TV's description: what's where, in pixels of its picture.
@@ -255,9 +232,23 @@ pub fn default_choice() -> Choice {
 ///
 /// What's wrong with it, ready to show the user.
 pub fn load(choice: &Choice) -> Result<Source, String> {
-    choice.load(&KIND, |text, png| {
-        let spec = parse(text, &png)?;
-        Ok(Source { spec, png })
+    choice.load(&KIND, |files| {
+        let mut spec = parse(&files.text, &files.png)?;
+        if let Some(dress) = &files.dress {
+            spec.label.clone_from(&dress.own.label);
+            spec.pointer = spec.pointer.map(|color| dress.color(color));
+            // Only the ones that go with the look it starts from.
+            if spec.buttons == Buttons::Gel(dress.own.like) {
+                spec.buttons = Buttons::Gel(Gel::Own(dress.own));
+            }
+            let color = &mut spec.meter.color;
+            *color = color.map(|color| dress.color(color));
+        }
+        Ok(Source {
+            spec,
+            png: files.png,
+            dress: files.dress,
+        })
     })
 }
 
@@ -312,8 +303,8 @@ struct RawTv {
     backing: Option<u8>,
     /// The colour of the dials' pointers, `"#RRGGBB"`.
     pointer: Option<String>,
-    /// How the buttons look: `"plain"`, `"ivory"`, `"glow"`, `"jelly"`,
-    /// `"brat"`, `"deco"`, `"pirate"`, `"west"` or `"beach"`.
+    /// How the buttons look: `"plain"`, `"ivory"`, `"glow"`, or the name
+    /// of a style that every widget has.
     #[serde(default)]
     buttons: Buttons,
 }

@@ -10,7 +10,7 @@ mod icons;
 mod paper;
 
 use super::Pen;
-use super::gel::{self, Gel};
+use super::gel;
 use super::pane::{self, Glass};
 use crate::canvas::Area;
 use crate::skin;
@@ -29,16 +29,10 @@ pub enum Look {
 impl Look {
     /// Every look, for tests.
     #[cfg(test)]
-    const ALL: [Self; 8] = [
-        Self::Paper,
-        Self::Pane(Glass::Hologram),
-        Self::Pane(Glass::Gel(Gel::Jelly)),
-        Self::Pane(Glass::Gel(Gel::Brat)),
-        Self::Pane(Glass::Gel(Gel::Deco)),
-        Self::Pane(Glass::Gel(Gel::Pirate)),
-        Self::Pane(Glass::Gel(Gel::West)),
-        Self::Pane(Glass::Gel(Gel::Beach)),
-    ];
+    fn all() -> Vec<Self> {
+        let panes = Glass::all().into_iter().map(Self::Pane);
+        std::iter::once(Self::Paper).chain(panes).collect()
+    }
 
     /// The look called `style` in the config, if there's one.
     pub fn named(style: Option<&str>) -> Option<Self> {
@@ -75,16 +69,8 @@ pub(super) fn draw(
                 x1: pane::PAD + wide,
                 y1: pane::PAD + tall,
             };
-            let style = match glass {
-                Glass::Hologram => &board::GLOW,
-                Glass::Gel(Gel::Jelly) => &board::JELLY,
-                Glass::Gel(Gel::Brat) => &board::BRAT,
-                Glass::Gel(Gel::Deco) => &board::DECO,
-                Glass::Gel(Gel::Pirate) => &board::PIRATE,
-                Glass::Gel(Gel::West) => &board::WEST,
-                Glass::Gel(Gel::Beach) => &board::BEACH,
-            };
-            board::draw(pen, inside, (weather, twelve), style);
+            let style = board::on(glass);
+            board::draw(pen, inside, (weather, twelve), &style);
         }
     }
 }
@@ -116,11 +102,11 @@ mod tests {
     #[test]
     fn shows_the_forecast_or_why_not() {
         let mut dashboard = Dashboard::default();
-        for look in Look::ALL {
+        for look in Look::all() {
             assert!(text(&dashboard, look).contains(&"ONE MOMENT".into()));
         }
         dashboard.weather = Weather::sample();
-        for look in Look::ALL {
+        for look in Look::all() {
             let text = text(&dashboard, look);
             assert!(text.contains(&"72\u{b0}".into()), "{text:?}");
             assert!(text.contains(&"MON".into()), "{text:?}");

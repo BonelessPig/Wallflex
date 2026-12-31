@@ -1,7 +1,7 @@
 //! The forecast laid out for a screen: the TVs' weather channel, the
 //! panel's weather page and the pane of glass.
 
-use super::super::{Align, Pen};
+use super::super::{Align, Gel, Glass, Pen};
 use super::icons::{self, Colors};
 use crate::canvas::{Area, Paint, mix};
 use crate::color::{Rgb, rgb};
@@ -13,6 +13,7 @@ pub const SIZE: (f64, f64) = (400.0, 225.0);
 const TV_SHARE: f64 = 0.86;
 
 /// The colours of a board.
+#[derive(Clone, Copy)]
 pub struct Style {
     /// What's behind it, top and bottom, if it has its own.
     ground: Option<(Rgb, Rgb)>,
@@ -53,7 +54,7 @@ pub const PAGE: Style = Style {
     icons: CHANNEL.icons,
 };
 /// Light on glass: the pane, and what's on a hologram.
-pub const GLOW: Style = Style {
+const GLOW: Style = Style {
     ground: None,
     ink: rgb(0xF2, 0xFE, 0xFF),
     quiet: rgb(0x9F, 0xD3, 0xE8),
@@ -69,7 +70,7 @@ pub const GLOW: Style = Style {
 };
 
 /// Candy colours on the jelly pane.
-pub const JELLY: Style = Style {
+const JELLY: Style = Style {
     ground: None,
     ink: rgb(0xFF, 0xFF, 0xFF),
     quiet: rgb(0xB9, 0xD2, 0xFF),
@@ -84,7 +85,7 @@ pub const JELLY: Style = Style {
     },
 };
 /// Lime and pink on the brat pane.
-pub const BRAT: Style = Style {
+const BRAT: Style = Style {
     ground: None,
     ink: rgb(0xF1, 0xFF, 0xC8),
     quiet: rgb(0xA9, 0xC4, 0x6E),
@@ -100,7 +101,7 @@ pub const BRAT: Style = Style {
 };
 
 /// Brass and ivory on the Art Deco pane.
-pub const DECO: Style = Style {
+const DECO: Style = Style {
     ground: None,
     ink: rgb(0xF3, 0xE9, 0xD0),
     quiet: rgb(0xB4, 0xBF, 0xA6),
@@ -115,7 +116,7 @@ pub const DECO: Style = Style {
     },
 };
 /// Lantern light on the pirate's pane.
-pub const PIRATE: Style = Style {
+const PIRATE: Style = Style {
     ground: None,
     ink: rgb(0xF4, 0xE8, 0xCC),
     quiet: rgb(0xBF, 0xA9, 0x7E),
@@ -130,7 +131,7 @@ pub const PIRATE: Style = Style {
     },
 };
 /// Sunset on the western pane.
-pub const WEST: Style = Style {
+const WEST: Style = Style {
     ground: None,
     ink: rgb(0xFF, 0xF0, 0xD8),
     quiet: rgb(0xCD, 0xA8, 0x83),
@@ -145,7 +146,7 @@ pub const WEST: Style = Style {
     },
 };
 /// Sea and coral on the beach's pane.
-pub const BEACH: Style = Style {
+const BEACH: Style = Style {
     ground: None,
     ink: rgb(0xFF, 0xFF, 0xFF),
     quiet: rgb(0xA9, 0xDC, 0xDC),
@@ -159,6 +160,24 @@ pub const BEACH: Style = Style {
         outline: None,
     },
 };
+
+/// The colours on a pane of `glass`.
+pub fn on(glass: Glass) -> Style {
+    match glass {
+        Glass::Hologram => GLOW,
+        Glass::Gel(Gel::Jelly) => JELLY,
+        Glass::Gel(Gel::Brat) => BRAT,
+        Glass::Gel(Gel::Deco) => DECO,
+        Glass::Gel(Gel::Pirate) => PIRATE,
+        Glass::Gel(Gel::West) => WEST,
+        Glass::Gel(Gel::Beach) => BEACH,
+        Glass::Gel(Gel::Own(own)) => Style {
+            title: own.boards.light,
+            rule: own.boards.accent.0,
+            ..on(Glass::Gel(own.like))
+        },
+    }
+}
 
 /// Where the big icon is, and its radius.
 const ICON: ((f64, f64), f64) = ((62.0, 86.0), 42.0);

@@ -97,6 +97,7 @@ try {
         'target\release\wallflex-reader.exe' = 'wallflex-reader.exe'
         'target\release\wallflex-player.exe' = 'wallflex-player.exe'
         'docs\SETUP.md'               = 'SETUP.md'
+        'docs\STYLES.md'              = 'STYLES.md'
         'config.default.toml'         = 'config.example.toml'
         'LICENSE-MIT'                 = 'LICENSE-MIT'
         'LICENSE-APACHE'              = 'LICENSE-APACHE'

@@ -10,76 +10,31 @@ use serde::Deserialize;
 use crate::canvas::Area;
 use crate::color::Rgb;
 use crate::image::Image;
-use crate::skin::{self, Choice, Kind, Meter, Spot, area, color, scaled, spot};
+use crate::skin::{
+    self, Choice, Dress, Kind, Meter, Spot, area, built_in, color, scaled, spot,
+};
 
 /// The players' kind.
-const KIND: Kind = Kind {
+pub const KIND: Kind = Kind {
+    part: "player",
     what: "player",
     folder: "Players",
     built_in: &BUILT_IN,
 };
 /// The built-in players: name, description file and picture.
 const BUILT_IN: [skin::BuiltIn; 12] = [
-    (
-        "turntable",
-        include_str!("../assets/players/turntable.toml"),
-        include_bytes!("../assets/players/turntable.png"),
-    ),
-    (
-        "portable",
-        include_str!("../assets/players/portable.toml"),
-        include_bytes!("../assets/players/portable.png"),
-    ),
-    (
-        "cassette",
-        include_str!("../assets/players/cassette.toml"),
-        include_bytes!("../assets/players/cassette.png"),
-    ),
-    (
-        "eight-track",
-        include_str!("../assets/players/eight-track.toml"),
-        include_bytes!("../assets/players/eight-track.png"),
-    ),
-    (
-        "hologram",
-        include_str!("../assets/players/hologram.toml"),
-        include_bytes!("../assets/players/hologram.png"),
-    ),
-    (
-        "jelly",
-        include_str!("../assets/players/jelly.toml"),
-        include_bytes!("../assets/players/jelly.png"),
-    ),
-    (
-        "brat",
-        include_str!("../assets/players/brat.toml"),
-        include_bytes!("../assets/players/brat.png"),
-    ),
-    (
-        "cd-player",
-        include_str!("../assets/players/cd-player.toml"),
-        include_bytes!("../assets/players/cd-player.png"),
-    ),
-    (
-        "deco",
-        include_str!("../assets/players/deco.toml"),
-        include_bytes!("../assets/players/deco.png"),
-    ),
-    (
-        "pirate",
-        include_str!("../assets/players/pirate.toml"),
-        include_bytes!("../assets/players/pirate.png"),
-    ),
-    (
-        "west",
-        include_str!("../assets/players/west.toml"),
-        include_bytes!("../assets/players/west.png"),
-    ),
-    (
-        "beach",
-        include_str!("../assets/players/beach.toml"),
-        include_bytes!("../assets/players/beach.png"),
-    ),
+    built_in!("players", "turntable"),
+    built_in!("players", "portable"),
+    built_in!("players", "cassette"),
+    built_in!("players", "eight-track"),
+    built_in!("players", "hologram"),
+    built_in!("players", "jelly"),
+    built_in!("players", "brat"),
+    built_in!("players", "cd-player"),
+    built_in!("players", "deco"),
+    built_in!("players", "pirate"),
+    built_in!("players", "west"),
+    built_in!("players", "beach"),
 ];
 /// What's behind a tape or record unless the description says.
 const EMPTY: Rgb = Rgb {
@@ -97,6 +52,8 @@ pub struct Source {
     pub spec: Spec,
     /// The PNG file.
     pub png: Cow<'static, [u8]>,
+    /// What a style someone made changes on it.
+    pub dress: Option<Dress>,
 }
 
 /// What's where on a player, in design units.
@@ -256,9 +213,19 @@ impl Spec {
 ///
 /// What's wrong with it, ready to show the user.
 pub fn load(choice: &Choice) -> Result<Source, String> {
-    choice.load(&KIND, |text, png| {
-        let spec = parse(text, &png)?;
-        Ok(Source { spec, png })
+    choice.load(&KIND, |files| {
+        let mut spec = parse(&files.text, &files.png)?;
+        if let Some(dress) = &files.dress {
+            spec.label.clone_from(&dress.own.label);
+            spec.text = spec.text.map(|color| dress.color(color));
+            let color = &mut spec.meter.color;
+            *color = color.map(|color| dress.color(color));
+        }
+        Ok(Source {
+            spec,
+            png: files.png,
+            dress: files.dress,
+        })
     })
 }
 

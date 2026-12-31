@@ -1,8 +1,9 @@
 //! The lights: a banker's lamp, a ring of light, light held in a glass
 //! tube, a plant under a dome that's lit from below, a lava lamp, a
-//! plasma ball, a fan of glass, two with a flame and a pineapple. Their pictures show them off; the light is drawn over that.
+//! plasma ball, a fan of glass, two with a flame and a pineapple. Their
+//! pictures show them off; the light is drawn over that.
 
-use super::{Area, Art, Pen, Rgb, area, ellipse, rgb};
+use super::{Area, Art, Pen, Picture, Rgb, area, ellipse, rgb};
 use crate::canvas::{Paint, mix};
 
 /// How one looks.
@@ -247,7 +248,7 @@ pub fn art(look: Look) -> Art {
         png, picture, room, ..
     } = spec(look);
     Art {
-        png,
+        png: Picture::BuiltIn(png),
         area: inside(room, picture),
     }
 }

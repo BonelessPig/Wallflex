@@ -29,11 +29,12 @@ use crate::color::Rgb;
 use crate::crt::{self, Monitor};
 use crate::deck::{self, Deck};
 use crate::discord::rpc::deadline;
+use crate::dye::Dye;
 use crate::image::Image;
 use crate::log;
-use crate::skin::Choice;
+use crate::skin::{self, Choice, Dress};
 use crate::tv::{self, Tv};
-use crate::widgets::{self, Prop};
+use crate::widgets::{self, Own, Prop};
 
 /// Hosts images may come from, and the size theirs are decoded at.
 /// Discord serves 64 px avatars; `YouTube`'s 480x360 thumbnails have
@@ -221,8 +222,12 @@ pub fn load_tv(
     choice: &Choice,
     pixels_wide: impl FnOnce(&tv::Spec) -> u32,
 ) -> Result<Tv, String> {
-    let tv::Source { spec, png } = tv::load(choice)?;
-    let image = decode_look(&png, spec.decode_size(pixels_wide(&spec)))?;
+    let tv::Source { spec, png, dress } = tv::load(choice)?;
+    let image = decode_dressed(
+        &png,
+        spec.decode_size(pixels_wide(&spec)),
+        dye(dress.as_ref()),
+    )?;
     Ok(Tv { spec, image })
 }
 
@@ -237,13 +242,13 @@ pub fn load_deck(
     choice: &Choice,
     widths: impl FnOnce(&deck::Spec) -> Vec<u32>,
 ) -> Result<Deck, String> {
-    let deck::Source { spec, png } = deck::load(choice)?;
+    let deck::Source { spec, png, dress } = deck::load(choice)?;
     let sizes = widths(&spec).into_iter().map(|w| spec.decode_size(w));
     // Widths past the picture's own all come out the same.
     let sizes: std::collections::BTreeSet<_> = sizes.collect();
     let images = sizes
         .into_iter()
-        .map(|size| decode_look(&png, size))
+        .map(|size| decode_dressed(&png, size, dye(dress.as_ref())))
         .collect::<Result<_, _>>()?;
     Ok(Deck { spec, images })
 }
@@ -259,10 +264,12 @@ pub fn load_monitor(
     choice: &Choice,
     widths: impl FnOnce(&crt::Spec) -> Vec<u32>,
 ) -> Result<Monitor, String> {
-    let crt::Source { spec, png } = crt::load(choice)?;
+    let crt::Source { spec, png, dress } = crt::load(choice)?;
     let images = widths(&spec)
         .into_iter()
-        .map(|width| decode_look(&png, spec.decode_size(width)))
+        .map(|width| {
+            decode_dressed(&png, spec.decode_size(width), dye(dress.as_ref()))
+        })
         .collect::<Result<_, _>>()?;
     Ok(Monitor { spec, images })
 }
@@ -277,19 +284,23 @@ pub fn load_props(
     let load = |prop: Prop| {
         let art = prop.art()?;
         let widths = widths(prop, art.area.x1 - art.area.x0);
-        let decode = |size, width| {
-            decode_look(art.png, crate::skin::decode_size(size, width))
+        if widths.is_empty() {
+            return None;
+        }
+        let dye = prop.dress().filter(|_| art.png.is_built_in());
+        let dye = dye.and_then(Own::dye);
+        let decode = |png: &[u8]| {
+            let size = skin::picture_size(png)?;
+            let sizes = widths.iter().map(|w| skin::decode_size(size, *w));
+            sizes
+                .map(|size| decode_dressed(png, size, dye.as_ref()))
+                .collect::<Result<Vec<Image>, _>>()
         };
-        let images = crate::skin::picture_size(art.png).and_then(|size| {
-            widths
-                .into_iter()
-                .map(|width| decode(size, width))
-                .collect()
-        });
-        let images: Vec<Image> = images
+        let images = art.png.read().and_then(|png| decode(&png));
+        let images = images
             .inspect_err(|error| log!("{}: {error}", prop.kind()))
             .ok()?;
-        (!images.is_empty()).then_some((prop, images))
+        Some((prop, images))
     };
     props.into_iter().filter_map(load).collect()
 }
@@ -312,6 +323,24 @@ pub fn load_held(
         widgets::color_hand(&mut held, &skin, color);
     }
     Ok(held)
+}
+
+/// What recolours a look in this `dress`.
+fn dye(dress: Option<&Dress>) -> Option<&Dye> {
+    dress?.dye.as_ref()
+}
+
+/// Decodes a widget's look at `size`, recoloured if there's a `dye`.
+fn decode_dressed(
+    png: &[u8],
+    size: (u32, u32),
+    dye: Option<&Dye>,
+) -> Result<Image, String> {
+    let mut image = decode_look(png, size)?;
+    if let Some(dye) = dye {
+        dye.apply(&mut image);
+    }
+    Ok(image)
 }
 
 /// Decodes a widget's look (`crate::skin`) at `size`.

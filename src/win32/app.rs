@@ -10,7 +10,7 @@ mod tvs;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -337,6 +337,8 @@ struct ConfigFile {
     path: PathBuf,
     /// Its modification time when last loaded.
     modified: Option<SystemTime>,
+    /// The files of the styles people made, when last loaded.
+    styles: crate::widgets::StyleFiles,
 }
 
 impl ConfigFile {
@@ -347,15 +349,23 @@ impl ConfigFile {
             .ok()
     }
 
-    /// Loads the file if it changed since the last load. Returns the new
+    /// The folder it's in, where pictures and styles are found.
+    fn folder(&self) -> &Path {
+        self.path.parent().unwrap_or(&self.path)
+    }
+
+    /// Loads the file if it or a style changed since the last load. Returns the new
     /// settings, or `None` if it didn't change or has a problem (which
     /// is logged; the old settings stay).
     fn reload_if_changed(&mut self) -> Option<Settings> {
         let now = self.modified_now();
-        if now == self.modified {
+        let styles = crate::widgets::style_stamps(self.folder());
+        if now == self.modified && styles == self.styles {
             return None;
         }
         self.modified = now;
+        self.styles = styles;
+        crate::widgets::load_styles(self.folder());
         self.load()
     }
 
@@ -372,9 +382,7 @@ impl ConfigFile {
         match config::parse(&text) {
             Ok(settings) => {
                 log!("loaded settings from {path}");
-                // Pictures are found from the config file's folder.
-                let folder = self.path.parent().unwrap_or(&self.path);
-                Some(settings.with_base_dir(folder))
+                Some(settings.with_base_dir(self.folder()))
             }
             Err(error) => {
                 log!(
@@ -487,6 +495,7 @@ pub fn run(
     let mut config = config_path.map(|path| ConfigFile {
         path,
         modified: None,
+        styles: crate::widgets::StyleFiles::new(),
     });
     let settings = config
         .as_mut()

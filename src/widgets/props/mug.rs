@@ -1,7 +1,7 @@
 //! A mug to sip from: it's lifted, tipped and put back a little emptier.
 //! Once it's empty, a click fills it.
 
-use super::{Area, Art, Pen, Rgb, area, ellipse, rgb, smooth, turned};
+use super::{Area, Art, Pen, Picture, Rgb, area, ellipse, rgb, smooth, turned};
 use crate::canvas::Paint;
 use crate::image::Image;
 
@@ -61,25 +61,26 @@ const WHITE: Rgb = rgb(0xff, 0xff, 0xff);
 /// Its picture.
 pub fn art(look: Look) -> Art {
     let ((x, y), half) = MIDDLE;
+    let png: &[u8] = match look {
+        Look::Mug => include_bytes!("../../../assets/props/mug.png"),
+        Look::Cup => include_bytes!("../../../assets/props/cup.png"),
+        Look::Tumbler => {
+            include_bytes!("../../../assets/props/tumbler.png")
+        }
+        Look::Lime => {
+            include_bytes!("../../../assets/props/lime-cup.png")
+        }
+        Look::Coupe => include_bytes!("../../../assets/props/coupe.png"),
+        Look::Tankard => {
+            include_bytes!("../../../assets/props/tankard.png")
+        }
+        Look::Tin => include_bytes!("../../../assets/props/tin-cup.png"),
+        Look::Coconut => {
+            include_bytes!("../../../assets/props/coconut.png")
+        }
+    };
     Art {
-        png: match look {
-            Look::Mug => include_bytes!("../../../assets/props/mug.png"),
-            Look::Cup => include_bytes!("../../../assets/props/cup.png"),
-            Look::Tumbler => {
-                include_bytes!("../../../assets/props/tumbler.png")
-            }
-            Look::Lime => {
-                include_bytes!("../../../assets/props/lime-cup.png")
-            }
-            Look::Coupe => include_bytes!("../../../assets/props/coupe.png"),
-            Look::Tankard => {
-                include_bytes!("../../../assets/props/tankard.png")
-            }
-            Look::Tin => include_bytes!("../../../assets/props/tin-cup.png"),
-            Look::Coconut => {
-                include_bytes!("../../../assets/props/coconut.png")
-            }
-        },
+        png: Picture::BuiltIn(png),
         area: area(x - half, y - half, x + half, y + half),
     }
 }

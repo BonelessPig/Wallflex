@@ -672,6 +672,13 @@ change from top to bottom, or the joins show. `power`, `page` and `lamp` must be
 below them. If something's wrong with
 a monitor, the panel shows without one and `wallflex.log` says why.
 
+### Styles of your own
+
+You can make a look for every widget from your own colours: click **Make a
+style** on the settings app's **Scenes** tab. Someone else's is a folder to
+put in `Styles`, next to `config.toml`. [STYLES.md](STYLES.md) has the
+details, and says how to add pictures and share one.
+
 ## 4. Discord (optional)
 
 The Discord widget shows your call (who's talking, muted, on camera),

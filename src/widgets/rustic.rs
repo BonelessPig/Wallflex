@@ -3,6 +3,8 @@
 //! and buttons over to this; each is a [`Boards`] with its colours, and a
 //! [`Trim`] that says what holds it together.
 
+use serde::Deserialize;
+
 use super::book::ICON;
 use super::gel::{self, Gel, Tint, inset, outline};
 use super::props::ellipse;
@@ -21,10 +23,39 @@ pub enum Trim {
     Bamboo,
 }
 
-/// The colours of a look.
+/// The sign on a pane, whose look it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sign {
+    /// A skull and crossbones.
+    Skull,
+    /// A sheriff's star.
+    Star,
+    /// A palm.
+    Palm,
+    /// Nothing.
+    None,
+}
+
+impl Sign {
+    /// What a style's description calls it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Skull => "skull",
+            Self::Star => "star",
+            Self::Palm => "palm",
+            Self::None => "none",
+        }
+    }
+}
+
+/// What a look is made of, and its colours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Boards {
     /// What's round it.
     pub trim: Trim,
+    /// Its sign.
+    pub sign: Sign,
     /// The boards.
     pub wood: Tint,
     /// The dark part in the middle.
@@ -33,8 +64,8 @@ pub struct Boards {
     pub light: Rgb,
     /// Its metal, or its bamboo.
     pub metal: Tint,
-    /// A bright colour.
-    pub accent: Rgb,
+    /// A bright colour, and that in the shade.
+    pub accent: (Rgb, Rgb),
     /// A button: its ground, and its icon.
     pub button: (Rgb, Rgb),
 }
@@ -48,6 +79,7 @@ const BRASS: Tint = Tint {
 /// A pirate's ship.
 pub const PIRATE: Boards = Boards {
     trim: Trim::Rope,
+    sign: Sign::Skull,
     wood: Tint {
         light: rgb(0x96, 0x68, 0x3D),
         body: rgb(0x64, 0x40, 0x1F),
@@ -56,12 +88,13 @@ pub const PIRATE: Boards = Boards {
     screen: rgb(0x0C, 0x14, 0x18),
     light: rgb(0xFF, 0xD9, 0x86),
     metal: BRASS,
-    accent: rgb(0xB0, 0x2C, 0x2C),
+    accent: (rgb(0xB0, 0x2C, 0x2C), rgb(0x6A, 0x16, 0x16)),
     button: (rgb(0xE0, 0xB4, 0x52), rgb(0x3A, 0x22, 0x08)),
 };
 /// The Wild West.
 pub const WEST: Boards = Boards {
     trim: Trim::Stitches,
+    sign: Sign::Star,
     wood: Tint {
         light: rgb(0xC9, 0x8F, 0x58),
         body: rgb(0x98, 0x60, 0x2F),
@@ -74,12 +107,13 @@ pub const WEST: Boards = Boards {
         body: rgb(0xB9, 0xB2, 0xA4),
         deep: rgb(0x4B, 0x46, 0x40),
     },
-    accent: rgb(0xD8, 0x5A, 0x32),
+    accent: (rgb(0xD8, 0x5A, 0x32), rgb(0x84, 0x30, 0x18)),
     button: (rgb(0x7A, 0x42, 0x20), rgb(0xFF, 0xE6, 0xBD)),
 };
 /// A hut on the beach.
 pub const BEACH: Boards = Boards {
     trim: Trim::Bamboo,
+    sign: Sign::Palm,
     wood: Tint {
         light: rgb(0xFF, 0xFA, 0xF0),
         body: rgb(0xE6, 0xDC, 0xC6),
@@ -92,7 +126,7 @@ pub const BEACH: Boards = Boards {
         body: rgb(0xD9, 0xB0, 0x5A),
         deep: rgb(0x7C, 0x58, 0x20),
     },
-    accent: rgb(0xFF, 0x6B, 0x57),
+    accent: (rgb(0xFF, 0x6B, 0x57), rgb(0xB4, 0x48, 0x2A)),
     button: (rgb(0x0F, 0x7F, 0x88), rgb(0xFF, 0xFF, 0xFF)),
 };
 /// Bone.
@@ -148,6 +182,7 @@ pub fn of(gel: Gel) -> Option<&'static Boards> {
         Gel::Pirate => Some(&PIRATE),
         Gel::West => Some(&WEST),
         Gel::Beach => Some(&BEACH),
+        Gel::Own(own) => Some(&own.boards),
         Gel::Jelly | Gel::Brat | Gel::Deco => None,
     }
 }
@@ -424,8 +459,8 @@ pub fn draw_sign(
     boards: &Boards,
 ) {
     let at = |(across, down): (f64, f64)| (x + across * size, y + down * size);
-    match boards.trim {
-        Trim::Rope => {
+    match boards.sign {
+        Sign::Skull => {
             for side in [-1.0, 1.0] {
                 let bone = [(-side, 0.75), (side, -0.6)].map(at);
                 pen.line_width(&bone, size * 0.26, solid(HOLLOW));
@@ -448,7 +483,7 @@ pub fn draw_sign(
                 pen.line_width(&gap, size * 0.08, solid(HOLLOW));
             }
         }
-        Trim::Stitches => {
+        Sign::Star => {
             let metal = boards.metal;
             let edge = star((x, y), size * 1.12, (5, 0.46));
             pen.polygon(&edge, solid(HOLLOW));
@@ -459,9 +494,9 @@ pub fn draw_sign(
                 pen.circle(tip, size * 0.17, metal.light, 1.0);
             }
         }
-        Trim::Bamboo => {
+        Sign::Palm => {
             let trunk = [(-0.2, 0.95), (0.02, 0.2), (0.1, -0.35)].map(at);
-            pen.line_width(&trunk, size * 0.24, solid(BEACH.metal.deep));
+            pen.line_width(&trunk, size * 0.24, solid(boards.metal.deep));
             for (tip, bend) in [
                 ((-0.95, -0.1), (-0.5, -0.78)),
                 ((1.1, -0.05), (0.68, -0.78)),
@@ -472,6 +507,7 @@ pub fn draw_sign(
                 pen.line_width(&leaf, size * 0.22, solid(LEAF));
             }
         }
+        Sign::None => {}
     }
 }
 
@@ -532,7 +568,7 @@ pub fn draw_disc(
         }
         Trim::Bamboo => {
             pen.circle(middle, edge, wood.deep, 1.0);
-            draw_buoy(pen, middle, (rim, face * 0.82), hovered);
+            draw_buoy(pen, middle, (rim, face * 0.82), boards, hovered);
             pen.circle(middle, face * 0.82, lit(ground), 1.0);
         }
     }
@@ -544,11 +580,12 @@ pub fn draw_buoy(
     pen: &mut Pen<'_, '_>,
     middle: (f64, f64),
     (outer, inner): (f64, f64),
+    boards: &Boards,
     hovered: bool,
 ) {
     let lit = |color| mix(INK, color, if hovered { LIT } else { 0.0 });
     let (radius, width) = (f64::midpoint(outer, inner), outer - inner);
-    pen.ring(middle, radius, width, BEACH.wood.light, 1.0);
+    pen.ring(middle, radius, width, boards.wood.light, 1.0);
     for quarter in 0..4_u8 {
         let from = f64::from(quarter) / 4.0 + 0.07;
         // Out along one side and back along the other.
@@ -561,9 +598,9 @@ pub fn draw_buoy(
         };
         let band: Vec<_> =
             side(outer, false).chain(side(inner, true)).collect();
-        pen.polygon(&band, solid(lit(BEACH.accent)));
+        pen.polygon(&band, solid(lit(boards.accent.0)));
     }
-    pen.ring(middle, inner, width * 0.08, BEACH.wood.deep, 0.8);
+    pen.ring(middle, inner, width * 0.08, boards.wood.deep, 0.8);
 }
 
 /// Draws a ship's wheel round `middle`, with room for something `inner`
@@ -572,10 +609,11 @@ pub fn draw_wheel(
     pen: &mut Pen<'_, '_>,
     middle: (f64, f64),
     (inner, rim, width, reach): (f64, f64, f64, f64),
+    boards: &Boards,
     hovered: bool,
 ) {
     let glow = if hovered { LIT } else { 0.0 };
-    let (wood, metal) = (PIRATE.wood, PIRATE.metal);
+    let (wood, metal) = (boards.wood, boards.metal);
     let lit = |color| solid(mix(INK, color, glow));
     for n in 0..8_u8 {
         let turn = f64::from(n) / 8.0;
@@ -591,18 +629,19 @@ pub fn draw_wheel(
     pen.ring(middle, rim, width * 0.16, metal.body, 1.0);
 }
 
-/// Draws a sheriff's star, or if `soft` a starfish.
+/// Draws a sheriff's star, or on the beach a starfish.
 pub fn draw_star(
     pen: &mut Pen<'_, '_>,
     middle: (f64, f64),
     radius: f64,
-    soft: bool,
+    boards: &Boards,
     hovered: bool,
 ) {
     let lit = |color| mix(INK, color, if hovered { LIT } else { 0.0 });
-    let metal = WEST.metal;
+    let metal = boards.metal;
+    let soft = boards.trim == Trim::Bamboo;
     let (body, edge, dots) = if soft {
-        (BEACH.accent, rgb(0xB4, 0x48, 0x2A), rgb(0xFF, 0xE0, 0xC0))
+        (boards.accent.0, boards.accent.1, rgb(0xFF, 0xE0, 0xC0))
     } else {
         (metal.body, metal.deep, metal.light)
     };
@@ -638,7 +677,10 @@ mod tests {
 
     #[test]
     fn three_looks_are_of_boards() {
-        let count = Gel::ALL.into_iter().filter(|g| of(*g).is_some()).count();
+        let count = Gel::BUILT_IN
+            .into_iter()
+            .filter(|g| of(*g).is_some())
+            .count();
         assert_eq!(count, 3);
     }
 

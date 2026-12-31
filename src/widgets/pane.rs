@@ -3,7 +3,7 @@
 //! dark screen in see-through plastic (`gel.rs`).
 
 use super::gel::{self, Gel, Tint};
-use super::{INK, Pen, Widget, deco, rustic};
+use super::{INK, Pen, Widget};
 use crate::canvas::{Area, Paint, mix};
 use crate::color::Rgb;
 
@@ -18,15 +18,10 @@ pub enum Glass {
 
 impl Glass {
     /// Each of them.
-    pub const ALL: [Self; 7] = [
-        Self::Hologram,
-        Self::Gel(Gel::Jelly),
-        Self::Gel(Gel::Brat),
-        Self::Gel(Gel::Deco),
-        Self::Gel(Gel::Pirate),
-        Self::Gel(Gel::West),
-        Self::Gel(Gel::Beach),
-    ];
+    pub fn all() -> Vec<Self> {
+        let gels = Gel::all().into_iter().map(Self::Gel);
+        std::iter::once(Self::Hologram).chain(gels).collect()
+    }
 
     /// What the config calls it.
     pub fn name(self) -> &'static str {
@@ -38,19 +33,14 @@ impl Glass {
 
     /// The one the config calls `style`, if there is one.
     pub fn named(style: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|glass| glass.name() == style)
+        Self::all().into_iter().find(|glass| glass.name() == style)
     }
 
     /// The colour of what stands out on it.
     pub fn light(self) -> Rgb {
         match self {
             Self::Hologram => EDGE.0,
-            Self::Gel(Gel::Jelly) => gel::TANGERINE.body,
-            Self::Gel(Gel::Brat) => gel::LIME.body,
-            Self::Gel(Gel::Deco) => deco::BRASS.body,
-            Self::Gel(Gel::Pirate) => rustic::PIRATE.light,
-            Self::Gel(Gel::West) => rustic::WEST.light,
-            Self::Gel(Gel::Beach) => rustic::BEACH.light,
+            Self::Gel(gel) => gel.light(),
         }
     }
 }

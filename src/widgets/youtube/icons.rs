@@ -304,25 +304,7 @@ pub fn draw(
             icon.draw(pen, centre, size, (GLOW_WEIGHT.1, glow));
             icon.draw(pen, centre, size, (GLOW_WEIGHT.0, line));
         }
-        Buttons::Jelly => {
-            draw_gel(pen, (centre, half), icon, Gel::Jelly, hovered);
-        }
-        Buttons::Brat => {
-            draw_gel(pen, (centre, half), icon, Gel::Brat, hovered);
-        }
-        Buttons::Pirate => {
-            let boards = &rustic::PIRATE;
-            draw_rustic(pen, (centre, half), icon, boards, hovered);
-        }
-        Buttons::West => {
-            let boards = &rustic::WEST;
-            draw_rustic(pen, (centre, half), icon, boards, hovered);
-        }
-        Buttons::Beach => {
-            let boards = &rustic::BEACH;
-            draw_rustic(pen, (centre, half), icon, boards, hovered);
-        }
-        Buttons::Deco => {
+        Buttons::Gel(Gel::Deco) => {
             // Lacquer in two rings of brass.
             let brass = deco::BRASS;
             pen.circle(centre, half * 0.96, pick((brass.body, INK)), 1.0);
@@ -333,6 +315,12 @@ pub fn draw(
             let paint = solid(pick((brass.light, INK)));
             icon.draw(pen, centre, size, (WEIGHT, paint));
         }
+        Buttons::Gel(gel) => match gel.boards() {
+            Some(boards) => {
+                draw_rustic(pen, (centre, half), icon, boards, hovered);
+            }
+            None => draw_gel(pen, (centre, half), icon, gel, hovered),
+        },
     }
 }
 

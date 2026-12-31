@@ -24,18 +24,6 @@ pub enum CameraLook {
 }
 
 impl CameraLook {
-    /// Each of them.
-    pub const ALL: [Self; 8] = [
-        Self::Wall,
-        Self::Hologram,
-        Self::Gel(Gel::Jelly),
-        Self::Gel(Gel::Brat),
-        Self::Gel(Gel::Deco),
-        Self::Gel(Gel::Pirate),
-        Self::Gel(Gel::West),
-        Self::Gel(Gel::Beach),
-    ];
-
     /// The one the config calls `style`, if there is one.
     pub fn named(style: Option<&str>) -> Option<Self> {
         match style {
@@ -337,12 +325,11 @@ fn draw_rustic(
     match boards.trim {
         Trim::Rope => {
             let wheel = (16.0, 27.0, 6.5, 35.0);
-            rustic::draw_wheel(pen, middle, wheel, hovered);
+            rustic::draw_wheel(pen, middle, wheel, boards, hovered);
         }
-        trim => {
-            let soft = trim == Trim::Bamboo;
+        Trim::Stitches | Trim::Bamboo => {
             let star = (x, y + 1.0);
-            rustic::draw_star(pen, star, 37.0, soft, hovered);
+            rustic::draw_star(pen, star, 37.0, boards, hovered);
         }
     }
     pen.circle(middle, 21.6, boards.metal.deep, 1.0);
@@ -432,11 +419,16 @@ mod tests {
     use super::CameraLook;
     use crate::canvas::Canvas;
     use crate::color::Rgb;
+    use crate::widgets::Gel;
     use crate::widgets::{Action, Dashboard, Widget};
 
     #[test]
     fn a_click_works_it_and_its_lamp_shows() {
-        for look in CameraLook::ALL {
+        let gels = Gel::BUILT_IN.map(CameraLook::Gel);
+        for look in [CameraLook::Wall, CameraLook::Hologram]
+            .into_iter()
+            .chain(gels)
+        {
             let mut dashboard = Dashboard::default();
             dashboard.tvs.set_camera_there(true);
             let widget = Widget::Camera(look);

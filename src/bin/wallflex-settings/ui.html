@@ -497,7 +497,8 @@ let savedToml = "";
 /** The file's stamp when loaded or last saved. */
 let stamp = "none";
 /** Monitors, GPUs and the widgets' looks from `wallflex --info`. */
-let info = { monitors: [], gpus: [], tvs: [], players: [], panels: [], clocks: [] };
+let info = { monitors: [], gpus: [], tvs: [], players: [], panels: [], looks: {},
+  styles: { all: [], broken: [] } };
 /** Default settings, for "Reset to defaults". */
 let defaults = null;
 /** Preview pictures by widget name: { url, w, h }. */
@@ -1849,22 +1850,19 @@ function updateWidgetFields(li, wi) {
   ANCHORS.forEach((a, i) => spots[i]?.classList.toggle("on", a === w.anchor));
 }
 
-/** The themes' looks, which every widget has. */
-const GELS = [{ name: "jelly", label: "Jelly (2000s, see-through)" },
-  { name: "brat", label: "Brat (2000s cyber)" },
-  { name: "deco", label: "Art Deco (lacquer and brass)" },
-  { name: "pirate", label: "Pirate (timber and rope)" },
-  { name: "west", label: "Wild West (barn wood and leather)" },
-  { name: "beach", label: "Beach (bamboo and straw)" }];
+/** The looks every widget has: the themes', and the user's own. */
+const gels = () => info.styles.all.map(({ name, label }) => ({ name, label }));
+const HOLOGRAM = { name: "hologram", label: "Hologram (futuristic)" };
 /** The other looks of the widgets that open something. */
-const OPENERS = [{ name: "book", label: "Book for a desk or shelf" },
-  { name: "hologram", label: "Hologram (futuristic)" }, ...GELS];
+const openers = () => [{ name: "book", label: "Book for a desk or shelf" }, HOLOGRAM, ...gels()];
 /** The other looks of the widgets that are only shapes and text. */
-const PANES = [{ name: "hologram", label: "Hologram (futuristic)" }, ...GELS];
-const inPane = () => PANES;
+const inPane = () => [HOLOGRAM, ...gels()];
 /** How much wider and taller those looks make them, in units. */
 const PANE_ROOM = 40;
 const PLAIN = { none: "Plain", list: inPane, of: (w) => w, key: "style" };
+/** A kind whose looks wallflex lists, the usual one first. */
+const listed = (kind) => ({ list: () => (info.looks[kind] || []).slice(1),
+  get none() { return info.looks[kind]?.[0].label ?? "The usual one"; }, of: (w) => w, key: "style" });
 /** The widgets with looks: what having none is, the ones there are, where
  *  the chosen one is kept, and the folder for the user's own. */
 const LOOKS = {
@@ -1874,47 +1872,13 @@ const LOOKS = {
     list: () => info.players, of: (w) => w, key: "style" },
   panel: { none: "Plain", folder: "Monitors",
     list: () => info.panels, of: () => model.panel, key: "style" },
-  clock: { none: "Walnut and brass (retro)",
-    list: () => info.clocks, of: (w) => w, key: "style" },
+  clock: listed("clock"),
   cpu: PLAIN, network: PLAIN, gpus: PLAIN, gpu: PLAIN, info: PLAIN, discord: PLAIN,
-  camera: { none: "Retro camera", list: () => PANES, of: (w) => w, key: "style" },
-  guides: { none: "Line icon", list: () => OPENERS, of: (w) => w, key: "style" },
-  settings: { none: "Line icon", list: () => OPENERS, of: (w) => w, key: "style" },
-  weather: { none: "Newspaper (retro)", list: () => PANES, of: (w) => w, key: "style" },
-  lamp: { none: "Banker's lamp (retro)", of: (w) => w, key: "style", list: () => [
-    { name: "ring", label: "Ring of light (futuristic)" },
-    { name: "tube", label: "Glass tube (futuristic)" },
-    { name: "terrarium", label: "Plant under a dome (futuristic)" },
-    { name: "jelly", label: "Lava lamp (2000s)" },
-    { name: "brat", label: "Plasma ball (2000s cyber)" },
-    { name: "deco", label: "Fan of glass (Art Deco)" },
-    { name: "pirate", label: "Ship's lantern (pirate)" },
-    { name: "west", label: "Oil lamp (Wild West)" },
-    { name: "beach", label: "Pineapple (beach)" }] },
-  mug: { none: "Coffee mug (retro)", of: (w) => w, key: "style",
-    list: () => [{ name: "hologram", label: "Glowing cup (futuristic)" },
-      { name: "jelly", label: "Pink fizz (2000s)" },
-      { name: "brat", label: "Lime cup (2000s cyber)" },
-      { name: "deco", label: "Champagne (Art Deco)" },
-      { name: "pirate", label: "Tankard of ale (pirate)" },
-      { name: "west", label: "Tin cup of coffee (Wild West)" },
-      { name: "beach", label: "Coconut (beach)" }] },
-  books: { none: "Standing (retro)", of: (w) => w, key: "style", list: () => [
-    { name: "pile", label: "In a pile (retro)" },
-    { name: "crystals", label: "Crystals (futuristic)" },
-    { name: "jelly", label: "Candy disc cases (2000s)" },
-    { name: "brat", label: "Stack of discs (2000s cyber)" },
-    { name: "deco", label: "Patterned spines (Art Deco)" },
-    { name: "pirate", label: "Messages in bottles (pirate)" },
-    { name: "west", label: "Leather ledgers (Wild West)" },
-    { name: "beach", label: "Surfboards (beach)" }] },
-  phone: { none: "Rotary (retro)", of: (w) => w, key: "style", list: () => [
-    { name: "jelly", label: "See-through (2000s)" },
-    { name: "brat", label: "Flip phone (2000s cyber)" },
-    { name: "deco", label: "Ivory and brass (Art Deco)" },
-    { name: "pirate", label: "Ship's bell (pirate)" },
-    { name: "west", label: "Candlestick (Wild West)" },
-    { name: "beach", label: "Seashell (beach)" }] },
+  camera: { none: "Retro camera", list: () => inPane(), of: (w) => w, key: "style" },
+  guides: { none: "Line icon", list: openers, of: (w) => w, key: "style" },
+  settings: { none: "Line icon", list: openers, of: (w) => w, key: "style" },
+  weather: { none: "Newspaper (retro)", list: () => inPane(), of: (w) => w, key: "style" },
+  lamp: listed("lamp"), mug: listed("mug"), books: listed("books"), phone: listed("phone"),
 };
 
 function lookOf(w) {
@@ -1951,7 +1915,8 @@ function lookFields(w) {
         previewPic(imageName(w, name)), label))),
     shared && el("p", {}, "Every one of these widgets has the same look."),
     look.folder && el("p", { title: "The setup guide (SETUP.md) says how" },
-      `You can add your own in a ${look.folder} folder next to the settings file.`),
+      `You can add your own in a ${look.folder} folder next to the settings file, or make a `
+        + "style for every widget on the Scenes tab."),
   ];
 }
 
@@ -2710,27 +2675,28 @@ function sceneCard(scene, shown) {
 /** Looks from the 2000s that fit both of its themes, which leave them as
  *  they are. */
 const Y2K = ["dock", "cd-player"];
-/** The themes: the look each widget gets, what it's called, and the looks
- *  it leaves alone. */
-const THEMES = [
-  { name: "jelly", label: "Jelly", about: "See-through electronics in candy colours", keeps: Y2K },
-  { name: "brat", label: "Brat", about: "Lime, black and pink, from the cyber 2000s", keeps: Y2K },
-  { name: "deco", label: "Art Deco", about: "Lacquer, brass and emerald, from the 1920s", keeps: [] },
-  { name: "pirate", label: "Pirate", about: "Timber, rope and brass, on a moonlit sea", keeps: [] },
-  { name: "west", label: "Wild West", about: "Barn wood, leather and tin stars, at sunset", keeps: [] },
-  { name: "beach", label: "Beach", about: "Bamboo, straw and seashells, on holiday", keeps: [] },
-];
+/** The themes, one for each style: the look every widget gets, the looks
+ *  it leaves alone and its wallpaper (none for a style without one). */
+function themes() {
+  return info.styles.all.map((style) => ({ ...style,
+    label: style.own ? style.label : style.label.replace(/ \(.*/, ""),
+    keeps: ["jelly", "brat"].includes(style.name) ? Y2K : [],
+    image: !style.own ? THEME_PICTURE + style.name
+      : style.wallpaper && `Styles\\${style.name}\\${style.wallpaper.split(/[\\/]/).pop()}` }));
+}
 
-/** The settings `m` with every widget in this theme, in front of
- *  `image`. Where the widgets are stays the same. */
-function withTheme(m, { name, keeps }, image) {
+/** The settings `m` with every widget in this theme, in front of its
+ *  wallpaper if it has one. Where the widgets are stays the same. */
+function withTheme(m, { name, keeps, image }) {
   const all = JSON.parse(JSON.stringify(m));
-  Object.assign(all, { image, image_fit: "fill", transparent: false });
   all.youtube.tv = name;
   all.panel.style = name;
+  if (image) Object.assign(all, { image, image_fit: "fill", transparent: false });
   for (const l of all.layouts) {
-    Object.assign(l, { background: null, imageMode: "inherit", image: "",
-      image_fit: null, image_zoom: null, image_offset: [0, 0] });
+    if (image) {
+      Object.assign(l, { background: null, imageMode: "inherit", image: "",
+        image_fit: null, image_zoom: null, image_offset: [0, 0] });
+    }
     for (const w of l.widgets) {
       if (STYLED.includes(w.kind) && !keeps.includes(w.style)) w.style = name;
     }
@@ -2741,9 +2707,13 @@ function withTheme(m, { name, keeps }, image) {
 /** Puts a theme on every monitor. */
 async function applyTheme(theme) {
   try {
-    const res = await (await api("/api/theme/import", theme.name)).json();
-    if (!res.ok) throw new Error(res.error);
-    model = withTheme(model, theme, res.path);
+    let image = theme.image;
+    if (!theme.own) {
+      const res = await (await api("/api/theme/import", theme.name)).json();
+      if (!res.ok) throw new Error(res.error);
+      image = res.path;
+    }
+    model = withTheme(model, { ...theme, image });
     changed();
     toast(`${theme.label} is on everything. Save to see it on the desktop.`);
   } catch (e) {
@@ -2751,18 +2721,140 @@ async function applyTheme(theme) {
   }
 }
 
+function themeCard(theme) {
+  return el("div", { class: "card scene" },
+    miniDesk(withTheme(model, theme)),
+    el("div", { class: "title" }, el("h2", {}, theme.label)),
+    theme.about && el("p", {}, theme.about),
+    el("div", { class: "wrap" },
+      el("button", { onclick: () => applyTheme(theme) }, `Use ${theme.label}`),
+      theme.own && el("button", { onclick: () => editStyle(theme) }, "Edit"),
+      theme.own && el("button", { title: "To add pictures of your own, or share it",
+        onclick: () => openStyle(theme.name) }, "Open folder")));
+}
+
 function themeSection() {
+  const all = themes(), own = all.filter((t) => t.own);
   return [
+    el("h2", {}, "Your styles"),
+    el("p", {}, "Make a style from your own colours: every widget gets it as a look. To use "
+      + "someone else's, put its folder with the others."),
+    ...info.styles.broken.map(({ name, error }) => el("div", { class: "callout" },
+      `The style ${name} can't be used: ${error}`)),
+    ...own.map(themeCard),
+    styleDraft ? styleForm() : el("div", { class: "wrap" },
+      el("button", { class: "primary", onclick: () => editStyle(null) }, "Make a style"),
+      el("button", { onclick: () => openStyle("") }, "Open the styles folder")),
     el("h2", {}, "Themes"),
     el("p", {}, "A theme changes every widget's look and the wallpaper. Your widgets stay "
       + "where they are. Save what's set up now as a scene first to be able to go back to it."),
-    ...THEMES.map((theme) => el("div", { class: "card scene" },
-      miniDesk(withTheme(model, theme, THEME_PICTURE + theme.name)),
-      el("div", { class: "title" }, el("h2", {}, theme.label)),
-      el("p", {}, theme.about),
-      el("div", { class: "wrap" },
-        el("button", { onclick: () => applyTheme(theme) }, `Use ${theme.label}`)))),
+    ...all.filter((t) => !t.own).map(themeCard),
   ];
+}
+
+// ---- Making a style ----
+
+/** A style's colours, and what each is for. */
+const STYLE_COLORS = { wood: "Boards", metal: "Metal or bamboo", accent: "Details",
+  button: "Buttons", icon: "Icons on them", screen: "Behind text (dark)", light: "Headings" };
+const SIGNS = [["skull", "Skull"], ["star", "Star"], ["palm", "Palm"], ["none", "None"]];
+/** The style being made or edited, or null. Its `colors` and `sign` are
+ *  only those that aren't the ones of the style it starts from. */
+let styleDraft = null;
+
+/** The styles one can start from. */
+const bases = () => info.styles.all.filter((s) => s.colors && !s.own);
+const baseOf = (draft) => bases().find((s) => s.name === draft.like) || bases()[0];
+
+/** Starts editing `style`, or a new one without. */
+function editStyle(style) {
+  styleDraft = { name: style?.name ?? null, label: style?.label ?? "", about: style?.about ?? "",
+    like: style?.like ?? bases()[0].name, sign: null, colors: {}, wallpaper: false };
+  if (style) {
+    const base = baseOf(styleDraft);
+    if (style.sign !== base.sign) styleDraft.sign = style.sign;
+    for (const [key, color] of Object.entries(style.colors)) {
+      if (color !== base.colors[key]) styleDraft.colors[key] = color;
+    }
+  }
+  renderPane();
+}
+
+/** A folder's name made from what the user calls the style. */
+function folderName(label) {
+  return label.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
+}
+
+function styleForm() {
+  const draft = styleDraft, base = baseOf(draft);
+  const text = (key, label, props) => el("div", { class: "field" }, el("label", {}, label),
+    el("input", { type: "text", ariaLabel: label, value: draft[key], ...props,
+      oninput: (e) => { draft[key] = e.target.value; ready(); } }));
+  const save = el("button", { class: "primary", onclick: saveStyle }, "Save style");
+  const ready = () => { save.disabled = !(draft.name ?? folderName(draft.label)); };
+  ready();
+  const image = model.image.trim();
+  return el("div", { class: "card" },
+    el("h2", {}, draft.name ? "Edit style" : "New style"),
+    text("label", "Name", { placeholder: "Such as Midnight cabin", maxLength: 60 }),
+    text("about", "What it's like, if you want to say", { maxLength: 120 }),
+    el("h2", {}, "Starts from"),
+    segments(bases().map((s) => [s.name, s.label.replace(/ \(.*/, "")]), draft.like,
+      (v) => { draft.like = v; }),
+    el("h2", {}, "Colours"),
+    Object.entries(STYLE_COLORS).map(([key, label]) => el("label", { class: "check" },
+      el("input", { type: "color", value: draft.colors[key] ?? base.colors[key],
+        oninput: (e) => { draft.colors[key] = e.target.value; } }), label)),
+    el("h2", {}, "Sign"),
+    segments(SIGNS, draft.sign ?? base.sign, (v) => { draft.sign = v; }),
+    image && el("label", { class: "check" },
+      el("input", { type: "checkbox", checked: draft.wallpaper,
+        onchange: (e) => { draft.wallpaper = e.target.checked; } }),
+      "Keep a copy of the wallpaper I have now with it"),
+    el("div", { class: "wrap" }, save,
+      el("button", { onclick: () => { styleDraft = null; renderPane(); } }, "Cancel")));
+}
+
+async function saveStyle() {
+  const draft = styleDraft, base = baseOf(draft);
+  const colors = Object.fromEntries(Object.entries(draft.colors)
+    .filter(([key, color]) => color !== base.colors[key]));
+  const name = draft.name ?? folderName(draft.label);
+  const sign = draft.sign && draft.sign !== base.sign ? draft.sign : null;
+  try {
+    const res = await (await api("/api/style/save", JSON.stringify({ name, new: !draft.name,
+      wallpaper: draft.wallpaper ? model.image.trim() : null,
+      style: { name: draft.label.trim() || name, about: draft.about.trim() || null,
+        like: draft.like, sign, colors: Object.keys(colors).length ? colors : null } }))).json();
+    if (!res.ok) throw new Error(res.error);
+    styleDraft = null;
+    banner("");
+  } catch (e) {
+    banner(`Style not saved as it should be: ${e.message}`);
+  }
+  await reloadStyles();
+}
+
+/** Asks for the looks again, and draws them. */
+async function reloadStyles() {
+  try {
+    const fresh = await (await api("/api/info")).json();
+    if (!fresh.error) info = fresh;
+  } catch (e) {
+    banner("Can't list the styles: " + e.message);
+  }
+  for (const path of Object.keys(pictures)) {
+    if (path.startsWith("Styles\\")) delete pictures[path];
+  }
+  render();
+  previewKey = "";
+  schedulePreview();
+}
+
+async function openStyle(name) {
+  const res = await (await api("/api/style/open", name)).json();
+  if (!res.ok) banner(res.error);
 }
 
 function paneScenes() {

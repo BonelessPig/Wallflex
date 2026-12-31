@@ -5,6 +5,8 @@
 //! So do three made of boards: see `rustic.rs`.
 
 use super::book::ICON;
+use super::own::{self, Own};
+use super::rustic::Boards;
 use super::{Action, Align, INK, Pen, deco, rustic, whole};
 use crate::canvas::{Area, Paint, mix};
 use crate::color::{Rgb, rgb};
@@ -24,6 +26,8 @@ pub enum Gel {
     West,
     /// A hut on the beach: driftwood and bamboo.
     Beach,
+    /// One someone made, from one of the last three.
+    Own(&'static Own),
 }
 
 /// A colour of plastic: where it's lit, on the whole, and in the shade.
@@ -171,7 +175,7 @@ pub const BUTTON_SIZE: (f64, f64) = (BUTTON.0, BUTTON.0);
 
 impl Gel {
     /// Each of them.
-    pub const ALL: [Self; 6] = [
+    pub const BUILT_IN: [Self; 6] = [
         Self::Jelly,
         Self::Brat,
         Self::Deco,
@@ -189,46 +193,74 @@ impl Gel {
             Self::Pirate => ("pirate", "Pirate (timber and rope)"),
             Self::West => ("west", "Wild West (barn wood and leather)"),
             Self::Beach => ("beach", "Beach (bamboo and straw)"),
+            Self::Own(own) => (&own.name, &own.label),
         }
+    }
+
+    /// Every one there is: the built-in ones, then those people made.
+    pub fn all() -> Vec<Self> {
+        let own = own::all().into_iter().map(Self::Own);
+        Self::BUILT_IN.into_iter().chain(own).collect()
     }
 
     /// The one the config calls `style`, if there is one.
     pub fn named(style: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|gel| gel.names().0 == style)
+        Self::all().into_iter().find(|gel| gel.names().0 == style)
+    }
+
+    /// What it's like, in a line, for the settings app.
+    pub fn about(self) -> &'static str {
+        match self {
+            Self::Jelly => "See-through electronics in candy colours",
+            Self::Brat => "Lime, black and pink, from the cyber 2000s",
+            Self::Deco => "Lacquer, brass and emerald, from the 1920s",
+            Self::Pirate => "Timber, rope and brass, on a moonlit sea",
+            Self::West => "Barn wood, leather and tin stars, at sunset",
+            Self::Beach => "Bamboo, straw and seashells, on holiday",
+            Self::Own(own) => &own.about,
+        }
+    }
+
+    /// What it's made of, if that's boards.
+    pub fn boards(self) -> Option<&'static Boards> {
+        rustic::of(self)
     }
 
     /// The colour of something that's `own` when it's candy.
     pub fn tint(self, own: Tint) -> Tint {
         match self {
-            Self::Jelly => own,
             Self::Brat => LIME,
             Self::Deco => deco::BRASS,
-            Self::Pirate => rustic::PIRATE.wood,
-            Self::West => rustic::WEST.wood,
-            Self::Beach => rustic::BEACH.wood,
+            _ => self.boards().map_or(own, |boards| boards.wood),
         }
     }
 
     /// The colour of a screen set in plastic of this tint.
     pub fn screen(self, tint: Tint) -> Rgb {
         match self {
-            Self::Jelly => mix(tint.deep, Rgb::BLACK, SCREEN_SHADE),
             Self::Brat => NIGHT,
             Self::Deco => deco::LACQUER,
-            Self::Pirate => rustic::PIRATE.screen,
-            Self::West => rustic::WEST.screen,
-            Self::Beach => rustic::BEACH.screen,
+            _ => match self.boards() {
+                Some(boards) => boards.screen,
+                None => mix(tint.deep, Rgb::BLACK, SCREEN_SHADE),
+            },
         }
     }
 
     /// The colour of what's printed on the plastic.
     pub fn print(self) -> Rgb {
         match self {
-            Self::Jelly => INK,
             Self::Brat | Self::Deco => NIGHT,
-            Self::Pirate => rustic::PIRATE.button.1,
-            Self::West => rustic::WEST.button.1,
-            Self::Beach => rustic::BEACH.button.1,
+            _ => self.boards().map_or(INK, |boards| boards.button.1),
+        }
+    }
+
+    /// The colour of what stands out on its screens.
+    pub fn light(self) -> Rgb {
+        match self {
+            Self::Brat => LIME.body,
+            Self::Deco => deco::BRASS.body,
+            _ => self.boards().map_or(TANGERINE.body, |boards| boards.light),
         }
     }
 }
@@ -392,7 +424,7 @@ fn draw_sign(pen: &mut Pen<'_, '_>, gel: Gel, (x, y): (f64, f64)) {
             pen.text_in(color, foot, words, 1.0, Align::Center, "brat");
         }
         Gel::Deco => deco::draw_sun(pen, (x, y)),
-        Gel::Pirate | Gel::West | Gel::Beach => {
+        Gel::Pirate | Gel::West | Gel::Beach | Gel::Own(_) => {
             if let Some(boards) = rustic::of(gel) {
                 rustic::draw_sign(pen, (x, y), pear, boards);
             }
@@ -472,7 +504,7 @@ mod tests {
 
     #[test]
     fn go_by_name() {
-        for gel in Gel::ALL {
+        for gel in Gel::BUILT_IN {
             assert_eq!(Gel::named(gel.names().0), Some(gel));
         }
         assert_eq!(Gel::named("hologram"), None);

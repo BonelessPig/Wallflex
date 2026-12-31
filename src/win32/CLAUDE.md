@@ -5,7 +5,9 @@
   of `Progman`, directly below `SHELLDLL_DefView`) and **Classic**
   (surfaces inside the wallpaper `WorkerW`). Undocumented; message
   `0x052C` with wParam `0xD` asks Explorer to split.
-- `app.rs`: hidden controller window and message loop. A sensor
+- `app.rs`: hidden controller window and message loop (`app/tvs.rs` works
+  the TVs, `app/looks.rs` loads pictures and `app/pace.rs` runs the
+  timers). A sensor
   tick every 0.5 s: the CPU and network every tick (repainting only
   their blocks), the GPUs, RAM, SSDs and a config-file change check
   every other tick. The CPU and GPU counters are separate PDH

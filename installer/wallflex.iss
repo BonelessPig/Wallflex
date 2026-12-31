@@ -91,6 +91,7 @@ Source: "..\target\release\{#ReaderExe}"; DestDir: "{app}"; \
 Source: "..\target\release\{#PlayerExe}"; DestDir: "{app}"; \
   Components: player; Flags: ignoreversion
 Source: "..\docs\SETUP.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\docs\STYLES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\config.default.toml"; DestDir: "{app}"; \
   DestName: "config.example.toml"; Flags: ignoreversion
 Source: "..\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion

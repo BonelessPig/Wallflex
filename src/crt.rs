@@ -10,56 +10,27 @@ use serde::Deserialize;
 
 use crate::canvas::Area;
 use crate::image::Image;
-use crate::skin::{self, Choice, Kind, Spot, area, scaled, spot};
+use crate::skin::{
+    self, Choice, Dress, Kind, Spot, area, built_in, scaled, spot,
+};
 
 /// The monitors' kind.
-const KIND: Kind = Kind {
+pub const KIND: Kind = Kind {
+    part: "monitor",
     what: "monitor",
     folder: "Monitors",
     built_in: &BUILT_IN,
 };
 /// The built-in monitors: name, description file and picture.
 const BUILT_IN: [skin::BuiltIn; 8] = [
-    (
-        "crt",
-        include_str!("../assets/monitors/crt.toml"),
-        include_bytes!("../assets/monitors/crt.png"),
-    ),
-    (
-        "hologram",
-        include_str!("../assets/monitors/hologram.toml"),
-        include_bytes!("../assets/monitors/hologram.png"),
-    ),
-    (
-        "jelly",
-        include_str!("../assets/monitors/jelly.toml"),
-        include_bytes!("../assets/monitors/jelly.png"),
-    ),
-    (
-        "brat",
-        include_str!("../assets/monitors/brat.toml"),
-        include_bytes!("../assets/monitors/brat.png"),
-    ),
-    (
-        "deco",
-        include_str!("../assets/monitors/deco.toml"),
-        include_bytes!("../assets/monitors/deco.png"),
-    ),
-    (
-        "pirate",
-        include_str!("../assets/monitors/pirate.toml"),
-        include_bytes!("../assets/monitors/pirate.png"),
-    ),
-    (
-        "west",
-        include_str!("../assets/monitors/west.toml"),
-        include_bytes!("../assets/monitors/west.png"),
-    ),
-    (
-        "beach",
-        include_str!("../assets/monitors/beach.toml"),
-        include_bytes!("../assets/monitors/beach.png"),
-    ),
+    built_in!("monitors", "crt"),
+    built_in!("monitors", "hologram"),
+    built_in!("monitors", "jelly"),
+    built_in!("monitors", "brat"),
+    built_in!("monitors", "deco"),
+    built_in!("monitors", "pirate"),
+    built_in!("monitors", "west"),
+    built_in!("monitors", "beach"),
 ];
 /// How much bigger than it is a picture may be shown.
 const ENLARGE_MAX: u32 = 2;
@@ -71,6 +42,8 @@ pub struct Source {
     pub spec: Spec,
     /// The PNG file.
     pub png: Cow<'static, [u8]>,
+    /// What a style someone made changes on it.
+    pub dress: Option<Dress>,
 }
 
 /// What's where on a monitor, in design units.
@@ -189,9 +162,16 @@ impl Spec {
 ///
 /// What's wrong with it, ready to show the user.
 pub fn load(choice: &Choice) -> Result<Source, String> {
-    choice.load(&KIND, |text, png| {
-        let spec = parse(text, &png)?;
-        Ok(Source { spec, png })
+    choice.load(&KIND, |files| {
+        let mut spec = parse(&files.text, &files.png)?;
+        if let Some(dress) = &files.dress {
+            spec.label.clone_from(&dress.own.label);
+        }
+        Ok(Source {
+            spec,
+            png: files.png,
+            dress: files.dress,
+        })
     })
 }
 

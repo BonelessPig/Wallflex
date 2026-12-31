@@ -35,6 +35,9 @@ fork's core and the Workshop authors' files are not licensed to copy.
 - No magic numbers: named constants.
 - Lines: aim for 80 characters, never over 100.
 
+`cargo test` doesn't rebuild `target\debug\wallflex.exe`: `cargo build`
+before trying anything with it.
+
 Run before calling work done:
 
 ```
@@ -72,6 +75,9 @@ Rules that cut across all of it:
   `paint.rs`). The cost is pixels blended, not the number of paints.
 - The mouse hook runs on its own thread; never move it to the UI thread.
 - Layouts are in design units: 1 unit = 0.1% of the monitor's height.
+- A look for every widget is a `Gel` (`src/widgets/gel.rs`); lists of looks
+  are built from it, so never write one out. Styles people make are data
+  (`src/widgets/own.rs`, `docs/STYLES.md`).
 - A new widget kind touches `Widget` in `src/widgets.rs`, `parse_widget`
   in `src/config.rs`, `preview_all` in `src/main.rs`, and `KINDS`,
   `GUESS` and `LOOKS` in `ui.html`; the compiler finds the rest.

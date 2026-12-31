@@ -1352,7 +1352,7 @@ fn f64_to_index(value: f64) -> usize {
     clippy::cast_sign_loss,
     reason = "clamped to 0..=255.5 first, so cutting off the rest rounds"
 )]
-fn unit_to_u8(value: f64) -> u8 {
+pub fn unit_to_u8(value: f64) -> u8 {
     // Not `round`, which is a function call on processors without SSE4.1:
     // four for every pixel blended.
     (unit(value) * 255.0 + HALF) as u8

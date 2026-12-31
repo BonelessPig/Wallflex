@@ -34,19 +34,6 @@ pub enum Look {
 }
 
 impl Look {
-    /// Each of them.
-    pub const ALL: [Self; 9] = [
-        Self::Icon,
-        Self::Book,
-        Self::Hologram,
-        Self::Gel(Gel::Jelly),
-        Self::Gel(Gel::Brat),
-        Self::Gel(Gel::Deco),
-        Self::Gel(Gel::Pirate),
-        Self::Gel(Gel::West),
-        Self::Gel(Gel::Beach),
-    ];
-
     /// The one the config calls `style`, if there is one.
     pub fn named(style: Option<&str>) -> Option<Self> {
         match style {

@@ -1,6 +1,6 @@
 //! The telephones, all pictures: they rattle as they ring.
 
-use super::{Area, Art, area};
+use super::{Area, Art, Picture, area};
 
 /// How one looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,7 +56,10 @@ pub fn art(look: Look) -> Art {
             (include_bytes!("../../../assets/props/flip-phone.png"), FLIP)
         }
     };
-    Art { png, area }
+    Art {
+        png: Picture::BuiltIn(png),
+        area,
+    }
 }
 
 /// The widget's size.

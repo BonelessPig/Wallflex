@@ -6,7 +6,7 @@ use crate::canvas::{Paint, solid};
 use crate::color::Rgb;
 use crate::widgets::Pen;
 use crate::widgets::rustic::{
-    BEACH, PIRATE, WEST, draw_buoy, draw_sign, draw_star, draw_wheel, star,
+    Boards, Trim, draw_buoy, draw_sign, draw_star, draw_wheel, star,
 };
 
 /// Their width and height.
@@ -26,39 +26,48 @@ const SEA: (Rgb, Rgb) = (rgb(0x23, 0xB9, 0xBF), rgb(0xE9, 0xFB, 0xF8));
 /// marks.
 type Dial = ((f64, f64), f64, Rgb, Rgb);
 
+/// Draws the one that goes with these `boards`.
+pub fn draw(pen: &mut Pen<'_, '_>, time: Time, boards: &Boards) {
+    match boards.trim {
+        Trim::Rope => draw_ship(pen, time, boards),
+        Trim::Stitches => draw_sheriff(pen, time, boards),
+        Trim::Bamboo => draw_lifebuoy(pen, time, boards),
+    }
+}
+
 /// Draws the ship's wheel.
-pub fn draw_pirate(pen: &mut Pen<'_, '_>, time: Time) {
-    draw_wheel(pen, CENTRE, (40.0, 60.0, 12.0, 84.0), false);
+fn draw_ship(pen: &mut Pen<'_, '_>, time: Time, boards: &Boards) {
+    draw_wheel(pen, CENTRE, (40.0, 60.0, 12.0, 84.0), boards, false);
     let (paper, ink) = PAPER;
-    pen.circle(CENTRE, 55.0, PIRATE.metal.deep, 1.0);
-    pen.circle(CENTRE, 53.8, PIRATE.metal.body, 1.0);
+    pen.circle(CENTRE, 55.0, boards.metal.deep, 1.0);
+    pen.circle(CENTRE, 53.8, boards.metal.body, 1.0);
     draw_dial(pen, (CENTRE, 50.0, paper, ink));
     for (reach, inner) in [(26.0, 0.3), (36.0, 0.22)] {
         let rose = star(CENTRE, reach, (4, inner));
         pen.polygon(&rose, solid(COMPASS));
     }
-    let red = PIRATE.accent;
+    let red = boards.accent.0;
     let shape = [
         (0.16, 0.5, 5.0, ink),
         (0.16, 0.82, 3.2, ink),
         (0.2, 0.88, 1.3, red),
     ];
     hands(pen, (CENTRE, 50.0), time, shape);
-    dot(pen, CENTRE, 4.4, PIRATE.metal.deep);
-    dot(pen, CENTRE, 3.2, PIRATE.metal.light);
+    dot(pen, CENTRE, 4.4, boards.metal.deep);
+    dot(pen, CENTRE, 3.2, boards.metal.light);
 }
 
 /// Draws the sheriff's star.
-pub fn draw_west(pen: &mut Pen<'_, '_>, time: Time) {
+fn draw_sheriff(pen: &mut Pen<'_, '_>, time: Time, boards: &Boards) {
     let (middle, radius) = STAR;
-    draw_star(pen, middle, radius, false, false);
+    draw_star(pen, middle, radius, boards, false);
     let (paper, ink) = PAPER;
-    pen.circle(middle, 46.0, WEST.metal.deep, 1.0);
-    pen.circle(middle, 44.8, WEST.metal.light, 1.0);
-    pen.circle(middle, 42.0, WEST.wood.deep, 1.0);
+    pen.circle(middle, 46.0, boards.metal.deep, 1.0);
+    pen.circle(middle, 44.8, boards.metal.light, 1.0);
+    pen.circle(middle, 42.0, boards.wood.deep, 1.0);
     draw_dial(pen, (middle, 40.0, paper, ink));
-    draw_sign(pen, (middle.0, middle.1 - 17.0), 5.0, &WEST);
-    let red = WEST.accent;
+    draw_sign(pen, (middle.0, middle.1 - 17.0), 5.0, boards);
+    let red = boards.accent.0;
     let shape: [Hand; 3] = [
         (0.14, 0.52, 4.6, ink),
         (0.14, 0.82, 3.0, ink),
@@ -69,22 +78,22 @@ pub fn draw_west(pen: &mut Pen<'_, '_>, time: Time) {
 }
 
 /// Draws the lifebuoy.
-pub fn draw_beach(pen: &mut Pen<'_, '_>, time: Time) {
+fn draw_lifebuoy(pen: &mut Pen<'_, '_>, time: Time, boards: &Boards) {
     let under = Paint {
         color: Rgb::BLACK,
         alpha: 0.28,
     };
     pen.ring((88.0, 90.0), 68.0, 30.0, under.color, under.alpha);
-    draw_buoy(pen, CENTRE, (83.0, 54.0), false);
+    draw_buoy(pen, CENTRE, (83.0, 54.0), boards, false);
     let (sea, sky) = SEA;
-    draw_dial(pen, (CENTRE, 54.0, sky, BEACH.button.0));
+    draw_dial(pen, (CENTRE, 54.0, sky, boards.button.0));
     // Two waves across the dial's foot.
-    for (top, color) in [(12.0, BEACH.light), (20.0, sea)] {
+    for (top, color) in [(12.0, boards.light), (20.0, sea)] {
         pen.polygon(&wave(top, 36.0), solid(color));
     }
     let sun = (CENTRE.0, CENTRE.1 - 20.0);
     dot(pen, sun, 8.0, rgb(0xFF, 0xD2, 0x4A));
-    let (coral, dark) = (BEACH.accent, BEACH.screen);
+    let (coral, dark) = (boards.accent.0, boards.screen);
     let shape: [Hand; 3] = [
         (0.12, 0.5, 5.6, dark),
         (0.12, 0.78, 3.8, dark),

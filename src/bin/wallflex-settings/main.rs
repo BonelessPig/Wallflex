@@ -20,6 +20,7 @@ mod http;
 mod library;
 mod scenes;
 mod server;
+mod styles;
 mod window;
 
 use std::path::PathBuf;

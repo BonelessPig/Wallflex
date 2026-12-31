@@ -37,39 +37,53 @@ pub enum Look {
     Orbit,
     /// Glowing digits made of segments.
     Segments,
-    /// See-through plastic, its gears showing.
-    Jelly,
-    /// Digits on a lime display.
-    Brat,
     /// A clock with speakers and a pocket player standing in it.
     Dock,
-    /// A stepped tower of lacquer and brass.
-    Deco,
-    /// A ship's wheel.
-    Pirate,
-    /// A sheriff's star.
-    West,
-    /// A lifebuoy.
-    Beach,
+    /// The one that goes with this look.
+    Gel(Gel),
 }
 
 impl Look {
-    /// Every one, the usual one first.
-    pub const ALL: [Self; 13] = [
+    /// Those of no other widget's look, the usual one first.
+    const ONLY_CLOCKS: [Self; 7] = [
         Self::Walnut,
         Self::Sunburst,
         Self::Flip,
         Self::Hologram,
         Self::Orbit,
         Self::Segments,
-        Self::Jelly,
-        Self::Brat,
         Self::Dock,
-        Self::Deco,
-        Self::Pirate,
-        Self::West,
-        Self::Beach,
     ];
+
+    /// The built-in ones, the usual one first.
+    pub fn built_in() -> Vec<Self> {
+        let gels = Gel::BUILT_IN.into_iter().map(Self::Gel);
+        Self::ONLY_CLOCKS.into_iter().chain(gels).collect()
+    }
+
+    /// Every one, with what the config calls it and what the settings app
+    /// does, the usual one first.
+    pub fn all() -> Vec<((&'static str, &'static str), Self)> {
+        let gels = Gel::all().into_iter();
+        let gels = gels.map(|gel| (gel.names(), Self::of(gel)));
+        let clocks = Self::ONLY_CLOCKS.into_iter();
+        clocks
+            .map(|look| (look.names(), look))
+            .chain(gels)
+            .collect()
+    }
+
+    /// The one that goes with `gel`: its own, or the one a style someone
+    /// made asks for.
+    fn of(gel: Gel) -> Self {
+        let other = match gel {
+            Gel::Own(own) => own.look("clock"),
+            _ => None,
+        };
+        let known = |look: &Self| Some(look.names().0) == other;
+        let found = Self::built_in().into_iter().find(known);
+        found.unwrap_or(Self::Gel(gel))
+    }
 
     /// What the config calls it, and what the settings app does.
     pub fn names(self) -> (&'static str, &'static str) {
@@ -80,13 +94,8 @@ impl Look {
             Self::Hologram => ("hologram", "Hologram (futuristic)"),
             Self::Orbit => ("orbit", "Orbiting planets (futuristic)"),
             Self::Segments => ("segments", "Neon segments (futuristic)"),
-            Self::Jelly => Gel::Jelly.names(),
-            Self::Brat => Gel::Brat.names(),
             Self::Dock => ("dock", "Player dock (2000s)"),
-            Self::Deco => Gel::Deco.names(),
-            Self::Pirate => Gel::Pirate.names(),
-            Self::West => Gel::West.names(),
-            Self::Beach => Gel::Beach.names(),
+            Self::Gel(gel) => gel.names(),
         }
     }
 
@@ -95,7 +104,9 @@ impl Look {
         match style {
             None | Some(crate::skin::NONE) => Some(Self::default()),
             Some(style) => {
-                Self::ALL.into_iter().find(|look| look.names().0 == style)
+                let all = Self::all().into_iter();
+                all.map(|(names, look)| (names.0, look))
+                    .find_map(|(name, look)| (name == style).then_some(look))
             }
         }
     }
@@ -159,11 +170,11 @@ pub fn size(look: Look) -> (f64, f64) {
         Look::Flip => digital::FLIP_SIZE,
         Look::Hologram => glow::HOLOGRAM_SIZE,
         Look::Orbit => glow::ORBIT_SIZE,
-        Look::Segments | Look::Brat => digital::SEGMENTS_SIZE,
-        Look::Jelly => jelly::SIZE,
+        Look::Segments | Look::Gel(Gel::Brat) => digital::SEGMENTS_SIZE,
+        Look::Gel(Gel::Jelly) => jelly::SIZE,
         Look::Dock => dock::SIZE,
-        Look::Deco => deco::SIZE,
-        Look::Pirate | Look::West | Look::Beach => rustic::SIZE,
+        Look::Gel(Gel::Deco) => deco::SIZE,
+        Look::Gel(_) => rustic::SIZE,
     }
 }
 
@@ -184,7 +195,9 @@ pub fn changed(look: Look, from: Time, to: Time) -> Option<Area> {
         // Only the seconds moved on, and these don't show them, or only
         // in one place.
         Look::Flip if ticked == to => None,
-        Look::Segments | Look::Brat if ticked == to => Some(digital::SECONDS),
+        Look::Segments | Look::Gel(Gel::Brat) if ticked == to => {
+            Some(digital::SECONDS)
+        }
         Look::Dock if ticked == to => Some(dock::SECONDS),
         _ => Some(all),
     }
@@ -199,13 +212,17 @@ pub fn draw(pen: &mut Pen<'_, '_>, look: Look, time: Time) {
         Look::Hologram => glow::draw_hologram(pen, time),
         Look::Orbit => glow::draw_orbit(pen, time),
         Look::Segments => digital::draw_segments(pen, time, &digital::NEON),
-        Look::Brat => digital::draw_segments(pen, time, &digital::LCD),
-        Look::Jelly => jelly::draw(pen, time),
+        Look::Gel(Gel::Brat) => {
+            digital::draw_segments(pen, time, &digital::LCD);
+        }
+        Look::Gel(Gel::Jelly) => jelly::draw(pen, time),
         Look::Dock => dock::draw(pen, time),
-        Look::Deco => deco::draw(pen, time),
-        Look::Pirate => rustic::draw_pirate(pen, time),
-        Look::West => rustic::draw_west(pen, time),
-        Look::Beach => rustic::draw_beach(pen, time),
+        Look::Gel(Gel::Deco) => deco::draw(pen, time),
+        Look::Gel(gel) => {
+            if let Some(boards) = gel.boards() {
+                rustic::draw(pen, time, boards);
+            }
+        }
     }
 }
 
@@ -319,14 +336,14 @@ mod tests {
         assert_eq!(Look::named(None), Some(Look::Walnut));
         assert_eq!(Look::named(Some("none")), Some(Look::Walnut));
         assert_eq!(Look::named(Some("cuckoo")), None);
-        for look in Look::ALL {
+        for look in Look::built_in() {
             assert_eq!(Look::named(Some(look.names().0)), Some(look));
         }
     }
 
     #[test]
     fn every_look_shows_the_seconds_or_minutes_pass() {
-        for look in Look::ALL {
+        for look in Look::built_in() {
             let (wide, tall) = size(look);
             let side = 220;
             assert!(wide <= 220.0 && tall <= 220.0);

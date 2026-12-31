@@ -1106,13 +1106,15 @@ fn parse_widget(
         ("settings", None) => {
             Widget::Settings(book_look(raw.style.as_deref())?)
         }
-        ("camera", None) => Widget::Camera(
-            CameraLook::named(raw.style.as_deref())
-                .ok_or_else(|| bad_style(&["none", "hologram"]))?,
-        ),
+        ("camera", None) => {
+            Widget::Camera(CameraLook::named(raw.style.as_deref()).ok_or_else(
+                || bad_style(raw.style.as_deref(), &["none", "hologram"]),
+            )?)
+        }
         ("weather", None) => Widget::Weather(
-            WeatherLook::named(raw.style.as_deref())
-                .ok_or_else(|| bad_style(&["newspaper", "hologram"]))?,
+            WeatherLook::named(raw.style.as_deref()).ok_or_else(|| {
+                bad_style(raw.style.as_deref(), &["newspaper", "hologram"])
+            })?,
         ),
         ("youtube", None) => {
             let width = raw.width.unwrap_or(YOUTUBE_DEFAULT_WIDTH);
@@ -1173,16 +1175,18 @@ fn parse_widget(
     })
 }
 
-/// Says that a `style` is none of `own` nor of the looks every widget has.
-fn bad_style(own: &[&str]) -> String {
-    let all = crate::widgets::Gel::ALL.map(|gel| gel.names().0);
-    format!("style isn't one of: {}", [own, &all].concat().join(", "))
+/// Says that `style` is none of `own` nor of the looks every widget has.
+fn bad_style(style: Option<&str>, own: &[&str]) -> String {
+    let gels = crate::widgets::Gel::all().into_iter();
+    let mut all = own.to_vec();
+    all.extend(gels.map(|gel| gel.names().0));
+    crate::widgets::not_a_style(style.unwrap_or_default(), &all)
 }
 
 /// The look a guides or settings widget's `style` asks for.
 fn book_look(style: Option<&str>) -> Result<BookLook, String> {
     BookLook::named(style)
-        .ok_or_else(|| bad_style(&["none", "book", "hologram"]))
+        .ok_or_else(|| bad_style(style, &["none", "book", "hologram"]))
 }
 
 /// The widget showing `content` with this `style`: plain, or on a pane.
@@ -1190,10 +1194,8 @@ fn paned(content: Content, style: Option<&str>) -> Result<Widget, String> {
     match style {
         None | Some(crate::skin::NONE) => Ok(content.widget()),
         Some(style) => {
-            let glass = Glass::named(style).ok_or_else(|| {
-                let names = Glass::ALL.map(Glass::name);
-                format!("style isn't one of: none, {}", names.join(", "))
-            })?;
+            let glass = Glass::named(style)
+                .ok_or_else(|| bad_style(Some(style), &["none", "hologram"]))?;
             Ok(Widget::Pane(content, glass))
         }
     }
@@ -1202,8 +1204,9 @@ fn paned(content: Content, style: Option<&str>) -> Result<Widget, String> {
 /// The look a clock's `style` asks for.
 fn clock_look(style: Option<&str>) -> Result<ClockLook, String> {
     ClockLook::named(style).ok_or_else(|| {
-        let names = ClockLook::ALL.map(|look| look.names().0);
-        format!("style isn't one of: {}", names.join(", "))
+        let all = ClockLook::all().into_iter();
+        let names: Vec<_> = all.map(|((name, _), _)| name).collect();
+        crate::widgets::not_a_style(style.unwrap_or_default(), &names)
     })
 }
 
@@ -1639,7 +1642,7 @@ x = 5";
             let name = format!("kind = \"{name}\"\n");
             let on = kind(&(name.clone() + pane));
             assert_eq!(on, Ok(Widget::Pane(content, Glass::Hologram)));
-            for glass in Glass::ALL {
+            for glass in Glass::all() {
                 let style = format!("style = \"{}\"", glass.name());
                 let on = kind(&(name.clone() + &style));
                 assert_eq!(on, Ok(Widget::Pane(content, glass)));

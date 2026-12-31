@@ -2,11 +2,14 @@
 //! off, a mug to sip from, books that hold notes, and a telephone. Each
 //! keeps its own state by where it is.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use super::own::{self, Own};
 use super::{Action, Pen};
 use crate::canvas::{Area, area};
 use crate::color::{Rgb, rgb};
@@ -23,17 +26,23 @@ pub use lamp::Look as Lamp;
 pub use mug::Look as Mug;
 pub use phone::Look as Phone;
 
+/// The style someone made that one's picture is in, if any.
+type Dress = Option<&'static Own>;
+/// A thing, with the config's kind and style for it, and what the settings
+/// app calls it.
+pub type Listed = (Prop, &'static str, &'static str, &'static str);
+
 /// One of the things.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Prop {
     /// A light.
-    Lamp(Lamp),
+    Lamp(Lamp, Dress),
     /// Something to drink from.
-    Mug(Mug),
+    Mug(Mug, Dress),
     /// Books, or crystals, each with a note in it.
     Books(Books),
     /// A telephone.
-    Phone(Phone),
+    Phone(Phone, Dress),
 }
 
 /// How long it rings, in seconds.
@@ -51,53 +60,288 @@ const FILL: f64 = 0.8;
 /// Differences too small to see.
 const SETTLED: f64 = 0.001;
 
+/// A PNG file.
+#[derive(Clone, Debug)]
+pub enum Picture {
+    /// One that's built in.
+    BuiltIn(&'static [u8]),
+    /// One someone made.
+    Own(PathBuf),
+}
+
+impl Picture {
+    /// Whether it's built in.
+    pub fn is_built_in(&self) -> bool {
+        matches!(self, Self::BuiltIn(_))
+    }
+
+    /// The file's bytes.
+    ///
+    /// # Errors
+    ///
+    /// Why it can't be read.
+    pub fn read(&self) -> Result<Cow<'static, [u8]>, String> {
+        match self {
+            Self::BuiltIn(png) => Ok(Cow::Borrowed(png)),
+            Self::Own(path) => std::fs::read(path)
+                .map(Cow::Owned)
+                .map_err(|e| format!("can't read {}: {e}", path.display())),
+        }
+    }
+}
+
+/// Where a picture of this `size` goes to stand in the middle of `area`,
+/// as big as fits.
+fn standing((wide, tall): (u32, u32), area: Area) -> Area {
+    let (wide, tall) = (f64::from(wide.max(1)), f64::from(tall.max(1)));
+    let (across, down) = (area.x1 - area.x0, area.y1 - area.y0);
+    let scale = (across / wide).min(down / tall);
+    let left = area.x0 + (across - wide * scale) / 2.0;
+    Area {
+        x0: left,
+        y0: area.y1 - tall * scale,
+        x1: left + wide * scale,
+        y1: area.y1,
+    }
+}
+
 /// A drawn picture and where it goes in its widget, in units.
-#[derive(Clone, Copy)]
 pub struct Art {
     /// The PNG file.
-    pub png: &'static [u8],
+    pub png: Picture,
     /// Where it goes.
     pub area: Area,
 }
 
 impl Prop {
-    /// Each of them, with the config's kind and style for it.
-    pub const ALL: [(Self, &'static str, &'static str); 34] = [
-        (Self::Lamp(Lamp::Banker), "lamp", NONE),
-        (Self::Lamp(Lamp::Ring), "lamp", "ring"),
-        (Self::Lamp(Lamp::Tube), "lamp", "tube"),
-        (Self::Lamp(Lamp::Terrarium), "lamp", "terrarium"),
-        (Self::Lamp(Lamp::Lava), "lamp", "jelly"),
-        (Self::Lamp(Lamp::Plasma), "lamp", "brat"),
-        (Self::Lamp(Lamp::Fan), "lamp", "deco"),
-        (Self::Lamp(Lamp::Lantern), "lamp", "pirate"),
-        (Self::Lamp(Lamp::Oil), "lamp", "west"),
-        (Self::Lamp(Lamp::Pineapple), "lamp", "beach"),
-        (Self::Mug(Mug::Mug), "mug", NONE),
-        (Self::Mug(Mug::Cup), "mug", "hologram"),
-        (Self::Mug(Mug::Tumbler), "mug", "jelly"),
-        (Self::Mug(Mug::Lime), "mug", "brat"),
-        (Self::Mug(Mug::Coupe), "mug", "deco"),
-        (Self::Mug(Mug::Tankard), "mug", "pirate"),
-        (Self::Mug(Mug::Tin), "mug", "west"),
-        (Self::Mug(Mug::Coconut), "mug", "beach"),
-        (Self::Books(Books::Row), "books", NONE),
-        (Self::Books(Books::Pile), "books", "pile"),
-        (Self::Books(Books::Crystals), "books", "crystals"),
-        (Self::Books(Books::Cases), "books", "jelly"),
-        (Self::Books(Books::Stack), "books", "brat"),
-        (Self::Books(Books::Deco), "books", "deco"),
-        (Self::Books(Books::Bottles), "books", "pirate"),
-        (Self::Books(Books::Ledgers), "books", "west"),
-        (Self::Books(Books::Boards), "books", "beach"),
-        (Self::Phone(Phone::Rotary), "phone", NONE),
-        (Self::Phone(Phone::Clear), "phone", "jelly"),
-        (Self::Phone(Phone::Flip), "phone", "brat"),
-        (Self::Phone(Phone::Ivory), "phone", "deco"),
-        (Self::Phone(Phone::Bell), "phone", "pirate"),
-        (Self::Phone(Phone::Candlestick), "phone", "west"),
-        (Self::Phone(Phone::Shell), "phone", "beach"),
+    /// Each that's built in.
+    pub const ALL: [Listed; 34] = [
+        (
+            Self::Lamp(Lamp::Banker, None),
+            "lamp",
+            NONE,
+            "Banker's lamp (retro)",
+        ),
+        (
+            Self::Lamp(Lamp::Ring, None),
+            "lamp",
+            "ring",
+            "Ring of light (futuristic)",
+        ),
+        (
+            Self::Lamp(Lamp::Tube, None),
+            "lamp",
+            "tube",
+            "Glass tube (futuristic)",
+        ),
+        (
+            Self::Lamp(Lamp::Terrarium, None),
+            "lamp",
+            "terrarium",
+            "Plant under a dome (futuristic)",
+        ),
+        (
+            Self::Lamp(Lamp::Lava, None),
+            "lamp",
+            "jelly",
+            "Lava lamp (2000s)",
+        ),
+        (
+            Self::Lamp(Lamp::Plasma, None),
+            "lamp",
+            "brat",
+            "Plasma ball (2000s cyber)",
+        ),
+        (
+            Self::Lamp(Lamp::Fan, None),
+            "lamp",
+            "deco",
+            "Fan of glass (Art Deco)",
+        ),
+        (
+            Self::Lamp(Lamp::Lantern, None),
+            "lamp",
+            "pirate",
+            "Ship's lantern (pirate)",
+        ),
+        (
+            Self::Lamp(Lamp::Oil, None),
+            "lamp",
+            "west",
+            "Oil lamp (Wild West)",
+        ),
+        (
+            Self::Lamp(Lamp::Pineapple, None),
+            "lamp",
+            "beach",
+            "Pineapple (beach)",
+        ),
+        (Self::Mug(Mug::Mug, None), "mug", NONE, "Coffee mug (retro)"),
+        (
+            Self::Mug(Mug::Cup, None),
+            "mug",
+            "hologram",
+            "Glowing cup (futuristic)",
+        ),
+        (
+            Self::Mug(Mug::Tumbler, None),
+            "mug",
+            "jelly",
+            "Pink fizz (2000s)",
+        ),
+        (
+            Self::Mug(Mug::Lime, None),
+            "mug",
+            "brat",
+            "Lime cup (2000s cyber)",
+        ),
+        (
+            Self::Mug(Mug::Coupe, None),
+            "mug",
+            "deco",
+            "Champagne (Art Deco)",
+        ),
+        (
+            Self::Mug(Mug::Tankard, None),
+            "mug",
+            "pirate",
+            "Tankard of ale (pirate)",
+        ),
+        (
+            Self::Mug(Mug::Tin, None),
+            "mug",
+            "west",
+            "Tin cup of coffee (Wild West)",
+        ),
+        (
+            Self::Mug(Mug::Coconut, None),
+            "mug",
+            "beach",
+            "Coconut (beach)",
+        ),
+        (Self::Books(Books::Row), "books", NONE, "Standing (retro)"),
+        (
+            Self::Books(Books::Pile),
+            "books",
+            "pile",
+            "In a pile (retro)",
+        ),
+        (
+            Self::Books(Books::Crystals),
+            "books",
+            "crystals",
+            "Crystals (futuristic)",
+        ),
+        (
+            Self::Books(Books::Cases),
+            "books",
+            "jelly",
+            "Candy disc cases (2000s)",
+        ),
+        (
+            Self::Books(Books::Stack),
+            "books",
+            "brat",
+            "Stack of discs (2000s cyber)",
+        ),
+        (
+            Self::Books(Books::Deco),
+            "books",
+            "deco",
+            "Patterned spines (Art Deco)",
+        ),
+        (
+            Self::Books(Books::Bottles),
+            "books",
+            "pirate",
+            "Messages in bottles (pirate)",
+        ),
+        (
+            Self::Books(Books::Ledgers),
+            "books",
+            "west",
+            "Leather ledgers (Wild West)",
+        ),
+        (
+            Self::Books(Books::Boards),
+            "books",
+            "beach",
+            "Surfboards (beach)",
+        ),
+        (
+            Self::Phone(Phone::Rotary, None),
+            "phone",
+            NONE,
+            "Rotary (retro)",
+        ),
+        (
+            Self::Phone(Phone::Clear, None),
+            "phone",
+            "jelly",
+            "See-through (2000s)",
+        ),
+        (
+            Self::Phone(Phone::Flip, None),
+            "phone",
+            "brat",
+            "Flip phone (2000s cyber)",
+        ),
+        (
+            Self::Phone(Phone::Ivory, None),
+            "phone",
+            "deco",
+            "Ivory and brass (Art Deco)",
+        ),
+        (
+            Self::Phone(Phone::Bell, None),
+            "phone",
+            "pirate",
+            "Ship's bell (pirate)",
+        ),
+        (
+            Self::Phone(Phone::Candlestick, None),
+            "phone",
+            "west",
+            "Candlestick (Wild West)",
+        ),
+        (
+            Self::Phone(Phone::Shell, None),
+            "phone",
+            "beach",
+            "Seashell (beach)",
+        ),
     ];
+
+    /// Every one there is: those, then the ones in styles people made.
+    pub fn all() -> Vec<Listed> {
+        let mut all = Self::ALL.to_vec();
+        for own in own::all() {
+            let like = own.like.names().0;
+            let from = Self::ALL.iter().filter(|(.., style, _)| *style == like);
+            all.extend(from.map(|(prop, kind, ..)| {
+                (prop.in_style(kind, own), *kind, &*own.name, &*own.label)
+            }));
+        }
+        all
+    }
+
+    /// The one of this `kind` that's in the style `own`, which starts from
+    /// this one.
+    fn in_style(self, kind: &str, own: &'static Own) -> Self {
+        let other = own.look(kind).filter(|_| own.picture(kind).is_none());
+        let found = other.and_then(|name| {
+            Self::ALL
+                .iter()
+                .find(|(_, k, s, _)| (*k, *s) == (kind, name))
+        });
+        match (found, self) {
+            (Some((prop, ..)), _) => *prop,
+            (None, Self::Lamp(look, _)) => Self::Lamp(look, Some(own)),
+            (None, Self::Mug(look, _)) => Self::Mug(look, Some(own)),
+            (None, Self::Phone(look, _)) => Self::Phone(look, Some(own)),
+            (None, books @ Self::Books(_)) => books,
+        }
+    }
 
     /// The one the config calls this; `None` if it isn't one of these
     /// kinds.
@@ -106,38 +350,67 @@ impl Prop {
         style: Option<&str>,
     ) -> Option<Result<Self, String>> {
         let style = style.unwrap_or(NONE);
-        let of_kind = || Self::ALL.iter().filter(|(_, k, _)| *k == kind);
-        of_kind().next()?;
-        let found = of_kind().find(|(_, _, s)| *s == style);
+        let mut of_kind = Self::all();
+        of_kind.retain(|(_, k, ..)| *k == kind);
+        if of_kind.is_empty() {
+            return None;
+        }
+        let found = of_kind.iter().find(|(.., s, _)| *s == style);
         Some(found.map(|(prop, ..)| *prop).ok_or_else(|| {
-            let names: Vec<_> = of_kind().map(|(_, _, s)| *s).collect();
-            format!("style isn't one of: {}", names.join(", "))
+            let names: Vec<_> = of_kind.iter().map(|(.., s, _)| *s).collect();
+            own::not_a_style(style, &names)
         }))
     }
 
     /// What the config calls its kind.
     pub fn kind(self) -> &'static str {
-        let found = Self::ALL.iter().find(|(prop, ..)| *prop == self);
-        found.map_or("", |(_, kind, _)| kind)
+        match self {
+            Self::Lamp(..) => "lamp",
+            Self::Mug(..) => "mug",
+            Self::Books(_) => "books",
+            Self::Phone(..) => "phone",
+        }
+    }
+
+    /// The style someone made that it's in, if any.
+    pub fn dress(self) -> Option<&'static Own> {
+        match self {
+            Self::Lamp(_, own) | Self::Mug(_, own) | Self::Phone(_, own) => own,
+            Self::Books(_) => None,
+        }
     }
 
     /// Its picture, unless it's drawn from shapes.
     pub fn art(self) -> Option<Art> {
-        match self {
-            Self::Lamp(look) => Some(lamp::art(look)),
-            Self::Mug(look) => Some(mug::art(look)),
-            Self::Books(_) => None,
-            Self::Phone(look) => Some(phone::art(look)),
-        }
+        let art = match self {
+            Self::Lamp(look, _) => lamp::art(look),
+            Self::Mug(look, _) => mug::art(look),
+            Self::Books(_) => return None,
+            Self::Phone(look, _) => phone::art(look),
+        };
+        let own = self.dress().and_then(|own| own.picture(self.kind()));
+        Some(match own {
+            Some((path, size)) => Art {
+                area: standing(size, art.area),
+                png: Picture::Own(path),
+            },
+            None => art,
+        })
+    }
+
+    /// Whether its picture is its maker's own.
+    fn has_own_picture(self) -> bool {
+        let own = self.dress().and_then(|own| own.picture(self.kind()));
+        own.is_some()
     }
 
     /// Its widget's size in design units.
     pub fn size(self) -> (f64, f64) {
         match self {
-            Self::Lamp(look) => lamp::size(look),
-            Self::Mug(_) => mug::SIZE,
+            Self::Lamp(look, _) => lamp::size(look),
+            Self::Mug(..) => mug::SIZE,
             Self::Books(look) => books::size(look),
-            Self::Phone(look) => phone::size(look),
+            Self::Phone(look, _) => phone::size(look),
         }
     }
 
@@ -274,15 +547,15 @@ impl Props {
             return false;
         };
         match prop {
-            Prop::Lamp(_) => {
+            Prop::Lamp(..) => {
                 if !self.kept.off.remove(&item.place) {
                     self.kept.off.insert(item.place.clone());
                 }
                 true
             }
             // One sip at a time.
-            Prop::Mug(_) if item.sip.is_some() => false,
-            Prop::Mug(_) => {
+            Prop::Mug(..) if item.sip.is_some() => false,
+            Prop::Mug(..) => {
                 let sips = self.kept.sips.get(&item.place).copied();
                 let sips = sips.unwrap_or(0);
                 if sips >= mug::SIPS {
@@ -294,7 +567,7 @@ impl Props {
                 }
                 true
             }
-            Prop::Phone(_) => {
+            Prop::Phone(..) => {
                 // Another click quiets it.
                 item.ring = item.ring.is_none().then_some(0.0);
                 false
@@ -365,13 +638,15 @@ impl Props {
         let item = self.list.get(usize::from(at)).unwrap_or(&as_new);
         let hit = |part| Action::Prop(prop, at, part);
         match prop {
-            Prop::Lamp(look) => {
+            Prop::Lamp(look, _) => {
                 lamp::draw_glow(pen, look, item.light);
                 self.draw_art(pen, prop, 0.0);
-                lamp::draw_light(pen, look, item.light);
+                if !prop.has_own_picture() {
+                    lamp::draw_light(pen, look, item.light);
+                }
                 pen.hit(lamp::body(look), hit(0));
             }
-            Prop::Mug(look) => {
+            Prop::Mug(look, _) => {
                 let image = self.image(pen, prop);
                 mug::draw(pen, look, image, (item.level, item.sip));
                 pen.hit(mug::BODY, hit(0));
@@ -379,7 +654,7 @@ impl Props {
             Prop::Books(look) => {
                 books::draw(pen, look, &item.notes, pointed, hit);
             }
-            Prop::Phone(look) => {
+            Prop::Phone(look, _) => {
                 self.draw_art(pen, prop, item.ring.map_or(0.0, rattle));
                 pen.hit(phone::art(look).area, hit(0));
             }
@@ -461,9 +736,18 @@ mod tests {
     use crate::skin::NONE;
     use crate::widgets::{Action, Dashboard, Widget};
 
-    const LAMP: Prop = Prop::Lamp(Lamp::Banker);
-    const MUG: Prop = Prop::Mug(Mug::Mug);
-    const PHONE: Prop = Prop::Phone(Phone::Rotary);
+    const LAMP: Prop = Prop::Lamp(Lamp::Banker, None);
+    const MUG: Prop = Prop::Mug(Mug::Mug, None);
+    const PHONE: Prop = Prop::Phone(Phone::Rotary, None);
+
+    #[test]
+    fn a_picture_stands_in_the_middle() {
+        let area = crate::canvas::area(10.0, 0.0, 30.0, 40.0);
+        let tall = super::standing((100, 400), area);
+        assert_eq!(tall, crate::canvas::area(15.0, 0.0, 25.0, 40.0));
+        let wide = super::standing((200, 100), area);
+        assert_eq!(wide, crate::canvas::area(10.0, 30.0, 30.0, 40.0));
+    }
 
     fn placed(places: &[&str]) -> Props {
         let mut props = Props::default();
@@ -473,7 +757,7 @@ mod tests {
 
     #[test]
     fn the_config_names_each() {
-        for (prop, kind, style) in Prop::ALL {
+        for (prop, kind, style, _) in Prop::ALL {
             assert_eq!(Prop::named(kind, Some(style)), Some(Ok(prop)));
             assert_eq!(prop.kind(), kind);
         }

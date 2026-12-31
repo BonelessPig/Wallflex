@@ -17,6 +17,7 @@ mod config;
 mod crt;
 mod deck;
 mod discord;
+mod dye;
 mod edid;
 mod geometry;
 #[cfg(test)]
@@ -149,11 +150,19 @@ fn load_settings(options: &Options) -> Result<config::Settings, String> {
         .ok_or("can't find the settings folder (%APPDATA%)")?;
     let text = std::fs::read_to_string(&path)
         .map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    load_styles(options);
     let settings = config::parse(&text).map_err(|e| e.to_string())?;
     Ok(match base_dir(options) {
         Some(folder) => settings.with_base_dir(&folder),
         None => settings,
     })
+}
+
+/// Reads the styles people made.
+fn load_styles(options: &Options) {
+    if let Some(base) = base_dir(options) {
+        widgets::load_styles(&base);
+    }
 }
 
 /// The settings file: `--config`'s, or the default one.
@@ -212,6 +221,7 @@ fn open_site(link: &str) -> ExitCode {
 
 /// `--info`: the monitors, GPUs and TVs, as JSON for the settings app.
 fn info(options: &Options) -> serde_json::Value {
+    load_styles(options);
     let rect = |r: geometry::Rect| {
         serde_json::json!({
             "left": r.left, "top": r.top, "right": r.right, "bottom": r.bottom,
@@ -266,18 +276,59 @@ fn info(options: &Options) -> serde_json::Value {
             serde_json::json!({ "name": name, "label": spec.label })
         })
         .collect();
-    // Going without a style is the first one.
-    let clocks: Vec<_> = widgets::ClockLook::ALL
-        .into_iter()
-        .skip(1)
-        .map(|look| {
-            let (name, label) = look.names();
-            serde_json::json!({ "name": name, "label": label })
-        })
-        .collect();
     serde_json::json!({
         "monitors": monitors, "gpus": gpus, "tvs": tvs, "players": players,
-        "panels": panels, "clocks": clocks,
+        "panels": panels, "looks": looks_info(), "styles": styles_info(),
+    })
+}
+
+/// The looks of the clocks and of the things on the desk, by kind, each
+/// kind's usual one first.
+fn looks_info() -> serde_json::Value {
+    let mut looks = std::collections::BTreeMap::<_, Vec<_>>::new();
+    let clocks = widgets::ClockLook::all().into_iter();
+    let clocks = clocks.map(|((name, label), _)| ("clock", name, label));
+    let props = widgets::Prop::all().into_iter();
+    let props = props.map(|(_, kind, name, label)| (kind, name, label));
+    for (kind, name, label) in clocks.chain(props) {
+        let look = serde_json::json!({ "name": name, "label": label });
+        looks.entry(kind).or_default().push(look);
+    }
+    serde_json::json!(looks)
+}
+
+/// The styles every widget has, and those that don't work.
+fn styles_info() -> serde_json::Value {
+    let hex = |c: color::Rgb| format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b);
+    let style = |gel: widgets::Gel| {
+        let (name, label) = gel.names();
+        // Only those made of boards can be started from.
+        let colors = gel.boards().map(|b| {
+            serde_json::json!({
+                "wood": hex(b.wood.body), "metal": hex(b.metal.body),
+                "screen": hex(b.screen), "light": hex(b.light),
+                "accent": hex(b.accent.0), "button": hex(b.button.0),
+                "icon": hex(b.button.1),
+            })
+        });
+        let own = match gel {
+            widgets::Gel::Own(own) => Some(own),
+            _ => None,
+        };
+        serde_json::json!({
+            "name": name, "label": label, "about": gel.about(),
+            "own": own.is_some(), "colors": colors,
+            "like": own.map(|own| own.like.names().0),
+            "sign": gel.boards().map(|b| b.sign.name()),
+            "wallpaper": own.and_then(widgets::Own::wallpaper),
+        })
+    };
+    let broken = widgets::broken_styles().into_iter().map(
+        |(name, error)| serde_json::json!({ "name": name, "error": error }),
+    );
+    serde_json::json!({
+        "all": widgets::Gel::all().into_iter().map(style).collect::<Vec<_>>(),
+        "broken": broken.collect::<Vec<_>>(),
     })
 }
 
@@ -321,7 +372,7 @@ fn preview_monitor(
 /// Loads the pictures of the things for the desk and shelf, likewise.
 fn preview_props(dashboard: &mut widgets::Dashboard, height: u32) {
     let height = i32::try_from(height).unwrap_or(i32::MAX);
-    let props = widgets::Prop::ALL.into_iter().map(|(prop, ..)| prop);
+    let props = widgets::Prop::all().into_iter().map(|(prop, ..)| prop);
     let art = win32::images::load_props(props, |_, wide| {
         vec![win32::paint::pixels(wide, height)]
     });
@@ -376,6 +427,7 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
         }
         None => None,
     };
+    load_styles(options);
     let mut sensors = win32::sensors::Sensors::new();
     let mut dashboard = widgets::Dashboard::default();
     dashboard.set_time(win32::clock::now());
@@ -469,18 +521,21 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
 /// Most single GPUs `--widget all` saves (`gpu1.bmp` and up).
 const PREVIEW_MAX_GPUS: usize = 8;
 
-/// The ones of `widgets` that can be on a pane, on each, with their names.
+/// The ones of `plain` that can be on a pane, on each, with their names.
 fn on_panes(
-    widgets: &[(String, widgets::Widget)],
+    plain: &[(String, widgets::Widget)],
 ) -> Vec<(String, widgets::Widget)> {
-    let on_pane = |(name, widget): &(String, widgets::Widget)| {
-        let content = widgets::Content::of(*widget)?;
-        Some(widgets::Glass::ALL.map(|glass| {
+    let mut all = Vec::new();
+    for (name, widget) in plain {
+        let Some(content) = widgets::Content::of(*widget) else {
+            continue;
+        };
+        for glass in widgets::Glass::all() {
             let name = format!("{name}-{}", glass.name());
-            (name, widgets::Widget::Pane(content, glass))
-        }))
-    };
-    widgets.iter().filter_map(on_pane).flatten().collect()
+            all.push((name, widgets::Widget::Pane(content, glass)));
+        }
+    }
+    all
 }
 
 /// The guides, settings and camera in the looks of [`widgets::Gel`], and the
@@ -488,7 +543,7 @@ fn on_panes(
 fn preview_gels() -> Vec<(String, widgets::Widget)> {
     use widgets::{BookLook, CameraLook, Gel, Glass, WeatherLook, Widget};
     let mut all = Vec::new();
-    for gel in Gel::ALL {
+    for gel in Gel::all() {
         for (name, widget) in [
             ("guides", Widget::Guides(BookLook::Gel(gel))),
             ("settings", Widget::Settings(BookLook::Gel(gel))),
@@ -497,7 +552,7 @@ fn preview_gels() -> Vec<(String, widgets::Widget)> {
             all.push((format!("{name}-{}", gel.names().0), widget));
         }
     }
-    for glass in Glass::ALL {
+    for glass in Glass::all() {
         let widget = Widget::Weather(WeatherLook::Pane(glass));
         all.push((format!("weather-{}", glass.name()), widget));
     }
@@ -573,16 +628,18 @@ fn preview_all(
     }
     all.extend(preview_gels());
     preview_props(dashboard, height);
-    all.extend(widgets::Prop::ALL.map(|(prop, kind, style)| {
-        let name = match style {
-            skin::NONE => kind.to_owned(),
-            style => format!("{kind}-{style}"),
-        };
-        (name, Widget::Prop(prop, 0))
-    }));
+    all.extend(widgets::Prop::all().into_iter().map(
+        |(prop, kind, style, _)| {
+            let name = match style {
+                skin::NONE => kind.to_owned(),
+                style => format!("{kind}-{style}"),
+            };
+            (name, Widget::Prop(prop, 0))
+        },
+    ));
     all.extend(on_panes(&all));
-    for look in ClockLook::ALL {
-        all.push((format!("clock-{}", look.names().0), Widget::Clock(look)));
+    for ((name, _), look) in ClockLook::all() {
+        all.push((format!("clock-{name}"), Widget::Clock(look)));
     }
     let save = |dashboard: &widgets::Dashboard, name: &str, widget| {
         let (width, height_units) = dashboard.size(widget);

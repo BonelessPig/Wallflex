@@ -261,7 +261,7 @@ impl Painter {
 
     /// Where the widgets `wanted` picks are now, plus where they were
     /// last painted if that differs, in client pixels.
-    fn changed_rects(
+    pub fn changed_rects(
         &self,
         dashboard: &Dashboard,
         wanted: impl Fn(Widget) -> bool,
