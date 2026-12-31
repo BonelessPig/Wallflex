@@ -92,19 +92,31 @@ impl Format {
 /// The latest samples, mixed to mono, oldest first.
 #[derive(Debug)]
 pub struct Recent {
-    /// Up to [`FFT_SIZE`] samples.
+    /// Up to `most` samples.
     samples: VecDeque<f32>,
+    /// How many to keep: at least [`FFT_SIZE`].
+    most: usize,
 }
 
 impl Default for Recent {
     fn default() -> Self {
         Self {
             samples: VecDeque::with_capacity(FFT_SIZE),
+            most: FFT_SIZE,
         }
     }
 }
 
 impl Recent {
+    /// Keeps the latest `most` samples from now on (at least
+    /// [`FFT_SIZE`]).
+    pub fn keep(&mut self, most: usize) {
+        self.most = most.max(FFT_SIZE);
+        let extra = self.samples.len().saturating_sub(self.most);
+        drop(self.samples.drain(..extra));
+        self.samples.shrink_to(self.most);
+    }
+
     /// Adds interleaved frames in `format`, mixed to mono. Returns the
     /// loudest sample, to tell sound from silence.
     pub fn push_frames(&mut self, bytes: &[u8], format: Format) -> f32 {
@@ -127,23 +139,29 @@ impl Recent {
 
     /// Adds `count` silent samples (Windows marks quiet packets).
     pub fn push_silence(&mut self, count: usize) {
-        for _ in 0..count.min(FFT_SIZE) {
+        for _ in 0..count.min(self.most) {
             self.push(0.0);
         }
     }
 
     /// Adds one sample, dropping the oldest when full.
     fn push(&mut self, sample: f32) {
-        if self.samples.len() >= FFT_SIZE {
+        if self.samples.len() >= self.most {
             let _oldest = self.samples.pop_front();
         }
         self.samples.push_back(sample);
     }
 
-    /// Copies the samples into `out`, oldest first.
+    /// Copies the last [`FFT_SIZE`] samples into `out`, oldest first.
     pub fn copy_to(&self, out: &mut Vec<f32>) {
+        let earlier = self.samples.len().saturating_sub(FFT_SIZE);
         out.clear();
-        out.extend(self.samples.iter().copied());
+        out.extend(self.samples.iter().skip(earlier).copied());
+    }
+
+    /// Every sample kept, oldest first.
+    pub fn all(&self) -> Vec<f32> {
+        self.samples.iter().copied().collect()
     }
 }
 

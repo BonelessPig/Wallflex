@@ -156,6 +156,23 @@ Each visualizer has its own.
 `style` in a `[visualizer]` section is for the ones that don't have
 their own.
 
+The players can be used, too. Their buttons work the TV, if you have
+one:
+
+- **Play** turns it on and plays what it's set to, or carries on if it's
+  paused, and **Stop** stops it. The record player's button does both.
+- **Rewind and fast forward** (`cassette` and `portable`) skip 10
+  seconds. To have them wind like a real tape until you click again, or
+  go to the previous or next video, change it in the settings app, or
+  with `wind = "fast"` or `"video"` in a `[visualizer]` section.
+- **Eject**, or clicking the tape itself, takes the tape out and turns
+  that visualizer off; the TV plays on. On the record player click the
+  arm, on the hologram the disc. Click again, or Play, to put it back.
+- **Scratch the record**: drag it round (`turntable` and `hologram`).
+  You hear the last couple of seconds back and forth, and the TV carries
+  on from where you let go. Desktop icons lying on the record can't be
+  clicked, so keep it clear of them.
+
 #### Your own players
 
 A player is two files in a `Players` folder next to `config.toml`, for
@@ -184,6 +201,16 @@ arm_angles = [4, 33]           # resting and playing, in degrees from
 arm_end = 50                   # optional: where the arm is at the end of
                                # a track on the TV, moving in as it plays
 lights = [[600, 602, 11], [660, 602, 11]]  # one is lit, by song
+play = [232, 896, 132, 92]     # buttons that play and stop the TV
+stop = [528, 896, 132, 92]
+play_stop = [90, 692, 60, 60]  # one button that does both
+rewind = [84, 896, 132, 92]
+forward = [380, 896, 132, 92]
+eject = [576, 466, 84, 84]
+tape = [74, 198, 596, 404]     # the tape that can be taken out, or
+disc = [400, 415, 330]         # the record (middle, radius)
+empty = "#0C1420"              # the colour behind it
+button_corner = 12             # how round their corners are
 ```
 
 If something's wrong with it, the bars show without a player and

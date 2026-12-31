@@ -46,6 +46,12 @@ const BUILT_IN: [skin::BuiltIn; 5] = [
         include_bytes!("../assets/players/hologram.png"),
     ),
 ];
+/// What's behind a tape or record unless the description says.
+const EMPTY: Rgb = Rgb {
+    r: 0x14,
+    g: 0x14,
+    b: 0x15,
+};
 /// Widths a player may have, in design units.
 const WIDTH_RANGE: std::ops::RangeInclusive<u16> = 100..=1_000;
 
@@ -87,6 +93,54 @@ pub struct Spec {
     pub arm: Option<Arm>,
     /// Lamps of which one is lit, the next one with each song.
     pub lights: Vec<Spot>,
+    /// Its buttons.
+    pub keys: Vec<Key>,
+    /// Where the tape is that can be taken out.
+    pub tape: Option<Area>,
+    /// The record that can be taken off or scratched.
+    pub disc: Option<Spot>,
+    /// The colour of what's behind either.
+    pub empty: Rgb,
+}
+
+/// What one of a player's buttons does to the TV.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    /// Plays what it's set to.
+    Play,
+    /// Stops it.
+    Stop,
+    /// Stops it if it's playing, else plays it.
+    PlayStop,
+    /// Goes back in it, as [`Wind`] says.
+    Rewind,
+    /// Goes on in it, likewise.
+    Forward,
+    /// Takes the player's own tape or record out, or puts it back.
+    Eject,
+}
+
+/// What rewind and fast forward do to what's on the TV.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wind {
+    /// Skip a few seconds.
+    #[default]
+    Skip,
+    /// Wind until it's pressed again, as a tape does.
+    Fast,
+    /// Go to the video before or after.
+    Video,
+}
+
+/// Where a button is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Key {
+    /// What it does.
+    pub button: Button,
+    /// The part of the picture that's pressed in.
+    pub area: Area,
+    /// How round its corners are.
+    pub corner: f64,
 }
 
 /// A record player's arm.
@@ -121,6 +175,13 @@ impl Deck {
 }
 
 impl Spec {
+    /// Whether it has a rewind or fast forward button.
+    pub fn winds(&self) -> bool {
+        let winds =
+            |key: &Key| matches!(key.button, Button::Rewind | Button::Forward);
+        self.keys.iter().any(winds)
+    }
+
     /// The size to decode the picture at when the player is shown
     /// `pixels` wide: no bigger than it is.
     pub fn decode_size(&self, pixels: u32) -> (u32, u32) {
@@ -193,6 +254,27 @@ struct RawDeck {
     /// Lamps of which one is lit.
     #[serde(default)]
     lights: Vec<[u32; 3]>,
+    /// The button that plays the TV.
+    play: Option<[u32; 4]>,
+    /// The one that stops it.
+    stop: Option<[u32; 4]>,
+    /// One that does both.
+    play_stop: Option<[u32; 4]>,
+    /// The one that goes back.
+    rewind: Option<[u32; 4]>,
+    /// The one that goes on.
+    forward: Option<[u32; 4]>,
+    /// The one that takes the tape out.
+    eject: Option<[u32; 4]>,
+    /// The tape that can be taken out.
+    tape: Option<[u32; 4]>,
+    /// The record that can be taken off or scratched.
+    disc: Option<[u32; 3]>,
+    /// The colour behind either, `"#RRGGBB"`.
+    empty: Option<String>,
+    /// How round the buttons' corners are.
+    #[serde(default)]
+    button_corner: u16,
 }
 
 /// Checks a description against its picture.
@@ -226,6 +308,21 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
         angles: (rest, play),
         end: raw.arm_end.map_or(play, f64::from),
     });
+    let mut keys = Vec::new();
+    for (button, what, at) in [
+        (Button::Play, "play", raw.play),
+        (Button::Stop, "stop", raw.stop),
+        (Button::PlayStop, "play_stop", raw.play_stop),
+        (Button::Rewind, "rewind", raw.rewind),
+        (Button::Forward, "forward", raw.forward),
+        (Button::Eject, "eject", raw.eject),
+    ] {
+        keys.extend(place(what, at)?.map(|area| Key {
+            button,
+            area,
+            corner: f64::from(raw.button_corner) * scale,
+        }));
+    }
     Ok(Spec {
         label: raw.name,
         pixels,
@@ -244,12 +341,16 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
         reels: rounds("reels", raw.reels)?,
         arm,
         lights: rounds("lights", raw.lights)?,
+        keys,
+        tape: place("tape", raw.tape)?,
+        disc: raw.disc.map(|at| round("disc", at)).transpose()?,
+        empty: color("empty", raw.empty.as_deref())?.unwrap_or(EMPTY),
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{BUILT_IN, list, load, parse};
+    use super::{BUILT_IN, Button, list, load, parse};
     use crate::skin::{Choice, tests::png};
 
     #[test]
@@ -278,6 +379,34 @@ mod tests {
     }
 
     #[test]
+    fn players_have_their_buttons() {
+        for (name, buttons) in [
+            ("turntable", &[Button::PlayStop][..]),
+            (
+                "portable",
+                &[Button::Play, Button::Stop, Button::Rewind, Button::Forward],
+            ),
+            (
+                "cassette",
+                &[
+                    Button::Play,
+                    Button::Stop,
+                    Button::Rewind,
+                    Button::Forward,
+                    Button::Eject,
+                ],
+            ),
+            ("eight-track", &[]),
+            ("hologram", &[]),
+        ] {
+            let spec = load(&Choice::named(name)).unwrap().spec;
+            let found: Vec<_> = spec.keys.iter().map(|k| k.button).collect();
+            assert_eq!(found, buttons, "{name}");
+            assert!(spec.tape.is_some() != spec.disc.is_some(), "{name}");
+        }
+    }
+
+    #[test]
     fn refuses_bad_descriptions() {
         let picture = png(200, 300);
         for extra in [
@@ -287,6 +416,7 @@ mod tests {
             "width = 100\nreels = [[5, 5, 6]]",
             "width = 100\ntext = \"red\"",
             "width = 100\nknobs = 3",
+            "width = 100\nplay = [190, 0, 20, 20]",
         ] {
             let text = format!("name = \"P\"\n{extra}");
             assert!(parse(&text, &picture).is_err(), "{extra}");

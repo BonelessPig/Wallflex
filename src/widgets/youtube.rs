@@ -17,14 +17,16 @@ use std::time::Duration;
 
 use self::icons::Icon;
 use self::power::Power;
+pub(super) use self::tuning::Spin;
 use self::tuning::{CardTime, Drag};
 use super::meter::draw_bars;
 use super::{Action, Align, HEAD_SIZE, INK, Pen, QUIET};
 use crate::canvas::{Area, Paint};
 use crate::color::Rgb;
+use crate::deck::{Button, Wind};
 use crate::image::Image;
 use crate::logo::Card;
-use crate::player::{Shape, Track, VOLUME_MAX};
+use crate::player::{Command, Shape, Track, VOLUME_MAX};
 use crate::skin::Spot;
 use crate::source::{Channel, Place, Source, Tuned};
 use crate::tv::{Buttons, Tv};
@@ -71,6 +73,8 @@ const TURN_BUTTONS: [(Icon, Knob, Turn); 4] = [
 ];
 /// How much one step of the volume dial changes it.
 const VOLUME_STEP: u8 = 5;
+/// How many seconds rewind and fast forward skip.
+const SKIP_SECONDS: i32 = 10;
 /// How far a dial turns to each side of straight up, in degrees.
 const SWEEP: f64 = 135.0;
 /// Where the channel dial points when what's on isn't a channel.
@@ -154,6 +158,21 @@ fn name(action: &Action) -> Option<&'static str> {
     })
 }
 
+/// What a press of a player's button does to the TV.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Press {
+    /// Turns it on, to play what it's set to.
+    TurnOn,
+    /// Plays what it's set to.
+    Play,
+    /// Tells the player to do this.
+    Tell(Command),
+    /// Stops it.
+    Stop,
+    /// Nothing: it already does that.
+    Nothing,
+}
+
 /// The widget's state.
 #[derive(Default)]
 pub struct YoutubeUi {
@@ -171,6 +190,13 @@ pub struct YoutubeUi {
     playing: bool,
     /// How far along it is.
     track: Track,
+    /// It was playing and has stopped, though it's still open.
+    paused: bool,
+    /// Which way it's winding, as [`Command::Wind`] says.
+    winding: i32,
+    /// A record that plays it is held still, so its pausing doesn't
+    /// count.
+    held: bool,
     /// Whether videos to choose from are showing.
     shelf: Shelf,
     /// What went wrong with the last click.
@@ -197,7 +223,7 @@ impl YoutubeUi {
         self.note = None;
         self.shelf = Shelf::None;
         self.card = CardTime::default();
-        self.track = Track::default();
+        self.forget_track();
     }
 
     /// The player went to `YouTube`'s website, to choose a video.
@@ -223,7 +249,7 @@ impl YoutubeUi {
         }
         self.source = Some(next);
         self.note = None;
-        self.track = Track::default();
+        self.forget_track();
         true
     }
 
@@ -299,8 +325,82 @@ impl YoutubeUi {
 
     /// Notes how far along the video is.
     pub fn set_track(&mut self, track: Track) {
-        if self.playing {
+        if self.playing && !self.held {
+            if self.track.playing && !track.playing {
+                self.winding = 0;
+            }
+            self.paused = !track.playing && (self.paused || self.track.playing);
             self.track = track;
+        }
+    }
+
+    /// Forgets how far along the last video was.
+    fn forget_track(&mut self) {
+        self.track = Track::default();
+        self.paused = false;
+        self.winding = 0;
+        self.held = false;
+    }
+
+    /// Whether it's winding: back if it's negative, 0 for not.
+    pub fn winding(&self) -> i32 {
+        self.winding
+    }
+
+    /// The record that plays it is held, or was let go.
+    pub fn hold(&mut self, held: bool) {
+        self.held = held;
+    }
+
+    /// Rewinds, or goes `forward`, as `wind` says.
+    fn wind(&mut self, forward: bool, wind: Wind) -> Press {
+        if !self.playing || self.shelf == Shelf::Open || self.is_off() {
+            return Press::Nothing;
+        }
+        let way = if forward { 1 } else { -1 };
+        Press::Tell(match wind {
+            Wind::Skip => Command::Skip(SKIP_SECONDS.saturating_mul(way)),
+            Wind::Video => {
+                self.winding = 0;
+                Command::Step(way)
+            }
+            Wind::Fast => {
+                // Pressing it again lets it out.
+                self.winding = if self.winding == way { 0 } else { way };
+                Command::Wind(self.winding)
+            }
+        })
+    }
+
+    /// What a player's `button` should do to the TV now.
+    /// `wind` is what rewind and fast forward are set to do.
+    pub fn press(&mut self, button: Button, wind: Wind) -> Press {
+        let stops = match button {
+            Button::Eject => return Press::Nothing,
+            Button::Rewind => return self.wind(false, wind),
+            Button::Forward => return self.wind(true, wind),
+            Button::Play => false,
+            Button::Stop => true,
+            // One that's still turning on is on its way to playing.
+            Button::PlayStop => {
+                let plays = self.playing || !self.power().is_ready();
+                plays && !self.paused && !self.is_off()
+            }
+        };
+        if self.is_off() {
+            if stops { Press::Nothing } else { Press::TurnOn }
+        } else if stops {
+            Press::Stop
+        } else if !self.power().is_ready() {
+            // It plays once it's on.
+            Press::Nothing
+        } else if !self.playing || self.shelf == Shelf::Open {
+            Press::Play
+        } else if self.paused || self.winding != 0 {
+            self.winding = 0;
+            Press::Tell(Command::Resume)
+        } else {
+            Press::Nothing
         }
     }
 
@@ -516,7 +616,7 @@ impl YoutubeUi {
     /// Notes whether a video is open.
     pub fn set_playing(&mut self, playing: bool) {
         self.playing = playing;
-        self.track = Track::default();
+        self.forget_track();
         self.shelf = Shelf::None;
         self.card = CardTime::default();
     }
@@ -1082,12 +1182,89 @@ fn square(dial: Spot) -> Area {
 mod tests {
     use crate::canvas::Canvas;
     use crate::color::Rgb;
+    use crate::deck::Button;
     use crate::image::Image;
     use crate::player::{Shape, Track};
     use crate::skin::Choice;
     use crate::source::{Channel, Place, Source};
     use crate::tv::{self, Tv};
     use crate::widgets::{Action, Dashboard, Drawing, Knob, Turn, Widget};
+
+    #[test]
+    fn a_players_buttons_work_the_tv() {
+        use super::{Command, Press, Wind};
+        use std::time::Duration;
+
+        let mut dashboard = Dashboard::default();
+        let tv = &mut dashboard.youtube;
+        let all = |tv: &mut super::YoutubeUi| {
+            let buttons = [Button::Play, Button::Stop, Button::PlayStop];
+            buttons.map(|button| tv.press(button, Wind::Skip))
+        };
+        let spec = tv::load(&Choice::named("vintage")).unwrap().spec;
+        tv.set_tv(Some(Tv {
+            spec,
+            image: Image::from_pbgra(1, 1, &[0; 4]).unwrap(),
+        }));
+        assert_eq!(all(tv), [Press::Play, Press::Stop, Press::Play]);
+        let track = |playing| Track {
+            playing,
+            part: None,
+        };
+        tv.set_playing(true);
+        tv.set_track(track(false));
+        let on = [Press::Nothing, Press::Stop, Press::Stop];
+        assert_eq!(all(tv), on, "still loading");
+        tv.set_track(track(true));
+        assert_eq!(all(tv), on);
+        tv.set_track(track(false));
+        tv.set_track(track(false));
+        let resume = Press::Tell(Command::Resume);
+        let paused = [resume.clone(), Press::Stop, resume];
+        assert_eq!(all(tv), paused);
+        tv.set_playing(false);
+        tv.switch_power();
+        tv.advance_power(Duration::MAX);
+        let off = [Press::TurnOn, Press::Nothing, Press::TurnOn];
+        assert_eq!(all(tv), off);
+        tv.switch_power();
+        let starting = [Press::Nothing, Press::Stop, Press::Stop];
+        assert_eq!(all(tv), starting);
+    }
+
+    #[test]
+    fn rewind_and_fast_forward() {
+        use super::{Command, Press, Wind};
+
+        let mut dashboard = Dashboard::default();
+        let tv = &mut dashboard.youtube;
+        let track = |playing| Track {
+            playing,
+            part: None,
+        };
+        let back = Button::Rewind;
+        assert_eq!(tv.press(back, Wind::Skip), Press::Nothing, "not on");
+        tv.set_playing(true);
+        tv.set_track(track(true));
+        let tell = Press::Tell;
+        assert_eq!(tv.press(back, Wind::Skip), tell(Command::Skip(-10)));
+        assert_eq!(tv.press(back, Wind::Video), tell(Command::Step(-1)));
+        let on = Button::Forward;
+        assert_eq!(tv.press(on, Wind::Fast), tell(Command::Wind(1)));
+        assert_eq!(tv.press(back, Wind::Fast), tell(Command::Wind(-1)));
+        assert_eq!(tv.press(back, Wind::Fast), tell(Command::Wind(0)));
+        tv.press(on, Wind::Fast);
+        let play = tv.press(Button::Play, Wind::Fast);
+        assert_eq!((play, tv.winding()), (tell(Command::Resume), 0));
+        tv.press(on, Wind::Fast);
+        tv.set_track(track(false));
+        assert_eq!(tv.winding(), 0, "it ran out");
+        // Holding the record pauses it, but it still counts as playing.
+        tv.set_track(track(true));
+        tv.hold(true);
+        tv.set_track(track(false));
+        assert!(tv.track().playing);
+    }
 
     /// The widget drawn at one pixel a unit.
     const WIDGET: Widget = Widget::Youtube(400);

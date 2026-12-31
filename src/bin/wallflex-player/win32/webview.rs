@@ -379,6 +379,16 @@ impl WebView {
         let _ = unsafe { self.webview.ExecuteScript(script, None) };
     }
 
+    /// Has `media.js` do `name` to what's on, `by` as much.
+    pub fn control(&self, name: &str, by: i32) {
+        let message = HSTRING::from(format!(
+            "{{\"wallflexControl\":{{\"name\":\"{name}\",\"by\":{by}}}}}"
+        ));
+        // SAFETY: COM call on a live interface; the string outlives it.
+        // If it fails, nothing happens and it can be clicked again.
+        let _ = unsafe { self.webview.PostWebMessageAsJson(&message) };
+    }
+
     /// Sets how loud everything plays, in percent.
     pub fn set_volume(&self, percent: u8) {
         self.volume.set(percent);

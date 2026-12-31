@@ -397,6 +397,8 @@ const DEFAULT_OFFSET = 64;
 const SIZE_MIN = 0.25, SIZE_MAX = 4;
 /** Network graph history range and default, in seconds. */
 const NET_MIN = 10, NET_MAX = 300, NET_DEFAULT = 30;
+/** What rewind and fast forward do unless told otherwise. */
+const WIND_DEFAULT = "skip";
 /** YouTube widget width range and default, in units, and its button row. */
 const YT_MIN = 330, YT_MAX = 1700, YT_DEFAULT = 400, YT_ROW = 24;
 /** The TV round the YouTube video by default, and having none. */
@@ -558,6 +560,7 @@ function fromConfig(c) {
       gpus: p.gpus ?? null, style: p.style ?? LOOK_NONE,
     },
     network: { seconds: n.seconds ?? NET_DEFAULT, max_mbps: n.max_mbps ?? null },
+    wind: c.visualizer?.wind ?? WIND_DEFAULT,
     channels: (c.channel || []).map((ch) => ({ name: ch.name ?? "", link: ch.link ?? "" })),
     youtube: { link: c.youtube?.link ?? "", tv: c.youtube?.tv ?? TV_DEFAULT },
     discordOn: !!d,
@@ -622,6 +625,7 @@ function toToml(m) {
   if (m.network.seconds !== NET_DEFAULT) net.push(`seconds = ${Math.round(m.network.seconds)}`);
   if (m.network.max_mbps != null) net.push(`max_mbps = ${num(m.network.max_mbps)}`);
   if (net.length) out.push("", "[network]", ...net);
+  if (m.wind !== WIND_DEFAULT) out.push("", "[visualizer]", `wind = ${str(m.wind)}`);
   const yt = [];
   if (m.youtube.link.trim()) yt.push(`link = ${str(m.youtube.link.trim())}`);
   if (m.youtube.tv !== TV_DEFAULT) yt.push(`tv = ${str(m.youtube.tv)}`);
@@ -1725,6 +1729,7 @@ function widgetEditor(li, wi) {
     gpu: gpuField,
     info: () => [...partFields(["ram", "ssd"]), partsNote(["panel", "info"])],
     youtube: tvFields,
+    visualizer: windFields,
     discord: discordNote,
   }[w.kind];
   return [
@@ -1940,6 +1945,23 @@ function networkFields() {
         "My internet plan's speed"),
       n.max_mbps != null && el("div", { class: "row indent" }, mbps,
         el("span", { class: "note" }, "Mbit/s"))),
+  ];
+}
+
+/** What a tape player's rewind and fast forward do, for all of them. */
+function windFields(w) {
+  const player = (info.players || []).find((p) => p.name === w.style);
+  if (!player?.winds) return [];
+  const choice = (value, label, help) =>
+    radio("wind", model.wind === value, () => { model.wind = value; }, label, help);
+  return [
+    el("h2", {}, "Rewind and fast forward"),
+    el("div", { class: "field" },
+      el("label", {}, "What they do to the TV, on every player"),
+      choice("skip", "Skip 10 seconds"),
+      choice("fast", "Wind like a real tape", "Click again, or Play, to stop"),
+      choice("video", "Previous or next video",
+        "Where there isn't one, back to the start or on 10 seconds")),
   ];
 }
 
@@ -2290,6 +2312,7 @@ const SCENE_NAME_MAX = 60;
  *  never the Discord sign-in. */
 function sceneToml(m) {
   return toToml({ ...m, performance: "smooth", channels: [], discordOn: false,
+    wind: WIND_DEFAULT,
     youtube: { link: "", tv: m.youtube.tv },
     network: { seconds: m.network.seconds, max_mbps: null } });
 }
@@ -2298,7 +2321,7 @@ function sceneToml(m) {
 function withScene(m, scene) {
   const look = JSON.parse(JSON.stringify(scene.model));
   return { ...look, performance: m.performance, channels: m.channels,
-    discordOn: m.discordOn, discord: m.discord,
+    discordOn: m.discordOn, discord: m.discord, wind: m.wind,
     youtube: { link: m.youtube.link, tv: look.youtube.tv },
     network: { seconds: look.network.seconds, max_mbps: m.network.max_mbps } };
 }

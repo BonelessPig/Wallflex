@@ -36,7 +36,7 @@ use crate::color::Rgb;
 use crate::config::{Layout, Placement};
 use crate::geometry::{Point, Rect, join_slices};
 use crate::widgets::{
-    Action, Align, Dashboard, Hit, Knob, Label, UNITS_PER_HEIGHT, Widget,
+    Action, Align, Dashboard, Hit, Hold, Knob, Label, UNITS_PER_HEIGHT, Widget,
 };
 
 /// Smallest pixels-per-unit, so text stays readable on small monitors
@@ -301,11 +301,8 @@ impl Painter {
 
     /// The areas of the `YouTube` widgets that move after a dial is
     /// turned, in client pixels.
-    pub fn youtube_tuning_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
-        self.rects_of(|widget| match widget {
-            Widget::Youtube(width) => dashboard.youtube.tuning_areas(width),
-            _ => Vec::new(),
-        })
+    pub fn tuning_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
+        self.rects_of(|widget| dashboard.tuning_areas(widget))
     }
 
     /// The areas of the `YouTube` widgets that change with the button
@@ -341,27 +338,31 @@ impl Painter {
             .collect()
     }
 
-    /// The TV's dials that could be turned when it was last drawn, in
-    /// client pixels. Each is where its two halves can be clicked.
-    pub fn dial_rects(&self) -> Vec<(Knob, Rect)> {
+    /// The TV's dials that could be turned when it was last drawn, and
+    /// the records that could be scratched, in client pixels. A dial is
+    /// where its two halves can be clicked.
+    pub fn hold_rects(&self) -> Vec<(Hold, Rect)> {
         let mut found = Vec::new();
         for slot in &self.slots {
             let Some(at) = slot.last else {
                 continue;
             };
+            let place = |hit: &Hit| Rect {
+                left: at.left.saturating_add(round_px(hit.area.x0)),
+                top: at.top.saturating_add(round_px(hit.area.y0)),
+                right: at.left.saturating_add(round_px(hit.area.x1)),
+                bottom: at.top.saturating_add(round_px(hit.area.y1)),
+            };
+            found.extend(slot.hits.iter().filter_map(|hit| match hit.action {
+                Action::Record(look) => Some((Hold::Record(look), place(hit))),
+                _ => None,
+            }));
             for knob in [Knob::Channel, Knob::Volume] {
                 let halves = slot.hits.iter().filter(|hit| {
                     matches!(hit.action, Action::YoutubeTurn(k, _) if k == knob)
                 });
-                let whole = halves
-                    .map(|hit| Rect {
-                        left: at.left.saturating_add(round_px(hit.area.x0)),
-                        top: at.top.saturating_add(round_px(hit.area.y0)),
-                        right: at.left.saturating_add(round_px(hit.area.x1)),
-                        bottom: at.top.saturating_add(round_px(hit.area.y1)),
-                    })
-                    .reduce(Rect::union);
-                found.extend(whole.map(|rect| (knob, rect)));
+                let whole = halves.map(place).reduce(Rect::union);
+                found.extend(whole.map(|rect| (Hold::Dial(knob), rect)));
             }
         }
         found
@@ -1516,7 +1517,7 @@ fn colorref(color: Rgb) -> COLORREF {
     clippy::cast_possible_truncation,
     reason = "clamped to the i32 range first, so the cast is exact"
 )]
-fn round_px(value: f64) -> i32 {
+pub(super) fn round_px(value: f64) -> i32 {
     value
         .round()
         .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32

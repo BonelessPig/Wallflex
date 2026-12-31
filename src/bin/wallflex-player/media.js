@@ -27,6 +27,11 @@
   const SNUG = 1.15;
   /** How often to try again when full screen left the video small. */
   const RETRIES = 3;
+  /** How fast a tape winds, and how often it's moved winding back. */
+  const WIND_RATE = 4, WIND_BACK_MS = 250;
+  /** Seconds to skip when there's no next video, and how far in "the one
+   *  before" is the start of this one, as on any player. */
+  const SKIP_S = 10, RESTART_S = 5;
   /** YouTube's own full-screen button. */
   const SITE_BUTTON = ".html5-video-player .ytp-fullscreen-button";
   const top = window === window.top;
@@ -51,6 +56,90 @@
     media().forEach(apply);
     for (let i = 0; i < window.frames.length; i++) {
       window.frames[i].postMessage({ wallflexVolume: volume }, "*");
+    }
+  }
+
+  /** Winding: which way, the video, and the timer that winds it back. */
+  let winding = null;
+  function stopWinding() {
+    if (!winding) return;
+    const { v, rate, pitch, timer } = winding;
+    winding = null;
+    clearInterval(timer);
+    v.playbackRate = rate;
+    v.preservesPitch = pitch;
+  }
+  function wind(v, by) {
+    stopWinding();
+    if (!by) return;
+    winding = { v, rate: v.playbackRate, pitch: v.preservesPitch, timer: 0 };
+    if (by > 0) {
+      v.preservesPitch = false; // It squeaks, as a tape does.
+      v.playbackRate = WIND_RATE;
+    } else {
+      winding.timer = setInterval(() => {
+        v.currentTime = Math.max(0, v.currentTime - WIND_RATE * WIND_BACK_MS / 1000);
+        if (v.currentTime <= 0) stopWinding();
+      }, WIND_BACK_MS);
+    }
+  }
+  // It ran out, or the site went on to something else.
+  for (const over of ["ended", "emptied"]) {
+    document.addEventListener(over, (e) => {
+      if (e.target === winding?.v) stopWinding();
+    }, true);
+  }
+
+  /** Clicks YouTube's own button, if there's anything for it to go to: it
+   *  may be hidden for lack of room, but then it still works. */
+  function press(selector) {
+    const button = document.querySelector(selector);
+    if (button?.ariaDisabled !== "false") return false;
+    button.click();
+    return true;
+  }
+
+  /** Moves `v` on by so many seconds. */
+  function skip(v, by) {
+    const end = Number.isFinite(v.duration) ? v.duration : Infinity;
+    v.currentTime = Math.min(end, Math.max(0, v.currentTime + by));
+  }
+
+  /** Whether a held record was playing. */
+  let grabbed = false;
+
+  /** What a record or tape player's buttons do to `v`. */
+  const CONTROLS = {
+    resume(v) {
+      stopWinding();
+      if (v.paused) v.play().catch(() => {});
+    },
+    skip,
+    step(v, by) {
+      stopWinding();
+      if (by > 0) {
+        if (!press(".ytp-next-button")) skip(v, SKIP_S);
+      } else if (v.currentTime > RESTART_S || !press(".ytp-prev-button")) v.currentTime = 0;
+    },
+    wind,
+    grab(v) {
+      stopWinding();
+      grabbed = !v.paused;
+      v.pause();
+    },
+    letgo(v, by) {
+      skip(v, by / 1000);
+      if (grabbed) v.play().catch(() => {});
+      grabbed = false;
+    },
+  };
+
+  /** Does what a player's button asks to whatever is on, wherever it is. */
+  function control({ name, by }) {
+    const v = isShelf() ? null : mainVideo(false) || media()[0];
+    if (v && Object.hasOwn(CONTROLS, name)) CONTROLS[name](v, Number(by) || 0);
+    for (let i = 0; i < window.frames.length; i++) {
+      window.frames[i].postMessage({ wallflexControl: { name, by } }, "*");
     }
   }
 
@@ -95,6 +184,8 @@
     if (!data || typeof data !== "object") return;
     if (typeof data.wallflexVolume === "number" && !top && e.source === parent) {
       setVolume(data.wallflexVolume);
+    } else if (data.wallflexControl && !top && e.source === parent) {
+      control(data.wallflexControl);
     } else if (data.wallflexAsk && volume !== null) {
       e.source?.postMessage({ wallflexVolume: volume }, "*");
     } else if (data.wallflexVideo) {
@@ -116,6 +207,7 @@
   if (!top) parent.postMessage({ wallflexAsk: true }, "*");
   host?.addEventListener("message", (e) => {
     if (typeof e.data?.wallflexVolume === "number") setVolume(e.data.wallflexVolume);
+    else if (e.data?.wallflexControl) control(e.data.wallflexControl);
   });
   host?.postMessage("volume");
 

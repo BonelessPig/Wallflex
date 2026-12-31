@@ -389,6 +389,21 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   it (`Report::Track`, thousandths; none for live streams, and held
   during YouTube's adverts), `YoutubeUi::track` keeps it, and while it
   says playing, silence doesn't lift the arm;
+  Buttons (`play`, `stop`, `play_stop`; `Action::PlayerButton`) work the
+  TV: `YoutubeUi::press` decides what one does now, `press_button` in
+  `app.rs` does it (`Command::Resume` plays on a paused video), and
+  `Canvas::pressed_key` draws it going in, on `TUNING_TIMER` frames.
+  Rewind and fast forward do what `[visualizer] wind` says
+  (`deck::Wind`; `YoutubeUi::winding` keeps the key in). `media.js`
+  does the player's `CONTROLS`; "fast" back is repeated seeks, as
+  browsers don't play backwards. Ejecting (`src/widgets/loading.rs`)
+  slides the `tape` or lifts the `disc` out; once out, `moving_areas` is
+  empty, so the capture can stop (`set_audio`). Scratching
+  (`Action::Record`, `Hold::Record`): the hook keeps the press, as for a
+  dial; the TV is paused (`Grab`) and seeks by how far it was turned
+  (`LetGo`), and `win32/scratch.rs` plays the captured last two seconds
+  through `src/scratch.rs`'s `Needle` meanwhile. The capture keeps that
+  much only when a look has a `disc`.
   `src/widgets/meter.rs` draws the bars and lamp stacks for players and
   TVs. A monitor's `grows` rows are repeated to fit the panel's height
   (`Canvas::image_grown`), and its picture is decoded once per width

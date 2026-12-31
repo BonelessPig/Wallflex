@@ -149,8 +149,13 @@ y = 64
 # (if left out). A widget can have its own instead: add
 # style = "cassette" to it.
 #
+# `wind` is what the tape players' rewind and fast forward buttons do to
+# the TV: "skip" 10 seconds, wind "fast" like a real tape until clicked
+# again, or go to the previous or next "video".
+#
 # [visualizer]
 # style = "turntable"
+# wind = "skip"
 
 # The network graph shows the last 30 seconds; `seconds` changes that
 # (10 to 300). It turns from green to red as download speed nears your

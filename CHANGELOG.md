@@ -8,6 +8,22 @@ patch number (0.x.**y**) for fixes only.
 
 ## [Unreleased]
 
+### Added
+
+- The music players' buttons work the TV, and go in when you click them.
+  Play on the cassette deck and the pocket player plays what the TV is
+  set to (turning it on if it's off, or carrying on if it's paused) and
+  Stop stops it; the record player's one button does both. Your own
+  players can have them too (`play`, `stop` and `play_stop`).
+- Rewind and fast forward on the tape players: skip 10 seconds, wind like
+  a real tape, or go to the previous or next video, as you choose in the
+  settings (`[visualizer] wind`).
+- Take the tape or record out, and that visualizer goes dark: click
+  Eject or the tape, the record player's arm, or the hologram's disc.
+  Click again, or Play, to put it back.
+- Scratch the record: drag it round to hear the sound go back and forth.
+  The TV carries on from where you let go.
+
 ### Changed
 
 - Wallflex is much lighter. Drawing a frame of the futuristic player and

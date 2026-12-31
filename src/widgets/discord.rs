@@ -221,6 +221,11 @@ pub enum Action {
     YoutubeTurn(super::youtube::Knob, super::youtube::Turn),
     /// Turn the TV on or off.
     YoutubePower,
+    /// The music visualizer, as the player with this number: press a
+    /// button, which works the TV.
+    PlayerButton(u8, crate::deck::Button),
+    /// Likewise, its record: hold it to scratch it.
+    Record(u8),
 }
 
 /// The widget's state: the session's view plus what the wallpaper kept
@@ -598,6 +603,8 @@ impl DiscordUi {
             | Action::YoutubeClose
             | Action::YoutubeSignIn
             | Action::YoutubePower
+            | Action::PlayerButton(..)
+            | Action::Record(_)
             | Action::YoutubeTurn(..) => {}
         }
         if self.is_open() && self.page() == Page::Inbox {

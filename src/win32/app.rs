@@ -37,6 +37,7 @@ use super::layer;
 use super::media::MediaWatcher;
 use super::mouse::{self, Messages, MouseHook};
 use super::player::{Player, open_window};
+use super::scratch::Scratch;
 use super::search;
 use super::sensors::Sensors;
 use super::startup;
@@ -48,6 +49,7 @@ use crate::args::Options;
 use crate::backdrop::{self, Backdrop, Background, Screen};
 use crate::color::Rgb;
 use crate::config::{self, DiscordSettings, MonitorInfo, Settings};
+use crate::deck::Button;
 use crate::discord::session::Credentials;
 use crate::geometry::{Point, Rect};
 use crate::log;
@@ -55,7 +57,7 @@ use crate::pace::{GLIDE_MS, Governor, Level};
 use crate::player::{self, Command, Report};
 use crate::source::{self, Follow, Lineup, Place, Source};
 use crate::tv::Spec;
-use crate::widgets::{Action, Dashboard, Knob, Turn, Widget};
+use crate::widgets::{Action, Dashboard, Hold, Knob, Press, Turn, Widget};
 
 /// Window class of the hidden controller window. Also how `--quit` and
 /// the single-instance check find a running copy.
@@ -245,8 +247,10 @@ struct State {
     /// The last frame of the TV's dials gliding or a logo showing, while
     /// one is.
     tuning_frame: Cell<Option<Instant>>,
-    /// The middle of the dial being dragged, in desktop pixels.
-    dial_middle: Option<Point>,
+    /// The middle of the dial or record being dragged, in desktop pixels.
+    held_middle: Option<Point>,
+    /// The sound of the record being scratched, while one is.
+    scratch: Option<Scratch>,
     /// Which `YouTube` widget the search box is for.
     search_spot: usize,
     /// The config's link and channels last applied; `None`: not yet.
@@ -501,8 +505,8 @@ pub(super) fn paint_surface(hwnd: HWND) -> bool {
         if painted {
             let zones =
                 surfaces.iter().flat_map(Surface::hover_zones).collect();
-            let dials = surfaces.iter().flat_map(Surface::dials);
-            mouse::set_zones(zones, dials.map(|(_, rect)| rect).collect());
+            let holds = surfaces.iter().flat_map(Surface::holds);
+            mouse::set_zones(zones, holds.map(|(_, grip)| grip).collect());
         }
         painted
     })
@@ -675,7 +679,7 @@ unsafe extern "system" fn controller_proc(
             return LRESULT(0);
         }
         WM_DIAL_RELEASE => {
-            on_dial_release();
+            on_release();
             return LRESULT(0);
         }
         WM_DESKTOP_WHEEL => {
@@ -877,6 +881,9 @@ fn set_audio(state: &mut State) {
         state.dashboard.rest_visualizer();
     } else if state.audio.is_none() {
         state.audio = Some(AudioTap::start(notify, WM_AUDIO));
+    }
+    if let Some(audio) = &state.audio {
+        audio.keep_history(state.dashboard.has_records());
     }
     if !media {
         state.media = None;
@@ -1581,11 +1588,14 @@ fn set_mouse_hook(state: &mut State) {
                     Widget::Guides(_)
                         | Widget::Settings(_)
                         | Widget::Youtube(_)
+                        | Widget::Visualizer(1..)
                 )
             })
         });
     if !clickable || state.quiet.game {
         state.mouse_hook = None;
+        // No release would arrive. A dial stays where it was turned to.
+        let _ = let_go(state);
     } else if state.mouse_hook.is_none() {
         let controller = CONTROLLER.load(Ordering::Acquire);
         let notify = HWND(std::ptr::with_exposed_provenance_mut(controller));
@@ -1656,7 +1666,7 @@ fn on_desktop_hover() {
         return;
     };
     if let Some(from) = mouse::dragged_from() {
-        on_dial_drag(from, point);
+        on_drag(from, point);
         return;
     }
     STATE.with(|state| {
@@ -1692,23 +1702,27 @@ fn on_desktop_hover() {
     });
 }
 
-/// The mouse is at `point`, dragging the TV's dial that was pressed at
-/// `from`.
-fn on_dial_drag(from: POINT, point: POINT) {
+/// The mouse is at `point`, dragging the TV's dial or the record that was
+/// pressed at `from`.
+fn on_drag(from: POINT, point: POINT) {
     let taken = STATE.with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else {
             return false;
         };
-        let taken = state.dial_middle.is_none();
+        let taken = state.held_middle.is_none();
         if taken {
-            let mut dials = state.surfaces.iter().flat_map(Surface::dials);
-            let on = dials.find(|(_, rect)| rect.contains(from.x, from.y));
-            let Some((knob, rect)) = on else {
+            let mut holds = state.surfaces.iter().flat_map(Surface::holds);
+            let on = holds.find(|(_, grip)| grip.contains(from));
+            let Some((hold, grip)) = on else {
                 return false;
             };
             // Kept even if it can't be turned, so it's only tried once.
-            state.dial_middle = Some(rect.center());
-            if state.dashboard.youtube.grab(knob) {
+            state.held_middle = Some(grip.rect.center());
+            let turns = match hold {
+                Hold::Dial(knob) => state.dashboard.youtube.grab(knob),
+                Hold::Record(look) => hold_record(&mut state, look),
+            };
+            if turns {
                 turn_held(&mut state, from);
             }
         }
@@ -1721,16 +1735,52 @@ fn on_dial_drag(from: POINT, point: POINT) {
     }
 }
 
-/// Turns the dial being dragged to where the mouse is.
+/// Takes hold of the record on the player numbered `look`: the TV waits
+/// while it's scratched. Returns whether there's one.
+fn hold_record(state: &mut State, look: u8) -> bool {
+    if !state.dashboard.hold_record(look) {
+        return false;
+    }
+    let sound = state.audio.as_ref().map(AudioTap::history);
+    state.scratch = sound.map(Scratch::start);
+    if let Some(player) = &mut state.player {
+        player.send(&Command::Grab);
+    }
+    true
+}
+
+/// Lets go of what's held, if anything is: a record's TV plays on from
+/// where it was turned to. Returns the dial it was, if it's set to
+/// something else now.
+fn let_go(state: &mut State) -> Option<Knob> {
+    state.held_middle = None;
+    state.scratch = None;
+    if let Some(seconds) = state.dashboard.release_record()
+        && let Some(player) = &mut state.player
+    {
+        let moved = super::paint::round_px(seconds * 1_000.0);
+        player.send(&Command::LetGo(moved));
+    }
+    state.dashboard.youtube.release()
+}
+
+/// Turns the dial or record being dragged to where the mouse is.
 fn turn_held(state: &mut State, point: POINT) {
-    let Some(middle) = state.dial_middle else {
+    let Some(middle) = state.held_middle else {
         return;
     };
     let offset = (
         f64::from(point.x.saturating_sub(middle.x)),
         f64::from(point.y.saturating_sub(middle.y)),
     );
-    if state.dashboard.youtube.drag(offset) {
+    if let Some(seconds) = state.dashboard.turn_record(offset) {
+        if let Some(scratch) = &state.scratch {
+            scratch.move_to(seconds);
+        }
+        for surface in &state.surfaces {
+            surface.invalidate_tuning(&state.dashboard);
+        }
+    } else if state.dashboard.youtube.drag(offset) {
         send_volume(state);
         for surface in &state.surfaces {
             surface.invalidate_youtube_highlights(&state.dashboard);
@@ -1739,15 +1789,14 @@ fn turn_held(state: &mut State, point: POINT) {
     }
 }
 
-/// The dial being dragged was let go: keeps the volume, or changes the
-/// channel.
-fn on_dial_release() {
+/// What was dragged was let go: keeps the volume, changes the channel, or
+/// plays the record on.
+fn on_release() {
     STATE.with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else {
             return;
         };
-        state.dial_middle = None;
-        if let Some(knob) = state.dashboard.youtube.release() {
+        if let Some(knob) = let_go(&mut state) {
             after_turn(&mut state, knob);
         }
         repaint_youtube(&state);
@@ -1889,9 +1938,16 @@ fn on_youtube_click(state: &mut State, action: &Action, point: POINT) -> bool {
                 player.send(&Command::Back);
             }
         }
-        Action::YoutubeClose => {
-            state.player = None;
-            state.dashboard.youtube.set_playing(false);
+        Action::YoutubeClose => stop_video(state),
+        &Action::PlayerButton(look, button) => {
+            press_button(state, (look, button), point);
+            // After, so that starting the TV doesn't cut it short.
+            state.dashboard.press_button(look, button);
+        }
+        &Action::Record(look) => {
+            if state.dashboard.record_ejects(look) {
+                eject(state, look);
+            }
         }
         Action::YoutubePower => switch_power(state),
         Action::YoutubeSignIn => {
@@ -1908,6 +1964,84 @@ fn on_youtube_click(state: &mut State, action: &Action, point: POINT) -> bool {
     }
     repaint_youtube(state);
     true
+}
+
+/// Closes the player: the still picture shows again.
+fn stop_video(state: &mut State) {
+    state.player = None;
+    // One that's turning on isn't to play after all.
+    state.power.resume = None;
+    state.dashboard.youtube.set_playing(false);
+}
+
+/// Takes the tape or record out of the player numbered `look`, or puts it
+/// back, which is when it needs the sound again.
+fn eject(state: &mut State, look: u8) {
+    state.dashboard.eject(look);
+    set_audio(state);
+}
+
+/// Works the TV for a button of the record or tape player numbered
+/// `look`, clicked at `point`.
+fn press_button(state: &mut State, (look, button): (u8, Button), point: POINT) {
+    let loaded = state.dashboard.is_loaded(look);
+    let button = match button {
+        Button::Eject => {
+            eject(state, look);
+            return;
+        }
+        // Playing puts the tape or record back first.
+        Button::Play | Button::PlayStop if !loaded => {
+            eject(state, look);
+            Button::Play
+        }
+        // There's nothing in it to wind.
+        Button::Rewind | Button::Forward if !loaded => return,
+        button => button,
+    };
+    let wind = state.settings.wind;
+    let press = state.dashboard.youtube.press(button, wind);
+    match press {
+        Press::Nothing => {}
+        Press::Stop => stop_video(state),
+        Press::Tell(command) => {
+            if let Some(player) = &mut state.player {
+                player.send(&command);
+            }
+        }
+        Press::Play | Press::TurnOn => {
+            let Some(spot) = tv_for(state, point) else {
+                return;
+            };
+            if press == Press::Play {
+                play_on(state, spot);
+            } else {
+                state.power.resume = Some(spot);
+                switch_power(state);
+            }
+        }
+    }
+}
+
+/// The number of the `YouTube` widget to play on for a click at `point`:
+/// the one in use, else one on the same monitor, else the first.
+fn tv_for(state: &State, point: POINT) -> Option<usize> {
+    let used = state.player.as_ref().map(Player::spot);
+    if let Some(spot) = used.or(state.power.resume) {
+        return Some(spot);
+    }
+    let near = state
+        .surfaces
+        .iter()
+        .find(|s| s.monitor().contains(point.x, point.y))
+        .map(Surface::monitor);
+    let spots = youtube_spots(state);
+    let on_it = |(whole, _): &(Rect, Rect)| {
+        let middle = whole.center();
+        near.is_some_and(|area| area.contains(middle.x, middle.y))
+    };
+    let found = spots.iter().position(on_it);
+    found.or_else(|| (!spots.is_empty()).then_some(0))
 }
 
 /// Turns one of the TV's dials `steps` steps. A video that's playing
@@ -1953,9 +2087,7 @@ fn send_volume(state: &mut State) {
 /// Starts the frames of the TV's dials gliding and a new channel's logo,
 /// if anything is to move and they aren't running.
 fn start_tuning_frames(state: &State) {
-    if state.tuning_frame.get().is_some()
-        || !state.dashboard.youtube.is_tuning()
-    {
+    if state.tuning_frame.get().is_some() || !state.dashboard.is_tuning() {
         return;
     }
     let level = current_level_of(state.governor.as_ref());
@@ -1976,20 +2108,23 @@ fn on_tuning_frame(hwnd: HWND) {
         };
         // Before moving on, so what just stopped is drawn once more.
         for surface in &state.surfaces {
-            surface.invalidate_youtube_tuning(&state.dashboard);
+            surface.invalidate_tuning(&state.dashboard);
         }
         let now = Instant::now();
         let last = state.tuning_frame.replace(Some(now)).unwrap_or(now);
         let glides = current_level_of(state.governor.as_ref()) != Level::Light;
-        let youtube = &mut state.dashboard.youtube;
-        youtube.advance_tuning(now.duration_since(last), glides);
-        let moving = youtube.is_tuning();
+        let dashboard = &mut state.dashboard;
+        dashboard.advance_tuning(now.duration_since(last), glides);
+        let moving = dashboard.is_tuning();
         if !moving {
             state.tuning_frame.set(None);
+            // A record that's off doesn't need the sound.
+            set_audio(&mut state);
         }
         moving
     });
     if !moving {
+        check_sound(hwnd);
         // SAFETY: our own timer; failure only means it was already gone.
         let _ = unsafe { KillTimer(Some(hwnd), TUNING_TIMER) };
     }
@@ -2274,6 +2409,8 @@ fn on_player_report(id: usize) {
         if !only_track {
             repaint_youtube(&state);
         }
+        // Fast forward comes out when it's over.
+        start_tuning_frames(&state);
     });
 }
 

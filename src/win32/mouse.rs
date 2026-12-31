@@ -3,8 +3,8 @@
 //! hook before it moves the cursor, so the hook must never sit behind
 //! painting: this thread does nothing else, and only hands positions to
 //! the controller window. The one thing it keeps from Windows is a press
-//! on a dial (and its release): the desktop would start selecting icons
-//! as the dial is dragged.
+//! on a dial or a record (and its release): the desktop would start
+//! selecting icons as it's dragged.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, mpsc};
@@ -45,6 +45,29 @@ pub struct Messages {
     pub release: u32,
 }
 
+/// Something that can be dragged, in desktop pixels.
+#[derive(Clone, Copy, Debug)]
+pub struct Grip {
+    /// Where it is.
+    pub rect: Rect,
+    /// Only the circle in it counts.
+    pub round: bool,
+}
+
+impl Grip {
+    /// Whether `point` is on it.
+    pub fn contains(&self, point: POINT) -> bool {
+        let middle = self.rect.center();
+        let across = i64::from(point.x.saturating_sub(middle.x));
+        let down = i64::from(point.y.saturating_sub(middle.y));
+        let square = |side: i64| side.saturating_mul(side);
+        let reach = i64::from(self.rect.width() / 2);
+        let from_middle = square(across).saturating_add(square(down));
+        self.rect.contains(point.x, point.y)
+            && (!self.round || from_middle <= square(reach))
+    }
+}
+
 /// What the hook thread and the controller share.
 struct Shared {
     /// The controller window's address.
@@ -59,8 +82,8 @@ struct Shared {
     hover_at: Option<POINT>,
     /// Where widgets with hover highlights are (desktop pixels).
     zones: Vec<Rect>,
-    /// Where dials that can be dragged are (desktop pixels).
-    dials: Vec<Rect>,
+    /// The dials and records that can be dragged.
+    grips: Vec<Grip>,
     /// The press was on a dial, and kept from Windows.
     held: bool,
     /// The held dial has been dragged, so letting go isn't a click.
@@ -90,7 +113,7 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
     clicked: None,
     hover_at: None,
     zones: Vec::new(),
-    dials: Vec::new(),
+    grips: Vec::new(),
     held: false,
     dragged: false,
     wheel: (0, POINT { x: 0, y: 0 }),
@@ -181,12 +204,12 @@ pub fn dragged_from() -> Option<POINT> {
     shared.pressed.filter(|_| shared.dragged)
 }
 
-/// Sets where widgets with hover highlights are, and the dials on them
-/// that can be dragged (desktop pixels).
-pub fn set_zones(zones: Vec<Rect>, dials: Vec<Rect>) {
+/// Sets where widgets with hover highlights are (desktop pixels), and
+/// what can be dragged.
+pub fn set_zones(zones: Vec<Rect>, grips: Vec<Grip>) {
     if let Ok(mut shared) = SHARED.lock() {
         shared.zones = zones;
-        shared.dials = dials;
+        shared.grips = grips;
     }
 }
 
@@ -270,7 +293,7 @@ fn is_near(a: POINT, b: POINT) -> bool {
 fn note_button(message: u32, point: POINT) -> bool {
     if message == WM_LBUTTONDOWN {
         let on_dial = SHARED.lock().is_ok_and(|shared| {
-            shared.dials.iter().any(|d| d.contains(point.x, point.y))
+            shared.grips.iter().any(|grip| grip.contains(point))
         });
         // Not one under another window.
         let held = on_dial && desktop_under(point);

@@ -559,7 +559,7 @@ impl<'a> Canvas<'a> {
         (cx, cy): (f64, f64),
         radius: f64,
         angle: f64,
-        image: &Image,
+        (image, opacity): (&Image, f64),
     ) {
         if radius <= 0.0 {
             return;
@@ -571,7 +571,7 @@ impl<'a> Canvas<'a> {
             let dy = index_to_f64(y) + HALF - cy;
             for x in self.span_x(cx - radius - 1.0, cx + radius + 1.0) {
                 let dx = index_to_f64(x) + HALF - cx;
-                let cover = unit(radius + HALF - length(dx, dy));
+                let cover = unit(radius + HALF - length(dx, dy)) * opacity;
                 if cover <= 0.0 {
                     continue;
                 }
@@ -604,6 +604,98 @@ impl<'a> Canvas<'a> {
             for x in self.span_x(area.x0, area.x1) {
                 let from_x = (index_to_f64(x) + HALF - area.x0) * scale_x;
                 self.lay(x, y, sample(image, from_x, from_y), 1.0);
+            }
+        }
+    }
+
+    /// Draws the part `from` of `image` (in its own pixels) over `area`,
+    /// with corners rounded to `corner` and smooth edges, at `opacity`.
+    pub fn image_part(
+        &mut self,
+        area: Area,
+        corner: f64,
+        (image, from): (&Image, Area),
+        opacity: f64,
+    ) {
+        let half = ((area.x1 - area.x0) / 2.0, (area.y1 - area.y0) / 2.0);
+        if half.0 <= 0.0 || half.1 <= 0.0 {
+            return;
+        }
+        let scale = (
+            (from.x1 - from.x0) / (half.0 * 2.0),
+            (from.y1 - from.y0) / (half.1 * 2.0),
+        );
+        for y in self.span_y(area.y0 - 1.0, area.y1 + 1.0) {
+            let down = index_to_f64(y) + HALF - area.y0;
+            for x in self.span_x(area.x0 - 1.0, area.x1 + 1.0) {
+                let across = index_to_f64(x) + HALF - area.x0;
+                let from_middle = (across - half.0, down - half.1);
+                let edge = box_distance(from_middle, half, corner);
+                let cover = unit(HALF - edge) * opacity;
+                if cover > 0.0 {
+                    let from_x = from.x0 + across * scale.0;
+                    let from_y = from.y0 + down * scale.1;
+                    self.lay(x, y, sample(image, from_x, from_y), cover);
+                }
+            }
+        }
+    }
+
+    /// Limits drawing further, to `area` (whole pixels). Returns what it was limited to
+    /// before, for [`Self::set_clip`].
+    pub fn narrow_clip(
+        &mut self,
+        area: Area,
+    ) -> (std::ops::Range<usize>, std::ops::Range<usize>) {
+        let x = self.span_x(area.x0, area.x1);
+        let y = self.span_y(area.y0, area.y1);
+        std::mem::replace(&mut self.clip, (x, y))
+    }
+
+    /// Draws the key at `area` of a picture drawn earlier pressed in by
+    /// `depth` (0 to 1): a little smaller, lower and darker, with the gap
+    /// round it dark. `from` is where the key is in `image`, in its own
+    /// pixels, and `corner` how round it is.
+    pub fn pressed_key(
+        &mut self,
+        area: Area,
+        corner: f64,
+        (image, from): (&Image, Area),
+        depth: f64,
+    ) {
+        let half = ((area.x1 - area.x0) / 2.0, (area.y1 - area.y0) / 2.0);
+        if half.0 <= 0.0 || half.1 <= 0.0 || depth <= 0.0 {
+            return;
+        }
+        let size = 1.0 - KEY_SHRINK * depth;
+        let drop = half.1 * KEY_DROP * depth;
+        let small = (half.0 * size, half.1 * size);
+        let shade = f64_to_index(WHOLE_F64 * KEY_SHADE * depth);
+        let shade = u32::try_from(shade).unwrap_or(0);
+        let scale = (
+            (from.x1 - from.x0) / (small.0 * 2.0),
+            (from.y1 - from.y0) / (small.1 * 2.0),
+        );
+        for y in self.span_y(area.y0 - 1.0, area.y1 + 1.0) {
+            let dy = index_to_f64(y) + HALF - area.y0 - half.1;
+            for x in self.span_x(area.x0 - 1.0, area.x1 + 1.0) {
+                let dx = index_to_f64(x) + HALF - area.x0 - half.0;
+                let gap = unit(HALF - box_distance((dx, dy), half, corner));
+                if gap <= 0.0 {
+                    continue;
+                }
+                self.lay(x, y, KEY_GAP, gap);
+                let dy = dy - drop;
+                let key = box_distance((dx, dy), small, corner * size);
+                // Never past the gap, where it's lower.
+                let key = unit(HALF - key).min(gap);
+                if key > 0.0 {
+                    let across = from.x0 + (dx + small.0) * scale.0;
+                    let down = from.y0 + (dy + small.1) * scale.1;
+                    let pixel = sample(image, across, down);
+                    let dark = pixel & OPAQUE_BLACK;
+                    self.lay(x, y, blend_packed(pixel, dark, shade), key);
+                }
             }
         }
     }
@@ -1017,9 +1109,15 @@ fn arc_coverage(angle: f64, sweep: f64, distance: f64) -> f64 {
 /// of a rounded square `half` to each side with corner radius `corner`:
 /// negative inside.
 fn rounded_distance((dx, dy): (f64, f64), half: f64, corner: f64) -> f64 {
-    let corner = corner.clamp(0.0, half);
-    let qx = dx.abs() - (half - corner);
-    let qy = dy.abs() - (half - corner);
+    box_distance((dx, dy), (half, half), corner)
+}
+
+/// [`rounded_distance`] for a rounded rectangle, `half` its width and
+/// height.
+fn box_distance((dx, dy): (f64, f64), half: (f64, f64), corner: f64) -> f64 {
+    let corner = corner.clamp(0.0, half.0.min(half.1).max(0.0));
+    let qx = dx.abs() - (half.0 - corner);
+    let qy = dy.abs() - (half.1 - corner);
     let outside = length(qx.max(0.0), qy.max(0.0));
     outside + qx.max(qy).min(0.0) - corner
 }
@@ -1042,6 +1140,16 @@ fn sample(image: &Image, x: f64, y: f64) -> u32 {
     blend_packed(row(y0), row(y1), part(y))
 }
 
+/// How much smaller a key looks pressed all the way in.
+const KEY_SHRINK: f64 = 0.08;
+/// How much lower, as a share of half its height.
+const KEY_DROP: f64 = 0.05;
+/// How much darker.
+const KEY_SHADE: f64 = 0.22;
+/// The colour of the gap round it.
+const KEY_GAP: u32 = 0xFF16_1311;
+/// Just a pixel's opacity: black.
+const OPAQUE_BLACK: u32 = 0xFF00_0000;
 /// All of something, where shares are in 256ths.
 const WHOLE: u32 = 256;
 /// [`WHOLE`] for positions.

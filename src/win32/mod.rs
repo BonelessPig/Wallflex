@@ -19,6 +19,7 @@ pub mod monitors;
 mod mouse;
 pub mod paint;
 pub mod player;
+mod scratch;
 mod search;
 pub mod sensors;
 mod startup;

@@ -56,6 +56,18 @@ pub enum Command {
     Card(Card),
     /// Go back to the page before.
     Back,
+    /// Play on if it's paused, or at the usual speed if it's winding.
+    Resume,
+    /// Skip this many seconds; negative is back.
+    Skip(i32),
+    /// Go to the next video, or the one before if it's negative.
+    Step(i32),
+    /// Wind forward, or back if it's negative; 0 stops.
+    Wind(i32),
+    /// The record is being held: stop there.
+    Grab,
+    /// It was let go this many milliseconds on (or back): play on there.
+    LetGo(i32),
     /// Go back to just below the icons.
     Raise,
     /// Nobody can see it: play on without drawing.
@@ -82,6 +94,12 @@ impl fmt::Display for Command {
             }
             Self::Card(card) => write!(f, "card {card}"),
             Self::Back => write!(f, "back"),
+            Self::Resume => write!(f, "resume"),
+            Self::Skip(seconds) => write!(f, "skip {seconds}"),
+            Self::Step(to) => write!(f, "step {to}"),
+            Self::Wind(to) => write!(f, "wind {to}"),
+            Self::Grab => write!(f, "grab"),
+            Self::LetGo(ms) => write!(f, "letgo {ms}"),
             Self::Raise => write!(f, "raise"),
             Self::Hide => write!(f, "hide"),
             Self::Show => write!(f, "show"),
@@ -129,6 +147,12 @@ impl FromStr for Command {
                 .map(Self::Volume)
                 .ok_or_else(bad),
             ("back", []) => Ok(Self::Back),
+            ("resume", []) => Ok(Self::Resume),
+            ("skip", &[seconds]) => Ok(Self::Skip(seconds)),
+            ("step", &[to]) => Ok(Self::Step(to)),
+            ("wind", &[to]) => Ok(Self::Wind(to)),
+            ("grab", []) => Ok(Self::Grab),
+            ("letgo", &[ms]) => Ok(Self::LetGo(ms)),
             ("raise", []) => Ok(Self::Raise),
             ("hide", []) => Ok(Self::Hide),
             ("show", []) => Ok(Self::Show),
@@ -290,6 +314,12 @@ mod tests {
                 title: "CH 2 NEWS".into(),
             }),
             Command::Back,
+            Command::Resume,
+            Command::Skip(-10),
+            Command::Step(1),
+            Command::Wind(-1),
+            Command::Grab,
+            Command::LetGo(-250),
             Command::Raise,
             Command::Hide,
             Command::Show,

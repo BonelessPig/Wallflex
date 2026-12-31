@@ -44,6 +44,8 @@ const BUFFER_100NS: i64 = 2_000_000;
 const WAIT_MS: u32 = 250;
 /// How often to check whether the default speakers changed.
 const DEVICE_CHECK: Duration = Duration::from_secs(5);
+/// Samples kept for scratching a record: two seconds or so (384 KB).
+const HISTORY: usize = 96_000;
 /// Quiet for this long counts as silence.
 const QUIET_AFTER: Duration = Duration::from_millis(500);
 /// Wait before trying again when the speakers can't be opened.
@@ -101,6 +103,20 @@ impl AudioTap {
         self.shared.rate.load(Ordering::Acquire)
     }
 
+    /// Keeps the last [`HISTORY`] samples for [`Self::history`], or only
+    /// what the visualizer needs.
+    pub fn keep_history(&self, keep: bool) {
+        if let Ok(mut recent) = self.shared.recent.lock() {
+            recent.keep(if keep { HISTORY } else { 0 });
+        }
+    }
+
+    /// The last moments of the sound: mono, newest last.
+    pub fn history(&self) -> Vec<f32> {
+        let recent = self.shared.recent.lock();
+        recent.map(|recent| recent.all()).unwrap_or_default()
+    }
+
     /// Whether sound is playing.
     pub fn is_loud(&self) -> bool {
         self.shared.loud.load(Ordering::Acquire)
@@ -147,11 +163,19 @@ fn run(shared: &Shared, notify: usize, message: u32) {
 }
 
 /// An event handle, closed on drop.
-struct Event(HANDLE);
+pub(super) struct Event(pub(super) HANDLE);
+
+impl Event {
+    /// An event that resets itself once waited for.
+    pub(super) fn new() -> windows::core::Result<Self> {
+        // SAFETY: plain arguments; closed on drop.
+        unsafe { CreateEventW(None, false, false, None) }.map(Self)
+    }
+}
 
 impl Drop for Event {
     fn drop(&mut self) {
-        // SAFETY: created by `capture`, closed only here.
+        // SAFETY: created by `Event::new`, closed only here.
         let _ = unsafe { CloseHandle(self.0) };
     }
 }
@@ -174,9 +198,7 @@ fn capture(shared: &Shared, notify: usize, message: u32) -> Result<(), String> {
         unsafe { device.Activate(CLSCTX_ALL, None) }.map_err(text)?;
     let (format, rate) = open_stream(&client)?;
     shared.rate.store(rate, Ordering::Release);
-    // SAFETY: an auto-reset event, closed by `Event`.
-    let event =
-        Event(unsafe { CreateEventW(None, false, false, None) }.map_err(text)?);
+    let event = Event::new().map_err(text)?;
     // SAFETY: the client and event are valid.
     unsafe { client.SetEventHandle(event.0) }.map_err(text)?;
     // SAFETY: the stream is initialised.
@@ -208,7 +230,8 @@ fn capture(shared: &Shared, notify: usize, message: u32) -> Result<(), String> {
 fn open_stream(client: &IAudioClient) -> Result<(Format, u32), String> {
     // SAFETY: a valid client; the format is freed below.
     let mix = unsafe { client.GetMixFormat() }.map_err(|e| e.message())?;
-    let parsed = read_format(mix);
+    // SAFETY: `mix` is from GetMixFormat.
+    let parsed = unsafe { read_format(mix) };
     // SAFETY: shared-mode loopback in the mixer's own format, which
     // Windows always accepts; `mix` is valid until freed below.
     let opened = unsafe {
@@ -229,9 +252,15 @@ fn open_stream(client: &IAudioClient) -> Result<(Format, u32), String> {
 
 /// The sample format and rate (Hz) of `mix`; `None` for formats the
 /// visualizer can't read.
-fn read_format(mix: *const WAVEFORMATEX) -> Option<(Format, u32)> {
-    // SAFETY: `mix` points to a WAVEFORMATEX from GetMixFormat (packed,
-    // so read unaligned).
+///
+/// # Safety
+///
+/// `mix` must be from `GetMixFormat`, and not freed yet.
+pub(super) unsafe fn read_format(
+    mix: *const WAVEFORMATEX,
+) -> Option<(Format, u32)> {
+    // SAFETY: `mix` points to a WAVEFORMATEX, as the caller promises
+    // (packed, so read unaligned).
     let base = unsafe { mix.read_unaligned() };
     let tag = u32::from(base.wFormatTag);
     let channels = usize::from(base.nChannels);

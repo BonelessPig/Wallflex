@@ -27,6 +27,7 @@ mod logo;
 mod media;
 mod pace;
 mod player;
+mod scratch;
 mod sensors;
 mod skin;
 mod source;
@@ -250,7 +251,7 @@ fn info(options: &Options) -> serde_json::Value {
         .map(|(name, spec)| {
             serde_json::json!({
                 "name": name, "label": spec.label,
-                "size": [spec.size.0, spec.size.1],
+                "size": [spec.size.0, spec.size.1], "winds": spec.winds(),
             })
         })
         .collect();

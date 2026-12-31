@@ -10,6 +10,7 @@ mod book;
 mod clock;
 mod discord;
 mod guides;
+mod loading;
 mod meter;
 mod motion;
 mod pane;
@@ -24,8 +25,17 @@ pub use clock::{Look as ClockLook, Time};
 pub use discord::{Action, Demo};
 pub use motion::{Ease, Glide};
 pub use pane::{Content, NAMES as PANE_NAMES};
+/// Something that can be held with the mouse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// One of the TV's dials.
+    Dial(Knob),
+    /// The record on the player with this number.
+    Record(u8),
+}
+
 pub use youtube::{
-    DEFAULT_WIDTH as YOUTUBE_DEFAULT_WIDTH, Knob, Turn,
+    DEFAULT_WIDTH as YOUTUBE_DEFAULT_WIDTH, Knob, Press, Turn,
     WIDTH_RANGE as YOUTUBE_WIDTH_RANGE,
 };
 
@@ -774,6 +784,78 @@ impl Dashboard {
             Widget::Youtube(width) => {
                 self.youtube.bars_area(width).into_iter().collect()
             }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Presses a button of the player with this number.
+    pub fn press_button(&mut self, look: u8, button: crate::deck::Button) {
+        self.visualizer.press(look, button);
+    }
+
+    /// Whether the player with this number has its tape or record in, or
+    /// on its way in.
+    pub fn is_loaded(&self, look: u8) -> bool {
+        self.visualizer.is_loaded(look)
+    }
+
+    /// Takes that out, or puts it back.
+    pub fn eject(&mut self, look: u8) {
+        self.visualizer.eject(look);
+    }
+
+    /// Whether clicking the record itself takes it off: there's no arm
+    /// to click.
+    pub fn record_ejects(&self, look: u8) -> bool {
+        self.visualizer.record_ejects(look)
+    }
+
+    /// Takes hold of the record on the player with this number. Returns
+    /// whether there's one.
+    pub fn hold_record(&mut self, look: u8) -> bool {
+        let held = self.visualizer.hold(look);
+        self.youtube.hold(held);
+        held
+    }
+
+    /// The mouse holding a record is at `offset` from its middle, in
+    /// pixels. Returns how many seconds it has been turned on since it
+    /// was held; negative is back.
+    pub fn turn_record(&mut self, offset: (f64, f64)) -> Option<f64> {
+        self.visualizer.turn_held(offset)
+    }
+
+    /// Lets go of the record. Returns how many seconds it was turned on.
+    pub fn release_record(&mut self) -> Option<f64> {
+        self.youtube.hold(false);
+        self.visualizer.release()
+    }
+
+    /// Whether a player has a record that can be scratched, for which the
+    /// last moments of the sound are kept.
+    pub fn has_records(&self) -> bool {
+        self.visualizer.has_records()
+    }
+
+    /// Whether the TV's dials, a new channel's logo, or a player's button,
+    /// tape or record is moving.
+    pub fn is_tuning(&self) -> bool {
+        self.youtube.is_tuning()
+            || self.visualizer.is_handled(self.youtube.winding())
+    }
+
+    /// Moves them along by `elapsed`; without `glides` the dials jump.
+    pub fn advance_tuning(&mut self, elapsed: Duration, glides: bool) {
+        self.youtube.advance_tuning(elapsed, glides);
+        let winding = self.youtube.winding();
+        self.visualizer.advance_handled(elapsed, winding);
+    }
+
+    /// The parts of `widget` that move meanwhile, in its units.
+    pub fn tuning_areas(&self, widget: Widget) -> Vec<Area> {
+        match widget {
+            Widget::Youtube(width) => self.youtube.tuning_areas(width),
+            Widget::Visualizer(look) => self.visualizer.handled_areas(look),
             _ => Vec::new(),
         }
     }
@@ -2137,13 +2219,14 @@ impl Pen<'_, '_> {
             .image_rounded(centre, half * s, corner * s, image);
     }
 
-    /// An image in a circle, turned clockwise by `angle` radians.
+    /// An image in a circle, turned clockwise by `angle` radians, and
+    /// how solid it is.
     fn image_turned(
         &mut self,
         centre: (f64, f64),
         radius: f64,
         angle: f64,
-        image: &crate::image::Image,
+        image: (&crate::image::Image, f64),
     ) {
         let centre = self.point(centre);
         self.canvas
@@ -2168,6 +2251,38 @@ impl Pen<'_, '_> {
         if let Some(image) = monitor.image(area.x1 - area.x0) {
             self.canvas.image_grown(area, image, monitor.spec.grows);
         }
+    }
+
+    /// The part `from` of a player's picture over `area`, with round
+    /// corners, at `alpha`; the player is `wide` units wide, all of
+    /// `image`.
+    fn image_part(
+        &mut self,
+        (area, corner): (Area, f64),
+        from: Area,
+        (image, wide): (&crate::image::Image, f64),
+        alpha: f64,
+    ) {
+        let pixels = u32::try_from(image.width).map_or(0.0, f64::from);
+        let from = crate::skin::scaled(from, pixels / wide);
+        let area = self.px(area);
+        let corner = corner * self.scale;
+        self.canvas.image_part(area, corner, (image, from), alpha);
+    }
+
+    /// A key of a player pressed in by `depth`; the player is `wide` units
+    /// wide, all of `image`.
+    fn pressed_key(
+        &mut self,
+        key: &crate::deck::Key,
+        (image, wide): (&crate::image::Image, f64),
+        depth: f64,
+    ) {
+        let pixels = u32::try_from(image.width).map_or(0.0, f64::from);
+        let from = crate::skin::scaled(key.area, pixels / wide);
+        let area = self.px(key.area);
+        let corner = key.corner * self.scale;
+        self.canvas.pressed_key(area, corner, (image, from), depth);
     }
 
     /// Part of a picture stretched over `area`: see

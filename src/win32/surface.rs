@@ -23,6 +23,7 @@ use super::app;
 use super::desktop::{DesktopHost, Layout};
 use super::layer::{LayerWindow, PictureWindow};
 use super::monitors::Monitor;
+use super::mouse::Grip;
 use super::paint::{Painter, Place};
 use super::struct_size;
 use super::wallpaper::Picture;
@@ -31,7 +32,7 @@ use crate::color::Rgb;
 use crate::config::Layout as ConfigLayout;
 use crate::geometry::{Point, Rect};
 use crate::log;
-use crate::widgets::{Action, BookLook, Dashboard, Knob, Widget};
+use crate::widgets::{Action, BookLook, Dashboard, Hold, Widget};
 
 /// Window class for surfaces.
 const SURFACE_CLASS: PCWSTR = w!("WallflexSurface");
@@ -184,10 +185,11 @@ impl Surface {
         self.invalidate_rects(&self.painter.youtube_highlight_rects(dashboard));
     }
 
-    /// Asks Windows to repaint the dials of the `YouTube` widgets, and
-    /// the screen while a new channel's logo shows.
-    pub fn invalidate_youtube_tuning(&self, dashboard: &Dashboard) {
-        self.invalidate_rects(&self.painter.youtube_tuning_rects(dashboard));
+    /// Asks Windows to repaint the dials of the `YouTube` widgets, the
+    /// screen while a new channel's logo shows, and what's being handled
+    /// on a player.
+    pub fn invalidate_tuning(&self, dashboard: &Dashboard) {
+        self.invalidate_rects(&self.painter.tuning_rects(dashboard));
     }
 
     /// Asks Windows to repaint what changes while the TV turns on or off.
@@ -241,12 +243,17 @@ impl Surface {
         self.on_desktop(self.painter.hover_rects())
     }
 
-    /// The TV's dials that can be turned, and where they are in desktop
-    /// pixels.
-    pub fn dials(&self) -> Vec<(Knob, Rect)> {
-        let (knobs, rects): (Vec<_>, Vec<_>) =
-            self.painter.dial_rects().into_iter().unzip();
-        knobs.into_iter().zip(self.on_desktop(rects)).collect()
+    /// The TV's dials that can be turned and the records that can be
+    /// scratched, and where they are.
+    pub fn holds(&self) -> Vec<(Hold, Grip)> {
+        let (holds, rects): (Vec<_>, Vec<_>) =
+            self.painter.hold_rects().into_iter().unzip();
+        let grip = |(hold, rect)| {
+            let round = matches!(hold, Hold::Record(_));
+            (hold, Grip { rect, round })
+        };
+        let places = self.on_desktop(rects);
+        holds.into_iter().zip(places).map(grip).collect()
     }
 
     /// `rects` in this window as desktop pixels; none if it's gone.

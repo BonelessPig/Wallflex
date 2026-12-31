@@ -18,6 +18,30 @@ const ARRIVED: f64 = 0.5;
 /// direction from it.
 const DEAD_ZONE: f64 = 4.0;
 
+/// How far the mouse goes round something's middle, wherever it was
+/// taken hold of.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Spin {
+    /// The mouse's direction from the middle when last seen.
+    bearing: Option<f64>,
+}
+
+impl Spin {
+    /// The mouse is `dx` right of and `dy` below the middle, in pixels.
+    /// Returns how far round it went, in degrees clockwise.
+    pub fn follow(&mut self, (dx, dy): (f64, f64)) -> f64 {
+        if dx.hypot(dy) < DEAD_ZONE {
+            self.bearing = None;
+            return 0.0;
+        }
+        let bearing = dx.atan2(-dy).to_degrees();
+        self.bearing.replace(bearing).map_or(0.0, |last| {
+            // The short way round.
+            (bearing - last + 180.0).rem_euclid(360.0) - 180.0
+        })
+    }
+}
+
 /// A dial held with the mouse. It turns as far as the mouse goes round
 /// its middle, wherever it was taken hold of.
 #[derive(Clone, Copy, Debug)]
@@ -27,8 +51,8 @@ pub struct Drag {
     /// How far it would be turned if it didn't click into place, in
     /// degrees from straight up.
     angle: f64,
-    /// The mouse's direction from its middle when last seen.
-    bearing: Option<f64>,
+    /// The mouse going round it.
+    spin: Spin,
     /// The channel it's at; it's only changed to on letting go.
     pub channel: Option<usize>,
 }
@@ -39,24 +63,16 @@ impl Drag {
         Self {
             knob,
             angle: angle.clamp(-SWEEP, SWEEP),
-            bearing: None,
+            spin: Spin::default(),
             channel: None,
         }
     }
 
     /// The mouse is `dx` right of and `dy` below the dial's middle, in
     /// pixels. Returns how far it's turned now, from 0 to 1.
-    pub fn turn(&mut self, (dx, dy): (f64, f64)) -> f64 {
-        if dx.hypot(dy) < DEAD_ZONE {
-            self.bearing = None;
-        } else {
-            let bearing = dx.atan2(-dy).to_degrees();
-            if let Some(last) = self.bearing.replace(bearing) {
-                // The short way round.
-                let by = (bearing - last + 180.0).rem_euclid(360.0) - 180.0;
-                self.angle = (self.angle + by).clamp(-SWEEP, SWEEP);
-            }
-        }
+    pub fn turn(&mut self, offset: (f64, f64)) -> f64 {
+        let by = self.spin.follow(offset);
+        self.angle = (self.angle + by).clamp(-SWEEP, SWEEP);
         f64::midpoint(self.angle / SWEEP, 1.0)
     }
 }

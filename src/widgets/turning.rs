@@ -12,7 +12,7 @@ use crate::image::Image;
 use crate::skin::Spot;
 
 /// Turns a second of a record: 33 1/3 a minute.
-const RECORD_SPEED: f64 = 33.0 / 60.0;
+pub const RECORD_SPEED: f64 = 33.0 / 60.0;
 /// Turns of a reel for each of a record.
 const REEL_SPEED: f64 = 0.6;
 /// Turns after which both are back where they were.
@@ -47,6 +47,11 @@ const TOOTH: (f64, f64, f64) = (0.55, 0.86, 0.17);
 const REEL_RING: (f64, f64) = (0.9, 0.2);
 /// A reel's colours: the ring and teeth, and the hole.
 const REEL: (Rgb, Rgb) = (grey(0xE8), grey(0x12));
+/// Half the width of where the arm can be clicked, as a share of its
+/// length: wider than it is, as it's thin.
+const GRIP: f64 = 0.045;
+/// How many steps along it that takes.
+const GRIPS: u8 = 12;
 /// The arm's thickness as a share of its length.
 const ARM_WIDTH: f64 = 0.022;
 /// The headshell's length and thickness, as shares of the arm's length.
@@ -102,6 +107,8 @@ pub struct Turning {
     swings: bool,
     /// Songs so far, for the lamps.
     songs: usize,
+    /// A hand is on the record.
+    held: bool,
 }
 
 impl Turning {
@@ -115,6 +122,10 @@ impl Turning {
     ) {
         let step = elapsed.min(STEP_MAX).as_secs_f64();
         self.turns = false;
+        self.swings = false;
+        if self.held {
+            return;
+        }
         if plays {
             self.waited += step;
             if self.waited >= TURN_EVERY {
@@ -149,6 +160,16 @@ impl Turning {
         }
         let most = step / CROSS;
         self.across + left.clamp(-most, most)
+    }
+
+    /// Takes hold of the record, or lets go of it.
+    pub fn hold(&mut self, held: bool) {
+        self.held = held;
+    }
+
+    /// Turns the record by hand, in turns.
+    pub fn turn_by(&mut self, turns: f64) {
+        self.turned = (self.turned + turns).rem_euclid(ROUND);
     }
 
     /// Another song started.
@@ -188,12 +209,15 @@ impl Turning {
         areas
     }
 
-    /// Draws what moves on `spec`, with the album `art` if there is any.
-    pub fn draw(
+    /// Draws what turns on `spec`, with the album `art` if there is any:
+    /// what's taken out with the tape or record. `lifted` is how much
+    /// bigger a record looks and how solid.
+    pub fn draw_load(
         &self,
         pen: &mut Pen<'_, '_>,
         spec: &Spec,
         art: Option<&Image>,
+        (grown, alpha): (f64, f64),
     ) {
         if let (Some(area), Some(art)) = (spec.cover, art) {
             pen.image_area(area, art);
@@ -202,31 +226,59 @@ impl Turning {
         if let Some(label) = spec.record
             && pen.reaches(around(&label))
         {
-            draw_label(pen, label, angle, art);
+            let radius = label.radius * grown;
+            let label = Spot { radius, ..label };
+            draw_label(pen, label, (angle, alpha), art);
         }
         for reel in &spec.reels {
             if pen.reaches(around(reel)) {
                 draw_reel(pen, *reel, angle * REEL_SPEED);
             }
         }
-        if let Some(at) = self.songs.checked_rem(spec.lights.len())
-            && let Some(light) = spec.lights.get(at)
+    }
+
+    /// Draws the rest of what moves on `spec`: the arm, and the lamps at
+    /// `light`.
+    pub fn draw_rest(&self, pen: &mut Pen<'_, '_>, spec: &Spec, light: f64) {
+        if light > 0.0
+            && let Some(at) = self.songs.checked_rem(spec.lights.len())
+            && let Some(spot) = spec.lights.get(at)
         {
             let (color, glow) = LIGHT;
-            let radius = light.radius;
-            pen.circle(light.centre, radius * glow, color, LIGHT_GLOW);
-            pen.circle(light.centre, radius, color, 1.0);
+            let radius = spot.radius;
+            pen.circle(spot.centre, radius * glow, color, LIGHT_GLOW * light);
+            pen.circle(spot.centre, radius, color, light);
         }
         if let Some(arm) = spec.arm {
-            // Slow at both ends.
-            let over = self.arm * self.arm * (3.0 - 2.0 * self.arm);
-            draw_arm(pen, arm, over, self.across);
+            draw_arm(pen, arm, &self.pose(arm));
         }
+    }
+
+    /// Where the arm is.
+    fn pose(&self, arm: Arm) -> Pose {
+        // Slow at both ends.
+        let over = self.arm * self.arm * (3.0 - 2.0 * self.arm);
+        Pose::new(arm, over, self.across)
+    }
+
+    /// Squares that cover the arm where it is, for clicking on it.
+    pub fn arm_areas(&self, arm: Arm) -> Vec<Area> {
+        let Pose { elbow, needle, .. } = self.pose(arm);
+        let radius = arm.length * GRIP;
+        let (x, y) = arm.pivot;
+        let on_tube = (0..=GRIPS).map(|step| {
+            let share = f64::from(step) / f64::from(GRIPS);
+            (x + (elbow.0 - x) * share, y + (elbow.1 - y) * share)
+        });
+        on_tube
+            .chain([needle])
+            .map(|centre| around(&Spot { centre, radius }))
+            .collect()
     }
 }
 
 /// The square round something round.
-fn around(spot: &Spot) -> Area {
+pub fn around(spot: &Spot) -> Area {
     let ((x, y), radius) = (spot.centre, spot.radius);
     Area {
         x0: x - radius,
@@ -241,23 +293,23 @@ fn around(spot: &Spot) -> Area {
 fn draw_label(
     pen: &mut Pen<'_, '_>,
     label: Spot,
-    angle: f64,
+    (angle, alpha): (f64, f64),
     art: Option<&Image>,
 ) {
     let radius = label.radius;
     if let Some(art) = art {
-        pen.image_turned(label.centre, radius, angle, art);
+        pen.image_turned(label.centre, radius, angle, (art, alpha));
     } else {
         let paint = Paint {
             color: INK,
-            alpha: 0.7,
+            alpha: 0.7 * alpha,
         };
         let at = |share| spoke(label.centre, radius * share, angle);
         pen.line_width(&[at(MARK.0), at(MARK.1)], radius * PIN.1, paint);
     }
     let (_, light, dark) = METAL;
-    pen.circle(label.centre, radius * PIN.0, dark, 1.0);
-    pen.circle(label.centre, radius * PIN.1, light, 1.0);
+    pen.circle(label.centre, radius * PIN.0, dark, alpha);
+    pen.circle(label.centre, radius * PIN.1, light, alpha);
 }
 
 /// The point `reach` from `centre`, `angle` radians clockwise from
@@ -293,18 +345,44 @@ fn draw_reel(pen: &mut Pen<'_, '_>, reel: Spot, angle: f64) {
     }
 }
 
-/// A record player's arm, `over` of the way (0 to 1) to the record, to
-/// a place `across` it (0 to 1).
-fn draw_arm(pen: &mut Pen<'_, '_>, arm: Arm, over: f64, across: f64) {
-    let (rest, start) = arm.angles;
-    let play = start + (arm.end - start) * across;
-    // Straight down, then clockwise: toward the left.
-    let angle = (180.0 + rest + (play - rest) * over).to_radians();
+/// Where a record player's arm is.
+struct Pose {
+    /// Its direction, in radians clockwise from straight up.
+    angle: f64,
+    /// Where it bends.
+    elbow: (f64, f64),
+    /// Its end.
+    needle: (f64, f64),
+}
+
+impl Pose {
+    /// `arm`, `over` of the way (0 to 1) to the record, to a place
+    /// `across` it (0 to 1).
+    fn new(arm: Arm, over: f64, across: f64) -> Self {
+        let (rest, start) = arm.angles;
+        let play = start + (arm.end - start) * across;
+        // Straight down, then clockwise: toward the left.
+        let angle = (180.0 + rest + (play - rest) * over).to_radians();
+        let elbow = spoke(arm.pivot, arm.length * (1.0 - SHELL.0), angle);
+        let bent = angle + SHELL_BEND.to_radians();
+        let needle = spoke(elbow, arm.length * SHELL.0, bent);
+        Self {
+            angle,
+            elbow,
+            needle,
+        }
+    }
+}
+
+/// Draws a record player's arm.
+fn draw_arm(pen: &mut Pen<'_, '_>, arm: Arm, pose: &Pose) {
+    let &Pose {
+        angle,
+        elbow,
+        needle,
+    } = pose;
     let length = arm.length;
     let along = |share: f64| spoke(arm.pivot, length * share, angle);
-    let elbow = along(1.0 - SHELL.0);
-    let bent = angle + SHELL_BEND.to_radians();
-    let needle = spoke(elbow, length * SHELL.0, bent);
     let (edge, light, dark) = METAL;
     let solid = |color| Paint { color, alpha: 1.0 };
     let shadow = Paint {

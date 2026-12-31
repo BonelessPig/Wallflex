@@ -12,3 +12,7 @@ record = [400, 415, 110]
 arm = [930, 190, 560]
 arm_angles = [4, 33]
 arm_end = 50
+disc = [400, 415, 330]
+empty = "#46464A"
+play_stop = [90, 692, 60, 60]
+button_corner = 30

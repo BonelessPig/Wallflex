@@ -10,6 +10,7 @@ use serde::Deserialize;
 
 use crate::backdrop::{Backdrop, Background, Fit, Wallpaper};
 use crate::color::Rgb;
+use crate::deck::Wind;
 use crate::geometry::Rect;
 use crate::pace::Mode;
 use crate::skin;
@@ -68,6 +69,8 @@ pub struct Settings {
     /// The record and tape players the visualizers are, in the order of
     /// [`Widget::Visualizer`]'s numbers, from 1.
     pub players: Vec<skin::Choice>,
+    /// What their rewind and fast forward buttons do.
+    pub wind: Wind,
     /// The computer monitor the panel is shown on, if any.
     pub monitor: Option<skin::Choice>,
 }
@@ -376,6 +379,7 @@ impl Default for Settings {
             lineup: Lineup::default(),
             tv: Some(tv::default_choice()),
             players: Vec::new(),
+            wind: Wind::default(),
             monitor: None,
         }
     }
@@ -430,6 +434,9 @@ struct RawVisualizer {
     /// The record or tape player visualizers look like unless they have
     /// a `style` of their own, or `"none"`.
     style: Option<String>,
+    /// What rewind and fast forward do: `"skip"`, `"fast"` or
+    /// `"video"`.
+    wind: Option<String>,
 }
 
 /// A `[[channel]]` as written.
@@ -599,7 +606,9 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
         .transpose()
         .map_err(ConfigError)?
         .unwrap_or_default();
-    let style = raw.visualizer.and_then(|v| v.style);
+    let (style, wind) =
+        raw.visualizer.map_or((None, None), |v| (v.style, v.wind));
+    let wind = parse_wind(wind.as_deref()).map_err(ConfigError)?;
     let mut looks = Looks {
         usual: parse_look(style.as_deref())
             .map_err(|e| ConfigError(format!("visualizer: style: {e}")))?,
@@ -668,6 +677,7 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
         lineup: Lineup { link, channels },
         tv,
         players: looks.players,
+        wind,
         monitor,
     })
 }
@@ -686,6 +696,18 @@ fn parse_look(name: Option<&str>) -> Result<Option<skin::Choice>, String> {
         )
     })?;
     Ok(Some(choice))
+}
+
+/// Parses `[visualizer] wind`, if given.
+fn parse_wind(wind: Option<&str>) -> Result<Wind, String> {
+    match wind {
+        None | Some("skip") => Ok(Wind::Skip),
+        Some("fast") => Ok(Wind::Fast),
+        Some("video") => Ok(Wind::Video),
+        Some(other) => Err(format!(
+            "visualizer: wind: '{other}' isn't \"skip\", \"fast\" or \"video\""
+        )),
+    }
 }
 
 /// Checks `[network] seconds`, if given.
@@ -1335,6 +1357,8 @@ x = 5";
 
     #[test]
     fn each_visualizer_has_its_style() {
+        use crate::deck::Wind;
+
         let read = |usual: &str, styles: &[&str]| {
             let mut text = usual.to_owned();
             text.push_str("\n[[layout]]\n");
@@ -1360,6 +1384,10 @@ x = 5";
         let (numbers, names) = read("", &[deck, "", disc, deck]);
         assert_eq!(numbers, [1, 0, 2, 1]);
         assert_eq!(names, ["cassette", "turntable"]);
+        assert_eq!(parse("").unwrap().wind, Wind::Skip);
+        let fast = parse("[visualizer]\nwind = \"fast\"").unwrap();
+        assert_eq!(fast.wind, Wind::Fast);
+        assert!(parse("[visualizer]\nwind = \"x\"").is_err());
         let usual = "[visualizer]\nstyle = \"turntable\"";
         let (numbers, names) = read(usual, &["", plain, deck]);
         assert_eq!(numbers, [1, 0, 2], "the usual one, unless it says");

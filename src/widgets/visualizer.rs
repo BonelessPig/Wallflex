@@ -5,19 +5,26 @@
 //! the top, and a dim stub marks its place. When something's playing, its
 //! album art or thumbnail sits to the left and its title (scrolling when
 //! it's too long) and artist underneath. It can also be a record or tape
-//! player (`crate::deck`), drawn by `super::turning`.
+//! player (`crate::deck`), drawn by `super::turning`, whose tape or
+//! record can be taken out (`super::loading`) and scratched.
 
 use std::time::Duration;
 
+use super::loading::Loading;
 use super::meter::draw_bars;
-use super::turning::Turning;
-use super::{Align, CPU_LABEL_GAP, CPU_LABEL_SIZE, INK, Pen, QUIET, TRACK};
+use super::turning::{RECORD_SPEED, Turning, around};
+use super::youtube::Spin;
+use super::{
+    Action, Align, CPU_LABEL_GAP, CPU_LABEL_SIZE, INK, Pen, QUIET, TRACK,
+};
 use crate::audio::{BANDS, Spectrum, band_position};
 use crate::canvas::{Area, Paint, mix};
 use crate::color::Rgb;
-use crate::deck::Deck;
+use crate::deck::{Button, Deck, Key, Spec};
+use crate::image::Image;
 use crate::media::{MediaChange, NowPlaying};
 use crate::player::{PART_END, Track};
+use crate::skin::Spot;
 
 /// Bar width (0.7vh).
 const BAR_W: f64 = 7.0;
@@ -36,6 +43,26 @@ const STEP: f64 = 1.0 / 64.0;
 /// The most of those to move by at once: the first frame after a
 /// silence comes long after the last one.
 const STEPS_MAX: f64 = 8.0;
+/// How long a player's button takes to go in, stays there and comes out
+/// again, in seconds.
+const PRESS: (f64, f64, f64) = (0.06, 0.12, 0.16);
+/// How much bigger a record looks once it's lifted off.
+const LIFT: f64 = 0.1;
+/// What's under a record: rings at these shares of its radius, and the
+/// pin in the middle.
+const PLATTER: ([f64; 4], f64) = ([0.35, 0.55, 0.75, 0.93], 0.03);
+/// What's behind a tape: the size of the spindles its reels sit on, as a
+/// share of a reel's radius.
+const SPINDLE: f64 = 0.55;
+/// The colour of both, and how solid the rings are.
+const FITTINGS: (Rgb, f64) = (
+    Rgb {
+        r: 0xB8,
+        g: 0xB8,
+        b: 0xBA,
+    },
+    0.16,
+);
 /// Below this every bar counts as resting.
 const RESTING: f64 = 0.002;
 /// The thumbnail's gap to the bars.
@@ -161,6 +188,18 @@ pub struct Visualizer {
     ///
     /// [`Widget::Visualizer`]: super::Widget::Visualizer
     looks: Vec<Look>,
+    /// The record that's held with the mouse.
+    held: Option<Held>,
+}
+
+/// A record held with the mouse.
+struct Held {
+    /// Which look's it is.
+    look: u8,
+    /// The mouse going round it.
+    spin: Spin,
+    /// How far it has been turned, in turns.
+    turned: f64,
 }
 
 /// One look, and what moves in it by itself.
@@ -174,9 +213,32 @@ struct Look {
     scrolled: f64,
     /// How long it has rested at its start.
     rested: Duration,
+    /// The button that was pressed, and how many seconds ago.
+    pressed: Option<(Button, f64)>,
+    /// Whether its tape or record is in.
+    loading: Loading,
+}
+
+/// The button that stays in while it's `winding`.
+fn latched(winding: i32) -> Option<Button> {
+    match winding.signum() {
+        1 => Some(Button::Forward),
+        -1 => Some(Button::Rewind),
+        _ => None,
+    }
 }
 
 impl Look {
+    /// The button that's in and how far, from 0 to 1.
+    fn pressed_key(&self) -> Option<(Key, f64)> {
+        let (button, since) = self.pressed?;
+        let keys = &self.deck.as_ref()?.spec.keys;
+        let key = keys.iter().find(|key| key.button == button)?;
+        let (into, stay, out) = PRESS;
+        let left = into + stay + out - since;
+        Some((*key, (since / into).min(left / out).clamp(0.0, 1.0)))
+    }
+
     /// The title is back at its start.
     fn rewind(&mut self) {
         self.scrolled = 0.0;
@@ -206,13 +268,14 @@ impl Look {
         line: Line,
         ink: (Rgb, f64),
         title: &str,
+        clip: Area,
     ) {
         let Line { area, size } = line;
         let at = (area.x0 - self.scrolled, area.y0 + size);
-        pen.text_clipped(at, size, ink, area, title);
+        pen.text_clipped(at, size, ink, clip, title);
         if let Some(trip) = line.trip(title) {
             // The next time round, following on.
-            pen.text_clipped((at.0 + trip, at.1), size, ink, area, title);
+            pen.text_clipped((at.0 + trip, at.1), size, ink, clip, title);
         }
     }
 }
@@ -260,6 +323,7 @@ impl Default for Visualizer {
             spectrum: Spectrum::default(),
             now: None,
             looks: vec![Look::default()],
+            held: None,
         }
     }
 }
@@ -288,6 +352,7 @@ impl Visualizer {
             deck,
             ..Look::default()
         };
+        self.held = None;
         self.looks = std::iter::once(None).chain(decks).map(with).collect();
     }
 
@@ -311,9 +376,140 @@ impl Visualizer {
             look.scroll(trip, elapsed);
             if let Some(deck) = &look.deck {
                 let plays = sound || track.playing;
+                let plays = plays && look.loading.is_in();
                 look.turning.advance(&deck.spec, (plays, played), elapsed);
             }
         }
+    }
+
+    /// Presses a button of look `number`.
+    pub fn press(&mut self, number: u8, button: Button) {
+        if let Some(look) = self.looks.get_mut(usize::from(number)) {
+            look.pressed = Some((button, 0.0));
+        }
+    }
+
+    /// Whether look `number`'s tape or record is in, or on its way in.
+    pub fn is_loaded(&self, number: u8) -> bool {
+        self.look(number).is_some_and(|l| !l.loading.is_ejected())
+    }
+
+    /// Takes the tape or record out of look `number`, or puts it back.
+    pub fn eject(&mut self, number: u8) {
+        if let Some(look) = self.looks.get_mut(usize::from(number)) {
+            look.loading.switch();
+        }
+    }
+
+    /// Whether clicking look `number`'s record takes it off: it has no
+    /// arm to click.
+    pub fn record_ejects(&self, number: u8) -> bool {
+        let deck = self.look(number).and_then(|look| look.deck.as_ref());
+        deck.is_some_and(|deck| deck.spec.arm.is_none())
+    }
+
+    /// Whether a look has a record.
+    pub fn has_records(&self) -> bool {
+        let mut decks = self.looks.iter().filter_map(|l| l.deck.as_ref());
+        decks.any(|deck| deck.spec.disc.is_some())
+    }
+
+    /// Takes hold of look `number`'s record. Returns whether it's there.
+    pub fn hold(&mut self, number: u8) -> bool {
+        let Some(look) = self.looks.get_mut(usize::from(number)) else {
+            return false;
+        };
+        let disc = look.deck.as_ref().and_then(|deck| deck.spec.disc);
+        if disc.is_none() || !look.loading.is_in() {
+            return false;
+        }
+        look.turning.hold(true);
+        self.held = Some(Held {
+            look: number,
+            spin: Spin::default(),
+            turned: 0.0,
+        });
+        true
+    }
+
+    /// The mouse is at `offset` from the held record's middle. Returns
+    /// how many seconds of sound it has been turned on since it was
+    /// held, if one is.
+    pub fn turn_held(&mut self, offset: (f64, f64)) -> Option<f64> {
+        let held = self.held.as_mut()?;
+        let by = held.spin.follow(offset) / 360.0;
+        held.turned += by;
+        if let Some(look) = self.looks.get_mut(usize::from(held.look)) {
+            look.turning.turn_by(by);
+        }
+        Some(held.turned / RECORD_SPEED)
+    }
+
+    /// Lets go of the held record. Returns how many seconds of sound it
+    /// was turned on, if there was one.
+    pub fn release(&mut self) -> Option<f64> {
+        let held = self.held.take()?;
+        if let Some(look) = self.looks.get_mut(usize::from(held.look)) {
+            look.turning.hold(false);
+        }
+        Some(held.turned / RECORD_SPEED)
+    }
+
+    /// Whether a button, tape or record is moving. A button that stays in
+    /// while it's `winding` isn't, once it's in.
+    pub fn is_handled(&self, winding: i32) -> bool {
+        self.looks.iter().any(|look| {
+            let moves = |(button, since)| {
+                latched(winding) != Some(button) || since < PRESS.0
+            };
+            look.pressed.is_some_and(moves) || look.loading.is_moving()
+        })
+    }
+
+    /// Moves them along by `elapsed`.
+    pub fn advance_handled(&mut self, elapsed: Duration, winding: i32) {
+        let (into, stay, out) = PRESS;
+        for look in &mut self.looks {
+            look.pressed = look
+                .pressed
+                .map(|(button, since)| {
+                    let next = since + elapsed.as_secs_f64();
+                    let stays = latched(winding) == Some(button);
+                    (button, if stays { next.min(into) } else { next })
+                })
+                .filter(|(_, since)| *since < into + stay + out);
+            if look.loading.is_moving() {
+                look.loading.advance(elapsed, look.turning.is_resting());
+            }
+        }
+    }
+
+    /// The parts of look `number` that are being handled: the pressed
+    /// button, the tape or record on its way and the display with it, and
+    /// a held record's label.
+    pub fn handled_areas(&self, number: u8) -> Vec<Area> {
+        let Some(look) = self.look(number) else {
+            return Vec::new();
+        };
+        let Some(Deck { spec, .. }) = &look.deck else {
+            return Vec::new();
+        };
+        let mut areas = Vec::new();
+        areas.extend(look.pressed_key().map(|(key, _)| key.area));
+        if look.loading.is_moving() {
+            areas.extend(spec.tape);
+            areas.extend(spec.disc.map(|disc| around(&lifted(disc, 1.0))));
+            areas.extend([spec.bars, spec.title, spec.artist].iter().flatten());
+            areas.extend(spec.lights.iter().map(|light| {
+                // Its glow with it.
+                let radius = light.radius * 2.0;
+                around(&Spot { radius, ..*light })
+            }));
+        }
+        if self.held.as_ref().is_some_and(|held| held.look == number) {
+            areas.extend(spec.record.iter().map(around));
+        }
+        areas
     }
 
     /// What's playing changed.
@@ -366,6 +562,9 @@ impl Visualizer {
             line.trip(&now.title).map(|_| line.area)
         });
         if let Some(deck) = &look.deck {
+            if look.loading.is_out() {
+                return Vec::new();
+            }
             let mut areas = look.turning.moving_areas(&deck.spec);
             areas.extend(deck.spec.bars);
             areas.extend(title);
@@ -453,6 +652,7 @@ impl Visualizer {
             return;
         };
         if let Some(deck) = &look.deck {
+            add_hits(pen, number, look, &deck.spec);
             self.draw_deck(pen, look, deck);
             return;
         }
@@ -483,26 +683,119 @@ impl Visualizer {
             y1,
         };
         let all_px = pen.px(all);
-        if let Some(image) = deck.image(all_px.x1 - all_px.x0) {
+        let image = deck.image(all_px.x1 - all_px.x0);
+        if let Some(image) = image {
             pen.image_area(all, image);
+            if let Some((key, depth)) = look.pressed_key() {
+                pen.pressed_key(&key, (image, x1), depth);
+            }
         }
+        let light = look.loading.light();
         if let Some(area) = spec.bars {
-            draw_bars(pen, area, spec.meter, &self.levels);
+            let levels = self.levels.map(|level| level * light);
+            draw_bars(pen, area, spec.meter, &levels);
         }
+        self.draw_load(pen, look, (spec, image));
+        look.turning.draw_rest(pen, spec, light);
+        self.draw_song(pen, look, spec);
+    }
+
+    /// Draws the tape or record in the player, or on its way out of it.
+    fn draw_load(
+        &self,
+        pen: &mut Pen<'_, '_>,
+        look: &Look,
+        (spec, image): (&Spec, Option<&Image>),
+    ) {
         let art = self.now.as_ref().and_then(|now| now.thumbnail.as_ref());
-        look.turning.draw(pen, spec, art);
+        let out = look.loading.out();
+        let wide = spec.size.0;
+        if out <= 0.0 {
+            look.turning.draw_load(pen, spec, art, (1.0, 1.0));
+        } else if let Some(tape) = spec.tape {
+            let paint = |color| Paint { color, alpha: 1.0 };
+            pen.fill(tape, paint(spec.empty));
+            for reel in &spec.reels {
+                let radius = reel.radius * SPINDLE;
+                pen.circle(reel.centre, radius, FITTINGS.0, FITTINGS.1 * 2.0);
+            }
+            if out >= 1.0 {
+                return;
+            }
+            let up = out * (tape.y1 - tape.y0);
+            let bay = super::snap_area(pen.px(tape));
+            let (x, y) = pen.canvas.narrow_clip(bay);
+            pen.origin.1 -= up;
+            if let Some(image) = image {
+                pen.image_part((tape, 0.0), tape, (image, wide), 1.0);
+            }
+            look.turning.draw_load(pen, spec, art, (1.0, 1.0));
+            pen.origin.1 += up;
+            pen.canvas.set_clip(x, y);
+        } else if let Some(disc) = spec.disc {
+            pen.circle(disc.centre, disc.radius, spec.empty, 1.0);
+            let (rings, pin) = PLATTER;
+            let (color, alpha) = FITTINGS;
+            for ring in rings {
+                let weight = disc.radius * pin / 2.0;
+                pen.ring(disc.centre, disc.radius * ring, weight, color, alpha);
+            }
+            pen.circle(disc.centre, disc.radius * pin, color, 1.0);
+            if out >= 1.0 {
+                return;
+            }
+            let up = lifted(disc, out);
+            if let Some(image) = image {
+                let to = (around(&up), up.radius);
+                let from = around(&disc);
+                pen.image_part(to, from, (image, wide), 1.0 - out);
+            }
+            let lift = (up.radius / disc.radius, 1.0 - out);
+            look.turning.draw_load(pen, spec, art, lift);
+        }
+    }
+
+    /// Draws the title and artist on a player: on its display, which goes
+    /// dark, or on the tape, which takes them with it.
+    fn draw_song(&self, pen: &mut Pen<'_, '_>, look: &Look, spec: &Spec) {
         let Some(now) = &self.now else {
             return;
         };
         let color = spec.text.unwrap_or(INK);
         let alpha = if now.playing { 1.0 } else { QUIET };
+        // How far up it is, the part that shows, and how solid.
+        let place = |area: Area| {
+            let holds = |tape: &Area| {
+                tape.x0 <= area.x0
+                    && area.x1 <= tape.x1
+                    && tape.y0 <= area.y0
+                    && area.y1 <= tape.y1
+            };
+            let Some(tape) = spec.tape.filter(holds) else {
+                return (0.0, area, alpha * look.loading.light());
+            };
+            let up = look.loading.out() * (tape.y1 - tape.y0);
+            // It goes behind the top edge of the tape's bay.
+            let y0 = area.y0.max(tape.y0 + up);
+            (up, Area { y0, ..area }, alpha)
+        };
         if let Some(line) = spec.title.map(Line::filling) {
-            look.draw_title(pen, line, (color, alpha), &now.title);
+            let (up, clip, alpha) = place(line.area);
+            if clip.y0 < clip.y1 && alpha > 0.0 {
+                pen.origin.1 -= up;
+                look.draw_title(pen, line, (color, alpha), &now.title, clip);
+                pen.origin.1 += up;
+            }
         }
         if let Some(Line { area, size }) = spec.artist.map(Line::filling) {
             let at = (area.x0, area.y0 + size);
-            let ink = (color, alpha * ARTIST_ALPHA);
-            pen.text_clipped(at, size, ink, area, &now.artist);
+            let (up, clip, alpha) = place(area);
+            if clip.y0 < clip.y1 && alpha > 0.0 {
+                let ink = (color, alpha * ARTIST_ALPHA);
+                pen.origin.1 -= up;
+                pen.text_clipped(at, size, ink, clip, &now.artist);
+                pen.origin.1 += up;
+            }
         }
     }
 
@@ -518,7 +811,7 @@ impl Visualizer {
             area: clip,
             size: TITLE_SIZE,
         };
-        look.draw_title(pen, line, (INK, alpha), &now.title);
+        look.draw_title(pen, line, (INK, alpha), &now.title, clip);
         let artist_box = Area {
             y0: clip.y1,
             y1: clip.y1 + ARTIST_LINE,
@@ -563,6 +856,32 @@ impl Visualizer {
             }
         }
     }
+}
+
+/// Makes look `number`'s parts clickable: its tape, record and arm, and
+/// over them its buttons.
+fn add_hits(pen: &mut Pen<'_, '_>, number: u8, look: &Look, spec: &Spec) {
+    let eject = Action::PlayerButton(number, Button::Eject);
+    if let Some(tape) = spec.tape {
+        pen.hit(tape, eject.clone());
+    }
+    if let Some(disc) = spec.disc {
+        let on = look.loading.is_in();
+        let on = on.then_some(Action::Record(number));
+        pen.hit(around(&disc), on.unwrap_or_else(|| eject.clone()));
+        for area in spec.arm.iter().flat_map(|&a| look.turning.arm_areas(a)) {
+            pen.hit(area, eject.clone());
+        }
+    }
+    for key in &spec.keys {
+        pen.hit(key.area, Action::PlayerButton(number, key.button));
+    }
+}
+
+/// Where a record is once it's `out` of the way off.
+fn lifted(disc: Spot, out: f64) -> Spot {
+    let radius = disc.radius * (1.0 + LIFT * out);
+    Spot { radius, ..disc }
 }
 
 /// The thumbnail's side: from the top of the bars to the bottom of the
@@ -623,6 +942,93 @@ mod tests {
             bars.feed(&[0.0; 64], 48_000, Duration::from_micros(15_625));
         }
         assert!(bars.is_resting());
+    }
+
+    #[test]
+    fn a_button_goes_in_and_out() {
+        use crate::deck::Button;
+        let mut bars = Visualizer::default();
+        let choice = crate::skin::Choice::named("cassette");
+        let spec = crate::deck::load(&choice).unwrap().spec;
+        let images = Vec::new();
+        bars.set_decks(vec![Some(crate::deck::Deck { spec, images })]);
+        bars.press(1, Button::Stop);
+        let frame = Duration::from_millis(60);
+        let depth = |bars: &Visualizer| {
+            let look = bars.look(1).unwrap();
+            look.pressed_key().map(|(_, depth)| depth)
+        };
+        assert_eq!(depth(&bars), Some(0.0));
+        bars.advance_handled(frame, 0);
+        assert!(depth(&bars).unwrap() > 0.99);
+        assert_eq!(bars.handled_areas(1).len(), 1);
+        for _ in 0..5 {
+            assert!(bars.is_handled(0));
+            bars.advance_handled(frame, 0);
+        }
+        assert!(!bars.is_handled(0) && bars.handled_areas(1).is_empty());
+        // Fast forward stays in until it's let out.
+        bars.press(1, Button::Forward);
+        for _ in 0..20 {
+            bars.advance_handled(frame, 1);
+        }
+        assert!(depth(&bars).unwrap() > 0.99 && !bars.is_handled(1));
+        assert!(bars.is_handled(0));
+    }
+
+    /// The visualizer as this player, number 1.
+    fn playing_on(name: &str) -> Visualizer {
+        let choice = crate::skin::Choice::named(name);
+        let spec = crate::deck::load(&choice).unwrap().spec;
+        let images = Vec::new();
+        let mut bars = Visualizer::default();
+        bars.set_decks([Some(crate::deck::Deck { spec, images })].into());
+        bars
+    }
+
+    #[test]
+    fn a_record_comes_off_after_the_arm() {
+        let mut bars = playing_on("turntable");
+        let track = Track {
+            playing: true,
+            part: None,
+        };
+        let frames = |bars: &mut Visualizer| {
+            for _ in 0..40 {
+                bars.advance(Duration::from_millis(50), track);
+                bars.advance_handled(Duration::from_millis(50), 0);
+            }
+        };
+        frames(&mut bars);
+        assert!(!bars.is_resting() && bars.is_loaded(1));
+        bars.eject(1);
+        bars.advance_handled(Duration::from_secs(1), 0);
+        assert!(bars.looks[1].loading.out() <= 0.0, "the arm's on it");
+        assert_ne!(bars.moving_areas(1).len(), 0);
+        frames(&mut bars);
+        assert!(bars.is_resting() && !bars.is_loaded(1));
+        assert!(bars.moving_areas(1).is_empty(), "off");
+        assert!(!bars.hold(1), "nothing to scratch");
+        bars.eject(1);
+        assert!(!bars.moving_areas(1).is_empty(), "listens again");
+        frames(&mut bars);
+        assert!(!bars.is_resting() && !bars.is_handled(0));
+    }
+
+    #[test]
+    fn scratching_turns_the_record() {
+        let mut bars = playing_on("turntable");
+        assert!(bars.has_records() && !playing_on("cassette").has_records());
+        assert!(bars.turn_held((9.0, 0.0)).is_none());
+        assert!(bars.hold(1));
+        assert_eq!(bars.turn_held((90.0, 0.0)), Some(0.0));
+        // A quarter turn back, of one that takes 1.8 seconds.
+        let back = bars.turn_held((0.0, -90.0)).unwrap();
+        assert!((back + 0.4545).abs() < 1e-3, "{back}");
+        assert_eq!(bars.handled_areas(1).len(), 1);
+        assert_eq!(bars.release(), Some(back));
+        assert!(bars.release().is_none());
+        assert!(!playing_on("cassette").hold(1), "a tape");
     }
 
     #[test]
