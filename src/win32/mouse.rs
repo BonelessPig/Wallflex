@@ -43,6 +43,10 @@ pub struct Messages {
     pub wheel: u32,
     /// Posted when a dial that was dragged is let go.
     pub release: u32,
+    /// Posted when the button goes down on something that shows it.
+    pub press: u32,
+    /// Posted when it's let go again, wherever that is.
+    pub lift: u32,
 }
 
 /// Something that can be dragged, in desktop pixels.
@@ -84,6 +88,12 @@ struct Shared {
     zones: Vec<Rect>,
     /// The dials and records that can be dragged.
     grips: Vec<Grip>,
+    /// The buttons that show it while they're held.
+    springs: Vec<Rect>,
+    /// Where one was pressed, waiting for the controller.
+    sprung: Option<POINT>,
+    /// One is held.
+    springing: bool,
     /// The press was on a dial, and kept from Windows.
     held: bool,
     /// The held dial has been dragged, so letting go isn't a click.
@@ -108,12 +118,17 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
         hover: 0,
         wheel: 0,
         release: 0,
+        press: 0,
+        lift: 0,
     },
     pressed: None,
     clicked: None,
     hover_at: None,
     zones: Vec::new(),
     grips: Vec::new(),
+    springs: Vec::new(),
+    sprung: None,
+    springing: false,
     held: false,
     dragged: false,
     wheel: (0, POINT { x: 0, y: 0 }),
@@ -181,6 +196,12 @@ pub fn take_click() -> Option<POINT> {
     SHARED.lock().ok()?.clicked.take()
 }
 
+/// Where a button that shows it's held was pressed, if the controller
+/// hasn't looked yet.
+pub fn take_press() -> Option<POINT> {
+    SHARED.lock().ok()?.sprung.take()
+}
+
 /// The pointer position waiting for the controller, if any; lets the
 /// next move post again.
 pub fn take_hover() -> Option<POINT> {
@@ -205,11 +226,12 @@ pub fn dragged_from() -> Option<POINT> {
 }
 
 /// Sets where widgets with hover highlights are (desktop pixels), and
-/// what can be dragged.
-pub fn set_zones(zones: Vec<Rect>, grips: Vec<Grip>) {
+/// what can be dragged, and the buttons that show it while they're held.
+pub fn set_zones(zones: Vec<Rect>, grips: Vec<Grip>, springs: Vec<Rect>) {
     if let Ok(mut shared) = SHARED.lock() {
         shared.zones = zones;
         shared.grips = grips;
+        shared.springs = springs;
     }
 }
 
@@ -300,6 +322,11 @@ fn note_button(message: u32, point: POINT) -> bool {
         let Ok(mut shared) = SHARED.lock() else {
             return false;
         };
+        if shared.springs.iter().any(|s| s.contains(point.x, point.y)) {
+            shared.sprung = Some(point);
+            shared.springing = true;
+            post(shared.notify, shared.messages.press);
+        }
         shared.pressed = Some(point);
         shared.held = held;
         shared.dragged = false;
@@ -308,6 +335,9 @@ fn note_button(message: u32, point: POINT) -> bool {
     let Ok(mut shared) = SHARED.lock() else {
         return false;
     };
+    if std::mem::take(&mut shared.springing) {
+        post(shared.notify, shared.messages.lift);
+    }
     let dragged = std::mem::take(&mut shared.dragged);
     let down = shared.pressed.take();
     if dragged {

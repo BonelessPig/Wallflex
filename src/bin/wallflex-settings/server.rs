@@ -59,7 +59,27 @@ const IMPORT_PATH: &str = "/api/library/import";
 const LIBRARY_FILE_PATH: &str = "/api/library/file";
 /// The themes' pictures: what the page calls each, its name in the
 /// library, and the picture.
-const THEMES: [(&str, &str, &[u8]); 6] = [
+const THEMES: [(&str, &str, &[u8]); 10] = [
+    (
+        "vintage",
+        "Vintage.jpg",
+        include_bytes!("../../../assets/wallpapers/vintage.jpg"),
+    ),
+    (
+        "vintage-ultrawide",
+        "Vintage ultrawide.jpg",
+        include_bytes!("../../../assets/wallpapers/vintage-ultrawide.jpg"),
+    ),
+    (
+        "futuristic",
+        "Futuristic.jpg",
+        include_bytes!("../../../assets/wallpapers/futuristic.jpg"),
+    ),
+    (
+        "futuristic-ultrawide",
+        "Futuristic ultrawide.jpg",
+        include_bytes!("../../../assets/wallpapers/futuristic-ultrawide.jpg"),
+    ),
     (
         "jelly",
         "Jelly.jpg",
@@ -165,10 +185,23 @@ impl Server {
         )
     }
 
-    /// Serves until the page goes away, then exits the process.
-    pub fn run(self) {
+    /// Serves until the page goes away, or, `attached`, until standard
+    /// input closes (the reader that shows the page has gone), then exits
+    /// the process.
+    pub fn run(self, attached: bool) {
         let watched = Arc::clone(&self.shared);
-        std::thread::spawn(move || watchdog(&watched));
+        std::thread::spawn(move || {
+            if attached {
+                // Nothing is ever sent; it ends with the other side, and
+                // an error means the same.
+                let _ = std::io::copy(
+                    &mut std::io::stdin().lock(),
+                    &mut std::io::sink(),
+                );
+                exit(&watched);
+            }
+            watchdog(&watched);
+        });
         for stream in self.listener.incoming() {
             let Ok(stream) = stream else { continue };
             let shared = Arc::clone(&self.shared);
@@ -210,11 +243,16 @@ fn watchdog(shared: &Shared) {
             quiet > START_LIMIT
         };
         if gone {
-            // Best effort: a leftover temp folder does no harm.
-            let _ = std::fs::remove_dir_all(&shared.temp);
-            std::process::exit(0);
+            exit(shared);
         }
     }
+}
+
+/// Tidies up and ends the process.
+fn exit(shared: &Shared) -> ! {
+    // Best effort: a leftover temp folder does no harm.
+    let _ = std::fs::remove_dir_all(&shared.temp);
+    std::process::exit(0);
 }
 
 /// Locks a mutex, carrying on if another thread panicked with it held

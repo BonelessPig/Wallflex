@@ -132,3 +132,8 @@ from 64 to 32 a second. Measure with `WALLFLEX_BENCH=<config.toml> cargo
 test --release --bin wallflex bench_setup -- --ignored --nocapture`. The
 player, hidden: GPU 1.5% to 0, private memory 547 to 436 MB, CPU 14.6%
 to 10.9% of a core, still playing.
+
+Lava lamp (31 Dec 2026, release build): 1.7 ms a frame for two lamps, one
+on a 4K and one on an ultrawide monitor, so at 16 frames a second about 3%
+of one core while both are lit and seen, and nothing otherwise
+(`bench_setup`, "lava").

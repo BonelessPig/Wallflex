@@ -48,33 +48,35 @@ use windows::Win32::UI::Shell::{
     ABN_FULLSCREENAPP, ABN_POSCHANGED, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, CreateWindowExW, DestroyWindow, GetClientRect,
-    GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, HTBOTTOM,
-    HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP,
-    HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST,
-    IDC_ARROW, LoadCursorW, MINMAXINFO, PostMessageW, PostQuitMessage,
-    RegisterClassW, RegisterWindowMessageW, SW_HIDE, SWP_HIDEWINDOW,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, WA_INACTIVE,
-    WINDOW_EX_STYLE, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_DESTROY,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
-    WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCHITTEST,
-    WM_NCLBUTTONDOWN, WM_SIZE, WM_TIMER, WNDCLASSW, WNDPROC, WS_CHILD,
-    WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_TOOLWINDOW, WS_POPUP,
-    WS_THICKFRAME,
+    BringWindowToTop, CreateWindowExW, DestroyWindow, GA_ROOT, GetAncestor,
+    GetClientRect, GetForegroundWindow, GetWindowRect,
+    GetWindowThreadProcessId, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION,
+    HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM,
+    HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IDC_ARROW, LoadCursorW, MINMAXINFO,
+    PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
+    SW_HIDE, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow, SetTimer, SetWindowPos,
+    ShowWindow, WA_INACTIVE, WINDOW_EX_STYLE, WM_ACTIVATE, WM_APP, WM_CLOSE,
+    WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENTERSIZEMOVE,
+    WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCALCSIZE,
+    WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_SIZE, WM_TIMER, WNDCLASSW, WNDPROC,
+    WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_TOOLWINDOW, WS_POPUP,
+    WS_THICKFRAME, WindowFromPoint,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
-use super::webview::{Site, WebView};
+use super::webview::{Page, Site, WebView};
 use super::{Event, Launch, with_reader};
 use crate::claude::{self, Hole, Section};
 use crate::convert;
 use crate::messages::{self, Request};
 use crate::place::{
-    self, Edge, Grab, MARGIN, MIN_SIZE, PANE_WIDTH, PANEL_SIZE, RESIZE_BORDER,
-    Rect, Resizable, SNAP_REACH, Scale, Vertical,
+    self, Edge, Grab, MARGIN, MIN_SIZE, PANE_WIDTH, RESIZE_BORDER, Rect,
+    Resizable, SNAP_REACH, Scale, Vertical,
 };
 use crate::saved::Saved;
+use crate::settings::SettingsApp;
+use crate::view::View;
 use crate::web;
 
 /// The smallest and largest zoom remembered, on top of the usual size.
@@ -103,6 +105,8 @@ pub(super) const WM_SITE_READY: u32 = WM_APP + 5;
 /// Posted to end the reader once it has closed (not done inside a
 /// browser event, which mustn't destroy the browser's window).
 const WM_FINISH: u32 = WM_APP + 6;
+/// Posted by the other view's copy when the look they share changed.
+pub(super) const WM_LOOK: u32 = WM_APP + 7;
 /// The low 16 bits of a message parameter.
 const LOW_WORD: usize = 0xFFFF;
 /// Bits in a word: where a message parameter's high word starts.
@@ -164,6 +168,15 @@ enum Closing {
     Ending,
 }
 
+/// How far the page has got.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PageState {
+    /// It hasn't said anything yet.
+    Loading,
+    /// It has said it's ready, so it can be asked things.
+    Ready,
+}
+
 /// A monitor, as far as placing the window cares.
 #[derive(Clone, Copy)]
 struct Screen {
@@ -181,9 +194,17 @@ pub struct Reader {
     hwnd: HWND,
     /// The browser filling it.
     view: WebView,
+    /// What it shows.
+    kind: View,
+    /// The settings app behind the settings page, which ends with this.
+    _app: Option<SettingsApp>,
+    /// Whether the page is there to talk to.
+    page: PageState,
+    /// Where `reader.json` is, which has the look both views share.
+    look_path: PathBuf,
     /// The guides folder.
     folder: PathBuf,
-    /// Where `reader.json` is.
+    /// Where what this view remembers is.
     saved_path: PathBuf,
     /// What's remembered.
     saved: Saved,
@@ -234,10 +255,24 @@ impl Reader {
         window_proc: WNDPROC,
         launch: &Launch,
     ) -> Result<Self, String> {
-        let saved = Saved::load(&launch.saved);
+        let mut saved = Saved::load(&launch.saved);
+        let app = match launch.view {
+            View::Guides => None,
+            View::Settings => {
+                saved.wear(&Saved::load(&launch.look));
+                Some(SettingsApp::start(&launch.config)?)
+            }
+        };
+        let page = match &app {
+            None => Page::Guides(&launch.folder),
+            Some(app) => Page::Settings {
+                url: app.page(&saved.style.theme, saved.corner.name()),
+                origin: app.origin(),
+            },
+        };
         let ([r, g, b], dark) = saved.style.background(!light_theme());
         set_background([r, g, b]);
-        let hwnd = create_window(instance, class, window_proc)?;
+        let hwnd = create_window(instance, class, window_proc, launch.view)?;
         style_window(hwnd, dark);
         let background = COREWEBVIEW2_COLOR {
             A: 255,
@@ -245,11 +280,14 @@ impl Reader {
             G: g,
             B: b,
         };
-        let view =
-            WebView::create(hwnd, &launch.data, &launch.folder, background)?;
+        let view = WebView::create(hwnd, &launch.data, &page, background)?;
         Ok(Self {
             hwnd,
             view,
+            kind: launch.view,
+            _app: app,
+            page: PageState::Loading,
+            look_path: launch.look.clone(),
             folder: launch.folder.clone(),
             saved_path: launch.saved.clone(),
             saved,
@@ -335,8 +373,62 @@ impl Reader {
         if self.closing == Some(Closing::Ending) {
             return false;
         }
-        self.quit(false);
+        if self.kind == View::Settings && covered(self.hwnd) {
+            // They stay open behind other windows; a click finds them.
+            return self.raise();
+        }
+        self.ask_close();
         true
+    }
+
+    /// Brings the window to the front. False if it's ending.
+    pub fn raise(&mut self) -> bool {
+        if self.shown {
+            bring_to_front(self.hwnd);
+        }
+        self.shown
+    }
+
+    /// Closes the reader, letting a settings page with unsaved changes
+    /// ask about them first (it then asks to close itself).
+    fn ask_close(&mut self) {
+        if self.kind == View::Settings && self.page == PageState::Ready {
+            bring_to_front(self.hwnd);
+            self.view.post(&messages::closing());
+        } else {
+            self.quit(false);
+        }
+    }
+
+    /// Shows the look now in [`Saved::style`] around the page.
+    fn wear_look(&self) {
+        let (rgb, dark) = self.saved.style.background(!light_theme());
+        style_window(self.hwnd, dark);
+        set_background(rgb);
+        // SAFETY: our own window; plain values. If it fails the strips
+        // keep the old colour until the next repaint.
+        let _ = unsafe { InvalidateRect(Some(self.hwnd), None, true) };
+    }
+
+    /// Saves the look where both views find it, and tells the other.
+    fn share_look(&self) {
+        self.remember();
+        if self.kind == View::Settings {
+            let mut guides = Saved::load(&self.look_path);
+            guides.wear(&self.saved);
+            // Harmless to lose, as in `remember`.
+            let _ = guides.save(&self.look_path);
+        }
+        super::tell_look(self.kind.other());
+    }
+
+    /// The other view changed the look: takes it over.
+    fn adopt_look(&mut self) {
+        self.saved.wear(&Saved::load(&self.look_path));
+        self.wear_look();
+        if self.page == PageState::Ready {
+            self.send_list();
+        }
     }
 
     /// Notes where Claude is, to open there next time: its address while
@@ -349,6 +441,11 @@ impl Reader {
         } else if self.site_wait.is_none() {
             self.saved.claude = None;
         }
+    }
+
+    /// The floating panel's size, as on a 1080p monitor.
+    fn panel_size(&self) -> (i32, i32) {
+        self.saved.panel.unwrap_or_else(|| self.kind.panel_size())
     }
 
     /// Moves the window where it belongs: floating in the corner nearest
@@ -387,7 +484,7 @@ impl Reader {
             } else {
                 screen
             };
-            let (width, height) = self.saved.panel.unwrap_or(PANEL_SIZE);
+            let (width, height) = self.panel_size();
             let size = (scale.apply(width), scale.apply(height));
             let margin = scale.apply(MARGIN);
             // Where it was dragged to, if that's on the clicked monitor.
@@ -728,6 +825,10 @@ impl Reader {
             Event::WebSave => self.view.post(&messages::save()),
             // The page closes its guide list first, or asks to close.
             Event::Escape => self.view.post(&messages::escape()),
+            // The settings page's own zoom, before it's been set.
+            Event::Zoomed(_)
+                if self.kind == View::Settings
+                    && self.page == PageState::Loading => {}
             Event::Zoomed(zoom) => {
                 let own = (zoom / self.base_zoom).clamp(MIN_ZOOM, MAX_ZOOM);
                 if (own - self.saved.zoom).abs() > ZOOM_STEP {
@@ -740,8 +841,17 @@ impl Reader {
 
     /// Answers the page.
     fn on_request(&mut self, request: Request) {
+        if self.kind == View::Settings && !request.is_for_settings() {
+            return;
+        }
         match request {
-            Request::Ready | Request::List => self.send_list(),
+            Request::Ready => {
+                self.page = PageState::Ready;
+                // Going to the settings page's address reset it.
+                self.view.set_zoom(self.base_zoom * self.saved.zoom);
+                self.send_list();
+            }
+            Request::List => self.send_list(),
             Request::Open(name) => self.open(&name),
             Request::Pin(edge) => {
                 if self.saved.pinned && self.saved.side == Some(edge) {
@@ -772,17 +882,12 @@ impl Reader {
             Request::Move(at) => self.drag(at),
             Request::Style(style) => {
                 self.saved.style = style.checked();
-                self.remember();
-                let (rgb, dark) = self.saved.style.background(!light_theme());
-                style_window(self.hwnd, dark);
-                set_background(rgb);
-                // SAFETY: our own window; plain values. If it fails the
-                // strips keep the old colour until the next repaint.
-                let _ = unsafe { InvalidateRect(Some(self.hwnd), None, true) };
+                self.share_look();
+                self.wear_look();
             }
             Request::Corner(corner) => {
                 self.saved.corner = corner;
-                self.remember();
+                self.share_look();
             }
             Request::Convert(name) => self.convert(name),
             Request::Web(url) => self.fetch_web(&url),
@@ -815,6 +920,12 @@ impl Reader {
                         site.restyle(script.clone());
                     }
                     self.site_look = Some(script);
+                }
+            }
+            Request::Folder if self.kind == View::Settings => {
+                // The settings folder: everything Wallflex keeps.
+                if let Some(folder) = self.saved_path.parent() {
+                    super::shell_open(&HSTRING::from(folder.as_os_str()));
                 }
             }
             Request::Folder => {
@@ -956,9 +1067,12 @@ impl Reader {
         }
     }
 
-    /// Sends the page the guides.
+    /// Sends the page the guides, or the settings page its look.
     fn send_list(&self) {
-        self.view.post(&messages::list(&self.folder, &self.saved));
+        self.view.post(&match self.kind {
+            View::Guides => messages::list(&self.folder, &self.saved),
+            View::Settings => messages::view(&self.saved),
+        });
     }
 
     /// Shows guide `name`, remembering it if it worked.
@@ -1002,7 +1116,7 @@ fn on_deactivated(hwnd: HWND) {
     // SAFETY: plain call.
     let focused = unsafe { GetForegroundWindow() } == hwnd;
     with_reader(|reader| {
-        if !focused && !reader.saved.pinned {
+        if !focused && !reader.saved.pinned && reader.kind.closes_on_blur() {
             reader.quit(true);
         }
     });
@@ -1079,8 +1193,12 @@ pub fn handle_message(
             let _ = unsafe { DestroyWindow(hwnd) };
             Some(LRESULT(0))
         }
+        WM_LOOK => {
+            with_reader(Reader::adopt_look);
+            Some(LRESULT(0))
+        }
         WM_CLOSE => {
-            with_reader(|reader| reader.quit(false));
+            with_reader(Reader::ask_close);
             Some(LRESULT(0))
         }
         WM_APPBAR => {
@@ -1130,6 +1248,7 @@ fn create_window(
     instance: HINSTANCE,
     class: PCWSTR,
     window_proc: WNDPROC,
+    view: View,
 ) -> Result<HWND, String> {
     let window_class = WNDCLASSW {
         lpfnWndProc: window_proc,
@@ -1148,12 +1267,16 @@ fn create_window(
         unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) },
         Ordering::Relaxed,
     );
+    let title = match view {
+        View::Guides => w!("Guides"),
+        View::Settings => w!("Settings"),
+    };
     // SAFETY: the class was just registered; plain values otherwise.
     unsafe {
         CreateWindowExW(
             WS_EX_TOOLWINDOW,
             class,
-            w!("Guides"),
+            title,
             WS_POPUP | WS_THICKFRAME | WS_CLIPCHILDREN,
             0,
             0,
@@ -1428,6 +1551,30 @@ fn screen_at((x, y): (i32, i32)) -> Option<Screen> {
         work: from_win32(info.rcWork),
         dpi,
     })
+}
+
+/// Whether other windows hide `hwnd`: none of the middles of its
+/// quarters, nor its own middle, is it.
+fn covered(hwnd: HWND) -> bool {
+    let Some(rect) = window_rect(hwnd) else {
+        return false;
+    };
+    let (x, y) = rect.middle();
+    let (dx, dy) = (rect.width() / 4, rect.height() / 4);
+    let across = [x.saturating_sub(dx), x, x.saturating_add(dx)];
+    let down = [y.saturating_sub(dy), y, y.saturating_add(dy)];
+    !across.iter().zip(down).any(|(&x, y)| shows_at(hwnd, x, y))
+        && !across
+            .iter()
+            .rev()
+            .zip(down)
+            .any(|(&x, y)| shows_at(hwnd, x, y))
+}
+
+/// Whether `hwnd` is the window seen at this point of the desktop.
+fn shows_at(hwnd: HWND, x: i32, y: i32) -> bool {
+    // SAFETY: plain values; no window there gives a null one.
+    unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) == hwnd }
 }
 
 /// Brings the window to the front with the keyboard focus. A program

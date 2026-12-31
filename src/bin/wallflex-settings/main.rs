@@ -12,6 +12,11 @@
 //! be kept by name as scenes (`scenes.json`) and switched between.
 //!
 //! It exits a few seconds after its window closes.
+//!
+//! When the guides reader is installed too, its window shows the page
+//! instead (`wallflex-reader.exe --settings`), borderless and in the
+//! reader's theme: started on its own this app hands over to it, and the
+//! reader starts this app with `--attached` to serve the page.
 
 // Release builds have no console window; debug builds keep one for logs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -36,21 +41,39 @@ Opens a window for editing Wallflex's settings
 Options:
   --config <FILE>  edit this settings file instead
   --browser        open in the default browser, not an app window
+  --window         open a window of its own, even if the guides reader could
+                   show the settings
+  --attached       serve the guides reader: print the address, and exit when
+                   standard input closes
   --no-open        don't open a window; just print the address
   -h, --help       show this help";
 
 /// Exit code for a bad command line.
 const EXIT_USAGE: u8 = 2;
 
+/// Where the page shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Show {
+    /// In the guides reader if it's installed, else as [`Show::Window`].
+    #[default]
+    Reader,
+    /// In an Edge app window.
+    Window,
+    /// In the default browser.
+    Browser,
+    /// In whatever started this app, until standard input closes.
+    Attached,
+    /// Nowhere: the address is only printed.
+    Nowhere,
+}
+
 /// Command-line options.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Options {
     /// Settings file from `--config`.
     config: Option<PathBuf>,
-    /// Use the default browser.
-    browser: bool,
-    /// Don't open anything.
-    no_open: bool,
+    /// Where to show the page.
+    show: Show,
     /// Show the help.
     help: bool,
 }
@@ -67,8 +90,10 @@ fn parse_args<I: IntoIterator<Item = String>>(
                 let file = args.next().ok_or("--config needs a file")?;
                 options.config = Some(PathBuf::from(file));
             }
-            "--browser" => options.browser = true,
-            "--no-open" => options.no_open = true,
+            "--browser" => options.show = Show::Browser,
+            "--window" => options.show = Show::Window,
+            "--attached" => options.show = Show::Attached,
+            "--no-open" => options.show = Show::Nowhere,
             "-h" | "--help" => options.help = true,
             other => return Err(format!("unknown argument '{other}'")),
         }
@@ -93,6 +118,9 @@ fn main() -> ExitCode {
         eprintln!("wallflex-settings: can't find %APPDATA%");
         return ExitCode::FAILURE;
     };
+    if options.show == Show::Reader && window::open_in_reader(&config) {
+        return ExitCode::SUCCESS;
+    }
     let wallflex = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join("wallflex.exe")))
@@ -106,10 +134,10 @@ fn main() -> ExitCode {
     };
     let url = server.url();
     println!("Wallflex Settings: {url}");
-    if !options.no_open {
-        window::open(&url, options.browser);
+    if matches!(options.show, Show::Reader | Show::Window | Show::Browser) {
+        window::open(&url, options.show == Show::Browser);
     }
-    server.run();
+    server.run(options.show == Show::Attached);
     ExitCode::SUCCESS
 }
 
@@ -121,7 +149,7 @@ fn default_config_path() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Options, parse_args};
+    use super::{Options, Show, parse_args};
     use std::path::PathBuf;
 
     fn run(args: &[&str]) -> Result<Options, String> {
@@ -133,7 +161,10 @@ mod tests {
         assert_eq!(run(&[]), Ok(Options::default()));
         let options = run(&["--config", "a.toml", "--browser"]).unwrap();
         assert_eq!(options.config, Some(PathBuf::from("a.toml")));
-        assert!(options.browser && !options.no_open);
+        assert_eq!(options.show, Show::Browser);
+        assert_eq!(run(&["--attached"]).unwrap().show, Show::Attached);
+        assert_eq!(run(&["--window"]).unwrap().show, Show::Window);
+        assert_eq!(run(&["--no-open"]).unwrap().show, Show::Nowhere);
         assert!(run(&["--config"]).is_err());
         assert!(run(&["--bogus"]).is_err());
     }

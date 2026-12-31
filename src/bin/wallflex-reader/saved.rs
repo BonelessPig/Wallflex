@@ -96,6 +96,13 @@ impl Saved {
         }
     }
 
+    /// Takes over the theme and the menu dot's corner from `look`, which
+    /// the guides and the settings share.
+    pub fn wear(&mut self, look: &Self) {
+        self.style = look.style.clone();
+        self.corner = look.corner;
+    }
+
     /// Writes to `path`.
     ///
     /// # Errors
@@ -142,6 +149,19 @@ mod tests {
         let loaded = Saved::load(&path);
         let _ = std::fs::remove_file(&path);
         assert_eq!(loaded, saved);
+    }
+
+    #[test]
+    fn wears_only_the_look() {
+        let look = Saved {
+            corner: Corner::TopRight,
+            zoom: 2.0,
+            ..Saved::default()
+        };
+        let mut saved = Saved::default();
+        saved.wear(&look);
+        assert_eq!(saved.corner, Corner::TopRight);
+        assert!((saved.zoom - 1.0).abs() < f64::EPSILON);
     }
 
     #[test]

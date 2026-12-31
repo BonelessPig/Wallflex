@@ -1,6 +1,7 @@
 //! The settings widget: a gear drawn in thin ink lines, or a green
 //! leather book that stacks with the guides one, or a gear of light above
-//! a projector. A click opens the settings app (`wallflex-settings.exe`), which the app does.
+//! a projector. A click opens the settings, in the guides reader's window if
+//! it's installed, which the app does.
 
 use super::book::{self, Cover, ICON, LINE, Look};
 use super::{Action, INK, Pen, gel, projector};

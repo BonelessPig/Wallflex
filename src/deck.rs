@@ -87,6 +87,9 @@ pub struct Spec {
     pub lights: Vec<Spot>,
     /// Its buttons.
     pub keys: Vec<Key>,
+    /// Whether its buttons spring back: they're only in while the mouse
+    /// holds them, not while the TV does what they say.
+    pub springs: bool,
     /// Where the tape is that can be taken out.
     pub tape: Option<Area>,
     /// The record that can be taken off or scratched.
@@ -303,6 +306,9 @@ struct RawDeck {
     /// How round the buttons' corners are.
     #[serde(default)]
     button_corner: u16,
+    /// Whether they're only in while the mouse holds them.
+    #[serde(default)]
+    buttons_spring: bool,
 }
 
 /// Checks a description against its picture.
@@ -370,6 +376,7 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
         arm,
         lights: rounds("lights", raw.lights)?,
         keys,
+        springs: raw.buttons_spring,
         tape: place("tape", raw.tape)?,
         disc: raw.disc.map(|at| round("disc", at)).transpose()?,
         empty: color("empty", raw.empty.as_deref())?.unwrap_or(EMPTY),

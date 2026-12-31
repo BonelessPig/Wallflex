@@ -50,6 +50,12 @@ The easy way is the settings app (**Open settings** in the tray menu,
 or **Wallflex Settings** in the Start menu). It shows your monitors
 with the widgets where they'll appear, drawn with live readings.
 
+It opens in the same window as the guides (without the guides reader, in
+one of its own), and stays open when you click elsewhere. Drag it by its
+top edge. Point at the faint dot in its corner for the theme, which the
+guides share, the settings folder and **Close**; if there's something you
+haven't saved, it asks first.
+
 - **Drag** a widget to move it. It sticks to the nearest corner or edge,
   so it stays in place if the resolution changes.
 - **Click** a widget, or its name on the **Widgets** tab, for its look,
@@ -62,7 +68,8 @@ with the widgets where they'll appear, drawn with live readings.
   without your own comments.
 
 To change the look of everything at once, open the **Scenes** tab and use
-a theme: **Jelly** (see-through electronics in candy colours), **Brat**
+a theme: **Vintage** (a wood-panelled office), **Futuristic** (holograms
+over a neon city), **Jelly** (see-through electronics in candy colours), **Brat**
 (lime, black and pink), **Art Deco** (black lacquer, brass and emerald),
 **Pirate** (timber, rope and brass), **Wild West** (barn wood, leather
 and tin stars) or **Beach** (bamboo, straw and seashells). It changes
@@ -230,6 +237,8 @@ tape = [74, 198, 596, 404]     # the tape that can be taken out, or
 disc = [400, 415, 330]         # the record (middle, radius)
 empty = "#0C1420"              # the colour behind it
 button_corner = 12             # how round their corners are
+buttons_spring = true          # optional: they're only in while the mouse
+                               # holds them, not while the TV plays
 ```
 
 If something's wrong with it, the bars show without a player and
@@ -523,7 +532,8 @@ they're under **Desk and shelf**. Each remembers how you left it.
   with `style` a `"ring"` of light, a glass `"tube"`, a plant in a
   `"terrarium"`, a lava lamp (`"jelly"`), a plasma ball (`"brat"`),
   an Art Deco fan of glass (`"deco"`), a ship's lantern (`"pirate"`), an
-  oil lamp (`"west"`) or a pineapple (`"beach"`).
+  oil lamp (`"west"`) or a pineapple (`"beach"`). The lava moves while
+  it's on, but not during games or at the Light performance level.
 - `kind = "mug"`: click it to take a sip. When it's empty, a click fills
   it. `style = "hologram"` is a glowing cup, `"jelly"` a clear one of pink
   fizz, `"brat"` a lime one, `"deco"` a glass of champagne, `"pirate"` a
@@ -552,7 +562,8 @@ book that stacks with the guides one: place it 38 units lower. With
 `style = "hologram"` it's a gear of light above a small projector,
 `"jelly"` and `"brat"` are shiny plastic buttons, `"deco"` is a
 lacquer one, `"pirate"` a doubloon, `"west"` a patch of leather and
-`"beach"` a lifebuoy.
+`"beach"` a lifebuoy. The settings open on the side of the monitor it's
+on.
 
 ### Guides
 

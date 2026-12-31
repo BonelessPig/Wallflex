@@ -6,6 +6,9 @@
 //! uses `WebView2` (Edge's engine, part of Windows 11), which costs real
 //! memory, but only while the reader runs. Closing it ends it; it opens
 //! again where it was.
+//!
+//! With `--settings` it shows Wallflex's settings in the same kind of
+//! window: the settings app's page, served by that app.
 
 // Release builds have no console window; debug builds keep one for logs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -18,7 +21,9 @@ mod guides;
 mod messages;
 mod place;
 mod saved;
+mod settings;
 mod style;
+mod view;
 mod web;
 mod win32;
 
@@ -60,8 +65,11 @@ fn main() -> ExitCode {
     }
     let launch = win32::Launch {
         at: options.at,
+        view: options.view,
         folder,
-        saved: dir.join(saved::FILE),
+        saved: dir.join(options.view.file()),
+        look: dir.join(saved::FILE),
+        config,
         data: data_dir().unwrap_or_else(|| dir.join("WebView2")),
     };
     match win32::run(&launch) {

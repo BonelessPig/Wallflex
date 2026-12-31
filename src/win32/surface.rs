@@ -57,6 +57,16 @@ impl Surface {
         self.painter.shows_sound(dashboard)
     }
 
+    /// Whether a lava lamp that's on can be seen here.
+    pub fn shows_flow(&self, dashboard: &Dashboard) -> bool {
+        self.painter.shows_flow(dashboard)
+    }
+
+    /// Asks Windows to repaint the lava lamps' bottles.
+    pub fn invalidate_flow(&self, dashboard: &Dashboard) {
+        self.invalidate_rects(&self.painter.flowing_rects(dashboard));
+    }
+
     /// The monitor it covers, in desktop pixels.
     pub fn monitor(&self) -> Rect {
         self.monitor
@@ -266,6 +276,12 @@ impl Surface {
         };
         let places = self.on_desktop(rects);
         holds.into_iter().zip(places).map(grip).collect()
+    }
+
+    /// The players' buttons that are only in while the mouse holds them,
+    /// in desktop pixels.
+    pub fn springs(&self, dashboard: &Dashboard) -> Vec<Rect> {
+        self.on_desktop(self.painter.spring_rects(dashboard))
     }
 
     /// `rects` in this window as desktop pixels; none if it's gone.

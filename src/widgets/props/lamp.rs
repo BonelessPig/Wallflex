@@ -83,7 +83,36 @@ const STRIP: ([(f64, f64); 2], f64) = ([(-46.0, -8.0), (46.0, -8.0)], 3.0);
 const PINK: (Rgb, Rgb) = (rgb(0xff, 0x6a, 0xb4), rgb(0xff, 0x2f, 0x7a));
 /// The light in the bottle: its middle and radii.
 const BOTTLE: ((f64, f64), (f64, f64)) = ((0.0, -112.0), (34.0, 84.0));
-/// The blobs: their middles and radii.
+/// How far the lava rises and sinks: a blob's top at its highest and its
+/// middle at its lowest, where it's in the pool.
+const RISE: (f64, f64) = (-202.0, -80.0);
+/// Half the bottle's width inside, from the top down.
+const WALLS: [(f64, f64); 5] = [
+    (-206.0, 20.0),
+    (-161.0, 29.0),
+    (-122.0, 35.0),
+    (-89.0, 36.0),
+    (-62.0, 34.0),
+];
+/// What a blob's way up and down does, besides rising: how far it strays
+/// to the side, and how much taller and thinner it gets, each a share.
+const WOBBLE: (f64, f64) = (0.45, 0.16);
+/// How long each blob takes to rise and sink again, in seconds; the pool
+/// doesn't. None is a multiple of another, so it never looks the same.
+const LAPS: [Option<f64>; 7] = [
+    None,
+    Some(47.0),
+    Some(37.0),
+    Some(31.0),
+    Some(41.0),
+    Some(29.0),
+    Some(23.0),
+];
+/// How long the pool takes to swell and sink, in seconds.
+const POOL_LAP: f64 = 19.0;
+/// The part of the bottle that the lava moves in.
+const FLOWS: Area = area(-40.0, -208.0, 40.0, -56.0);
+/// The blobs when it's just been lit: their middles and radii.
 const BLOBS: [((f64, f64), (f64, f64)); 7] = [
     ((0.0, -72.0), (30.0, 9.0)),
     ((-6.0, -84.0), (13.0, 11.0)),
@@ -259,6 +288,52 @@ pub fn body(look: Look) -> Area {
     inside(spec.room, spec.body)
 }
 
+/// What moves by itself while it's lit: the bottle of a lava lamp.
+pub fn flowing_area(look: Look) -> Option<Area> {
+    let spec = spec(look);
+    (look == Look::Lava).then(|| inside(spec.room, FLOWS))
+}
+
+/// Half the bottle's width at `y`.
+fn wall(y: f64) -> f64 {
+    let mut above = WALLS.iter();
+    let mut last = above.next().copied().unwrap_or_default();
+    for &(down, half) in above {
+        if y < down {
+            let share = (y - last.0) / (down - last.0);
+            return last.1 + (half - last.1) * share.clamp(0.0, 1.0);
+        }
+        last = (down, half);
+    }
+    last.1
+}
+
+/// Where the blobs are and how big, `seconds` after it was lit: each goes
+/// up and down at its own pace, lingering at both ends, as wax does while
+/// it warms and cools.
+fn blobs(seconds: f64) -> impl Iterator<Item = ((f64, f64), (f64, f64))> {
+    let turns = move |lap: f64| (seconds / lap * std::f64::consts::TAU).sin();
+    let pairs = BLOBS.into_iter().zip(LAPS).zip([1.0, -1.0].iter().cycle());
+    pairs.map(move |((((x, y), (across, down)), lap), way)| {
+        let Some(lap) = lap else {
+            let swell = 1.0 + 0.2 * turns(POOL_LAP);
+            return ((x, y), (across, down * swell));
+        };
+        let (high, low) = (RISE.0 + down * (1.0 + WOBBLE.1), RISE.1);
+        let (middle, reach) = (f64::midpoint(high, low), (low - high) / 2.0);
+        // Where in its lap it starts, so it's where `BLOBS` has it; every
+        // other one is on its way up.
+        let start = ((y - middle) / reach).clamp(-1.0, 1.0).acos() * way;
+        let at = seconds / lap * std::f64::consts::TAU + start;
+        let y = middle + reach * at.cos();
+        let taller = 1.0 + WOBBLE.1 * turns(lap * 0.31);
+        let radii = (across / taller, down * taller);
+        let room = (wall(y) - radii.0).max(0.0);
+        let x = x + across * WOBBLE.0 * turns(lap * 0.47);
+        ((x.clamp(-room, room), y), radii)
+    })
+}
+
 /// Draws the light it throws behind it, when `light` (0 to 1) of it's on.
 pub fn draw_glow(pen: &mut Pen<'_, '_>, look: Look, light: f64) {
     let Spec { room, glow, .. } = spec(look);
@@ -278,8 +353,9 @@ pub fn draw_glow(pen: &mut Pen<'_, '_>, look: Look, light: f64) {
     }
 }
 
-/// Draws what shines on it, when `light` (0 to 1) of it's on.
-pub fn draw_light(pen: &mut Pen<'_, '_>, look: Look, light: f64) {
+/// Draws what shines on it, when `light` (0 to 1) of it's on, `flow`
+/// seconds after it started to flow.
+pub fn draw_light(pen: &mut Pen<'_, '_>, look: Look, light: f64, flow: f64) {
     if light <= 0.0 {
         return;
     }
@@ -321,7 +397,7 @@ pub fn draw_light(pen: &mut Pen<'_, '_>, look: Look, light: f64) {
         Look::Lava => {
             let (middle, radii) = BOTTLE;
             pen.glow(at(middle), radii, paint(PINK.0, 0.75));
-            for (middle, (across, down)) in BLOBS {
+            for (middle, (across, down)) in blobs(flow) {
                 let blob = ellipse(at(middle), (across, down));
                 pen.polygon(&blob, paint(PINK.1, 0.95));
                 let lit = at((middle.0, middle.1 + down * 0.3));
@@ -446,4 +522,41 @@ fn draw_spark(
         alpha: 0.7 * light,
     };
     pen.glow(place(end, 0.0), (7.0, 7.0), tip);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BLOBS, FLOWS, blobs, wall};
+
+    #[test]
+    fn the_lava_stays_in_its_bottle() {
+        for second in 0..2_000 {
+            let seconds = f64::from(second) * 0.5;
+            for ((x, y), (across, down)) in blobs(seconds) {
+                let half = wall(y) + 0.001;
+                assert!(x.abs() + across <= half, "{seconds}: {x} {y}");
+                assert!(y - down >= FLOWS.y0 && y + down <= FLOWS.y1);
+            }
+        }
+    }
+
+    #[test]
+    fn the_lava_moves_slowly_from_where_it_was() {
+        let near = |a: (f64, f64), b: (f64, f64), by: f64| {
+            (a.0 - b.0).abs() < by && (a.1 - b.1).abs() < by
+        };
+        let lit = blobs(0.0).zip(BLOBS);
+        for ((middle, radii), (first, size)) in lit {
+            assert!(near(middle, first, 1e-6) && near(radii, size, 1e-6));
+        }
+        for second in 0..200 {
+            let now = f64::from(second);
+            let step = blobs(now).zip(blobs(now + 0.066));
+            for ((a, _), (b, _)) in step {
+                assert!(near(a, b, 1.2), "{now}");
+            }
+        }
+        let moved = blobs(9.0).zip(BLOBS).skip(1);
+        assert!(moved.into_iter().all(|((at, _), (b, _))| !near(at, b, 3.0)));
+    }
 }

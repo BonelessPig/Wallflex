@@ -59,6 +59,9 @@ const FADE: f64 = 0.25;
 const FILL: f64 = 0.8;
 /// Differences too small to see.
 const SETTLED: f64 = 0.001;
+/// How far ahead of the one before each lava lamp is, in seconds, so two
+/// don't move together.
+const FLOW_APART: f64 = 17.0;
 
 /// A PNG file.
 #[derive(Clone, Debug)]
@@ -447,6 +450,8 @@ struct Item {
     sip: Option<f64>,
     /// Seconds into its ringing.
     ring: Option<f64>,
+    /// Seconds its lava has been flowing.
+    flow: f64,
     /// The first line of each note; `None` where there's no note.
     notes: Vec<Option<String>>,
 }
@@ -504,7 +509,9 @@ impl Props {
     pub fn set_places(&mut self, places: Vec<String>) {
         self.list = places
             .into_iter()
-            .map(|place| Item {
+            .zip(0_u32..)
+            .map(|(place, at)| Item {
+                flow: f64::from(at) * FLOW_APART,
                 light: self.light_wanted(&place),
                 level: self.level_wanted(&place),
                 place,
@@ -593,6 +600,23 @@ impl Props {
         (0..self.list.len()).any(|at| self.moves(at))
     }
 
+    /// The part of `prop`, number `at`, that moves by itself while it's
+    /// lit: a lava lamp's bottle.
+    pub fn flowing_area(&self, prop: Prop, at: u8) -> Option<Area> {
+        let Prop::Lamp(look, _) = prop else {
+            return None;
+        };
+        let lit = self.list.get(usize::from(at))?.light > 0.0;
+        lamp::flowing_area(look).filter(|_| lit && !prop.has_own_picture())
+    }
+
+    /// Lets the lava of every lamp that's on flow for `elapsed`.
+    pub fn flow(&mut self, elapsed: Duration) {
+        for item in self.list.iter_mut().filter(|item| item.light > 0.0) {
+            item.flow += elapsed.as_secs_f64();
+        }
+    }
+
     /// Whether number `at` is moving, so it needs drawing again.
     pub fn is_moving_at(&self, at: u8) -> bool {
         self.moves(at.into())
@@ -642,7 +666,7 @@ impl Props {
                 lamp::draw_glow(pen, look, item.light);
                 self.draw_art(pen, prop, 0.0);
                 if !prop.has_own_picture() {
-                    lamp::draw_light(pen, look, item.light);
+                    lamp::draw_light(pen, look, item.light, item.flow);
                 }
                 pen.hit(lamp::body(look), hit(0));
             }
@@ -738,6 +762,24 @@ mod tests {
 
     const LAMP: Prop = Prop::Lamp(Lamp::Banker, None);
     const MUG: Prop = Prop::Mug(Mug::Mug, None);
+
+    #[test]
+    fn only_a_lit_lava_lamp_flows() {
+        let lava = Prop::Lamp(Lamp::Lava, None);
+        let mut props = Props::default();
+        props.set_places(vec!["a".to_owned(), "b".to_owned()]);
+        assert!(props.flowing_area(lava, 0).is_some());
+        assert!(props.flowing_area(LAMP, 0).is_none());
+        assert!(props.flowing_area(MUG, 1).is_none());
+        props.flow(Duration::from_secs(2));
+        assert!(props.click(lava, 0));
+        props.advance(Duration::from_secs(1), true);
+        assert!(props.flowing_area(lava, 0).is_none(), "off");
+        props.flow(Duration::from_secs(2));
+        // The one that's off keeps still.
+        let flows: Vec<_> = props.list.iter().map(|i| i.flow).collect();
+        assert!((flows[0] - 2.0).abs() < 1e-9 && flows[1] > 4.0);
+    }
     const PHONE: Prop = Prop::Phone(Phone::Rotary, None);
 
     #[test]

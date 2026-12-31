@@ -8,6 +8,25 @@ patch number (0.x.**y**) for fixes only.
 
 ## [Unreleased]
 
+### Added
+
+- **Vintage** and **Futuristic** themes, the first two looks with their
+  wallpapers. Clocks, players and lamps get different ones each, and an
+  ultrawide monitor gets a wallpaper of its own shape.
+- The lava lamp's lava rises and sinks while it's on. It keeps still
+  during games and at the Light performance level.
+- `buttons_spring` for a player of your own: its buttons are only in while
+  the mouse holds them.
+
+### Changed
+
+- The settings open in the same window as the guides, in the corner of the
+  screen and in the guides' theme (Auto, Light, Sepia, Dark or Black),
+  which you can change from either. The two icons or books stay separate.
+  Without the guides reader they open in a window of their own, as before.
+- The click-wheel player (`jelly`) and the lime one (`brat`) show a button
+  pressed only while the mouse is down on it, not while the TV plays.
+
 ## [0.9.0] - 2026-12-31
 
 ### Added

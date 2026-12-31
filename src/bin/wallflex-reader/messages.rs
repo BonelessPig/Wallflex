@@ -22,6 +22,11 @@
 //! `web` (the page's `html` and final `url`, with the reading page's
 //! `template`, or an `error`), `back` (a web page's back link was
 //! followed), `pinned` and `escape` (Esc was pressed).
+//!
+//! The settings page (`ui.html` of `wallflex-settings`) uses the few of
+//! these in [`Request::is_for_settings`]. It's answered with `view` (the
+//! style, the dot's corner and whether it's pinned), and asked to close
+//! with `closing`, since it may have unsaved changes to ask about first.
 
 use std::path::Path;
 
@@ -82,6 +87,22 @@ pub enum Request {
     Place(Option<String>, u32),
     /// Style claude.ai with this stylesheet (not yet checked) and mode.
     ClaudeStyle(String, Mode),
+}
+
+impl Request {
+    /// Whether the settings page may ask for this: only what the window
+    /// itself does, nothing about guides, the web or Claude.
+    pub fn is_for_settings(&self) -> bool {
+        matches!(
+            self,
+            Self::Ready
+                | Self::Close
+                | Self::Folder
+                | Self::Move(_)
+                | Self::Style(_)
+                | Self::Corner(_)
+        )
+    }
 }
 
 /// A request as the page sends it.
@@ -200,6 +221,24 @@ pub fn list(folder: &Path, saved: &Saved) -> String {
         },
     })
     .to_string()
+}
+
+/// The settings page's `view`: the style, the menu dot's corner and
+/// whether the window is pinned.
+pub fn view(saved: &Saved) -> String {
+    json!({
+        "type": "view",
+        "style": saved.style,
+        "corner": saved.corner,
+        "pinned": saved.pinned,
+    })
+    .to_string()
+}
+
+/// Asks the settings page to close: it answers `close`, unless there are
+/// unsaved changes and the user would rather keep editing.
+pub fn closing() -> String {
+    json!({ "type": "closing" }).to_string()
 }
 
 /// The `show` answer for guide `name` in `folder`, and whether it worked
@@ -384,6 +423,14 @@ mod tests {
     use super::{Navigation, Request, converted, judge, parse_request, show};
     use crate::corner::Corner;
     use crate::place::Edge;
+
+    #[test]
+    fn settings_only_work_the_window() {
+        assert!(Request::Close.is_for_settings());
+        assert!(Request::Move((1, 2)).is_for_settings());
+        assert!(!Request::Open("a.md".to_owned()).is_for_settings());
+        assert!(!Request::ClaudeOff.is_for_settings());
+    }
 
     #[test]
     fn reads_claude_requests() {

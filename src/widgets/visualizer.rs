@@ -225,6 +225,8 @@ struct Look {
     rested: Duration,
     /// The button that was pressed, and how many seconds ago.
     pressed: Option<(Button, f64)>,
+    /// The button the mouse is down on, if its buttons spring back.
+    down: Option<Button>,
     /// How far in each button is, 0 to 1, in the order of its keys.
     depths: Vec<f64>,
     /// Whether its tape or record is in.
@@ -255,6 +257,11 @@ impl Running {
 }
 
 impl Look {
+    /// Whether its buttons are only in while the mouse holds them.
+    fn springs(&self) -> bool {
+        self.deck.as_ref().is_some_and(|deck| deck.spec.springs)
+    }
+
     /// Its buttons, how far in each is, and whether it's to be in while
     /// the TV is `running`. With nothing in the player, none stays in.
     fn keys(
@@ -264,11 +271,12 @@ impl Look {
         let keys = self.deck.iter().flat_map(|deck| &deck.spec.keys);
         let depths = self.depths.iter().copied();
         let depths = depths.chain(std::iter::repeat(0.0));
-        let loaded = !self.loading.is_ejected();
+        let loaded = !self.loading.is_ejected() && !self.springs();
         keys.zip(depths).map(move |(key, depth)| {
+            let down = self.down == Some(key.button);
             let clicked = self.pressed.is_some_and(|(b, _)| b == key.button);
             let held = loaded && running.holds(key.button);
-            (key, depth, clicked || held)
+            (key, depth, down || clicked || held)
         })
     }
 
@@ -482,9 +490,36 @@ impl Visualizer {
         }
     }
 
-    /// Presses a button of look `number`.
+    /// Whether look `number`'s buttons are only in while the mouse holds
+    /// them.
+    pub fn springs(&self, number: u8) -> bool {
+        self.look(number).is_some_and(Look::springs)
+    }
+
+    /// The mouse went down on a button of look `number`, whose buttons
+    /// spring back.
+    pub fn hold_key(&mut self, number: u8, button: Button) {
+        self.let_key_go();
+        if let Some(look) = self.looks.get_mut(usize::from(number))
+            && look.springs()
+        {
+            look.down = Some(button);
+        }
+    }
+
+    /// The mouse let go of it, wherever it is now.
+    pub fn let_key_go(&mut self) {
+        for look in &mut self.looks {
+            look.down = None;
+        }
+    }
+
+    /// Presses a button of look `number`. One that springs back has shown
+    /// it already ([`Self::hold_key`]).
     pub fn press(&mut self, number: u8, button: Button) {
-        if let Some(look) = self.looks.get_mut(usize::from(number)) {
+        if let Some(look) = self.looks.get_mut(usize::from(number))
+            && !look.springs()
+        {
             look.pressed = Some((button, 0.0));
         }
     }
@@ -1108,6 +1143,30 @@ mod tests {
         let mut bars = playing_on("turntable");
         assert!(settled(&mut bars, PLAYS, Button::PlayStop) >= 1.0);
         assert!(settled(&mut bars, stopped, Button::PlayStop) <= 0.0);
+    }
+
+    #[test]
+    fn a_touch_pad_only_shows_the_mouse() {
+        for name in ["jelly", "brat"] {
+            let mut bars = playing_on(name);
+            assert!(bars.springs(1), "{name}");
+            // Playing, winding or a click hold nothing in.
+            bars.press(1, Button::PlayStop);
+            assert!(!bars.is_handled(|_| PLAYS));
+            assert!(settled(&mut bars, PLAYS, Button::PlayStop) <= 0.0);
+            // Only the mouse does, for as long as it's down.
+            bars.hold_key(1, Button::PlayStop);
+            assert!(settled(&mut bars, PLAYS, Button::PlayStop) >= 1.0);
+            assert!(depth(&bars, Button::Forward) <= 0.0);
+            bars.let_key_go();
+            assert!(bars.is_handled(|_| PLAYS), "on its way out");
+            assert!(settled(&mut bars, PLAYS, Button::PlayStop) <= 0.0);
+        }
+        // The others' go in on a click.
+        let mut bars = playing_on("cassette");
+        assert!(!bars.springs(1));
+        bars.hold_key(1, Button::Forward);
+        assert!(settled(&mut bars, PLAYS, Button::Forward) <= 0.0);
     }
 
     /// The visualizer as this player, number 1.

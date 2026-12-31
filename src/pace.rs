@@ -126,6 +126,16 @@ impl Level {
         }
     }
 
+    /// Time between frames of a lava lamp, in milliseconds; `None`: it
+    /// keeps still. It moves about a unit a frame at most, so more frames
+    /// wouldn't show.
+    pub fn flow_ms(self) -> Option<u32> {
+        match self {
+            Self::Smooth | Self::Normal => Some(MS_16_FPS),
+            Self::Light => None,
+        }
+    }
+
     /// Time between sensor ticks, in milliseconds. Every tick reads the
     /// CPU and network; a full reading happens once a second.
     pub fn sensor_ms(self) -> u32 {

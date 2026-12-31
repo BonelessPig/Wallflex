@@ -12,6 +12,15 @@ to ship). Only its `win32/` uses `unsafe`. One copy: a second start
 sends its point by `WM_COPYDATA` and the first closes (`claim` in
 `win32/mod.rs`; a copy that's ending answers 0, and the new one waits
 for its lock to go, then opens).
+The settings are its other view (`view.rs`, `--settings`): the same
+window, but a process, class and lock of their own, with their size and
+place in `settings-view.json`. `settings.rs` runs the settings app
+attached and shows its page; navigation is held to that one address. Both
+wear `reader.json`'s theme and dot, and tell each other when it changes
+(`tell_look`, `WM_LOOK`). The settings stay open on losing the focus, a
+click on the book raises them if they're covered (`covered`), closing asks
+the page first (`ask_close`), and a start without `--at` (the tray) only
+raises them (`COPY_SHOW`).
 `guides.rs` checks names (as `library::resolve`) and renders Markdown
 (pulldown-cmark; raw HTML escaped, links rebased, heading ids) and
 text into reading pages shown in a sandboxed `srcdoc` frame without

@@ -31,30 +31,46 @@ use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW, GetCursorPos,
-    GetMessageW, MB_ICONINFORMATION, MB_OK, MSG, MessageBoxW, SW_SHOWNORMAL,
-    SendMessageW, TranslateMessage, WM_COPYDATA,
+    GetMessageW, MB_ICONINFORMATION, MB_OK, MSG, MessageBoxW, PostMessageW,
+    SW_SHOWNORMAL, SendMessageW, TranslateMessage, WM_COPYDATA,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
 use crate::messages::Request;
+use crate::settings;
+use crate::view::View;
 use window::Reader;
 
-/// The window class; also how a second copy finds the first. Debug
-/// builds use their own names, so a test copy never reaches (or toggles)
-/// the installed reader.
-#[cfg(not(debug_assertions))]
-const CLASS: PCWSTR = w!("WallflexReader");
-/// See the release build's `CLASS`.
-#[cfg(debug_assertions)]
-const CLASS: PCWSTR = w!("WallflexReaderDev");
-/// Held while a copy runs.
-#[cfg(not(debug_assertions))]
-const MUTEX: PCWSTR = w!("Local\\WallflexReader");
-/// See the release build's `MUTEX`.
-#[cfg(debug_assertions)]
-const MUTEX: PCWSTR = w!("Local\\WallflexReaderDev");
+/// The names of a view's window class, which is also how a second copy
+/// finds the first, and of the lock held while a copy runs. Debug builds
+/// use their own, so a test copy never reaches (or toggles) the
+/// installed reader.
+fn names(view: View) -> (PCWSTR, PCWSTR) {
+    if cfg!(debug_assertions) {
+        match view {
+            View::Guides => {
+                (w!("WallflexReaderDev"), w!("Local\\WallflexReaderDev"))
+            }
+            View::Settings => (
+                w!("WallflexSettingsViewDev"),
+                w!("Local\\WallflexSettingsViewDev"),
+            ),
+        }
+    } else {
+        match view {
+            View::Guides => (w!("WallflexReader"), w!("Local\\WallflexReader")),
+            View::Settings => (
+                w!("WallflexSettingsView"),
+                w!("Local\\WallflexSettingsView"),
+            ),
+        }
+    }
+}
 /// `WM_COPYDATA` tag for a point to open at (`X,Y` in UTF-8).
 const COPY_AT: usize = 0x5752_4154;
+/// `WM_COPYDATA` tag for a start without a point (the tray menu): show
+/// the settings, never close them.
+const COPY_SHOW: usize = 0x5752_5348;
 /// `WM_COPYDATA` tag asking the running copy to exit.
 const COPY_QUIT: usize = 0x5752_5155;
 /// How many times a second copy looks for the first copy's window
@@ -70,10 +86,16 @@ const WEBVIEW2_URL: &str =
 pub struct Launch {
     /// Where the book icon was clicked; the pointer if not given.
     pub at: Option<(i32, i32)>,
+    /// What to show.
+    pub view: View,
     /// The guides folder.
     pub folder: PathBuf,
-    /// Where `reader.json` is.
+    /// Where what this view remembers is.
     pub saved: PathBuf,
+    /// Where `reader.json` is, which has the look both views share.
+    pub look: PathBuf,
+    /// Wallflex's settings file.
+    pub config: PathBuf,
     /// Where `WebView2` keeps its data.
     pub data: PathBuf,
 }
@@ -109,7 +131,7 @@ thread_local! {
 /// What stopped it starting.
 pub fn run(launch: &Launch) -> Result<(), String> {
     // The handle is kept until the process ends, which releases it.
-    let Some(_mutex) = claim(launch.at)? else {
+    let Some(_mutex) = claim(launch.view, launch.at)? else {
         return Ok(());
     };
     // SAFETY: once per thread, before any COM use; balanced below.
@@ -117,9 +139,14 @@ pub fn run(launch: &Launch) -> Result<(), String> {
         .ok()
         .map_err(|e| e.message())?;
     let result = start(launch);
-    if let Err(error) = &result {
+    let apart = result.is_err()
+        && launch.view == View::Settings
+        && settings::open_apart(&launch.config);
+    if let Err(error) = &result
+        && !apart
+    {
         let text = format!(
-            "Wallflex's guides reader couldn't start: {error}\n\nIt needs \
+            "Wallflex's reader couldn't start: {error}\n\nIt needs \
              Microsoft Edge WebView2, which comes with Windows 11. If it's \
              missing, get it from {WEBVIEW2_URL}"
         );
@@ -128,7 +155,7 @@ pub fn run(launch: &Launch) -> Result<(), String> {
             MessageBoxW(
                 None,
                 &HSTRING::from(text),
-                w!("Wallflex guides"),
+                w!("Wallflex"),
                 MB_OK | MB_ICONINFORMATION,
             )
         };
@@ -148,22 +175,29 @@ pub fn run(launch: &Launch) -> Result<(), String> {
 fn start(launch: &Launch) -> Result<(), String> {
     // SAFETY: plain call; `None` asks for this exe's module.
     let module = unsafe { GetModuleHandleW(None) }.map_err(|e| e.message())?;
+    let (class, _) = names(launch.view);
     let mut reader =
-        Reader::create(module.into(), CLASS, Some(window_proc), launch)?;
+        Reader::create(module.into(), class, Some(window_proc), launch)?;
     reader.show(launch.at.unwrap_or_else(pointer));
     READER.with(|r| *r.borrow_mut() = Some(reader));
     Ok(())
 }
 
-/// Takes the one-copy lock, or hands `at` to the copy holding it
+/// Takes the view's one-copy lock, or hands `at` to the copy holding it
 /// (`None`: handed over). A copy that's closing holds the lock a moment
 /// after its window has gone; then this waits for it to finish.
-fn claim(at: Option<(i32, i32)>) -> Result<Option<HANDLE>, String> {
+fn claim(view: View, at: Option<(i32, i32)>) -> Result<Option<HANDLE>, String> {
+    let (_, lock) = names(view);
+    let tag = if view == View::Settings && at.is_none() {
+        COPY_SHOW
+    } else {
+        COPY_AT
+    };
     let (x, y) = at.unwrap_or_else(pointer);
     let text = format!("{x},{y}");
     for _ in 0..FIND_TRIES {
         // SAFETY: plain values; the name is a static string.
-        let mutex = unsafe { CreateMutexW(None, false, MUTEX) };
+        let mutex = unsafe { CreateMutexW(None, false, lock) };
         // SAFETY: reads the calling thread's last error, set just above.
         let already = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
         let mutex = mutex.map_err(|e| e.message())?;
@@ -174,7 +208,7 @@ fn claim(at: Option<(i32, i32)>) -> Result<Option<HANDLE>, String> {
         // the lock alive after the other copy has gone; if it can't be
         // closed, this start just ends up handing over or giving up.
         let _ = unsafe { CloseHandle(mutex) };
-        if send_point(&text)? {
+        if send_point(view, tag, &text)? {
             return Ok(None);
         }
         std::thread::sleep(FIND_WAIT);
@@ -182,16 +216,17 @@ fn claim(at: Option<(i32, i32)>) -> Result<Option<HANDLE>, String> {
     Err("the running reader didn't answer".to_owned())
 }
 
-/// Hands `text` (the point, `X,Y`) to the running copy's window. False
+/// Hands `text` (the point, `X,Y`), tagged `tag`, to the running copy's window. False
 /// if there's no window (still starting, or already gone) or the copy
 /// is ending and didn't take it.
-fn send_point(text: &str) -> Result<bool, String> {
+fn send_point(view: View, tag: usize, text: &str) -> Result<bool, String> {
+    let (class, _) = names(view);
     // SAFETY: the class name is a static string.
-    let Ok(hwnd) = (unsafe { FindWindowW(CLASS, PCWSTR::null()) }) else {
+    let Ok(hwnd) = (unsafe { FindWindowW(class, PCWSTR::null()) }) else {
         return Ok(false);
     };
     let data = COPYDATASTRUCT {
-        dwData: COPY_AT,
+        dwData: tag,
         cbData: u32::try_from(text.len()).map_err(|e| e.to_string())?,
         lpData: text.as_ptr().cast_mut().cast(),
     };
@@ -209,10 +244,17 @@ fn send_point(text: &str) -> Result<bool, String> {
     Ok(taken.0 != 0)
 }
 
-/// Asks the running copy to exit. False if none is running.
+/// Asks the running copies to exit. False if none is running.
 pub fn quit() -> bool {
+    // Both are asked, so no short circuit.
+    View::ALL.map(quit_view).contains(&true)
+}
+
+/// Asks the copy showing `view` to exit. False if none is running.
+fn quit_view(view: View) -> bool {
+    let (class, _) = names(view);
     // SAFETY: the class name is a static string.
-    let Ok(hwnd) = (unsafe { FindWindowW(CLASS, PCWSTR::null()) }) else {
+    let Ok(hwnd) = (unsafe { FindWindowW(class, PCWSTR::null()) }) else {
         return false;
     };
     let data = COPYDATASTRUCT {
@@ -232,6 +274,21 @@ pub fn quit() -> bool {
         );
     }
     true
+}
+
+/// Tells the copy showing `view`, if one is running, that the look the
+/// views share has changed.
+fn tell_look(view: View) {
+    let (class, _) = names(view);
+    // SAFETY: the class name is a static string; posting plain values to
+    // a window that may just have gone only fails, and then nobody needs
+    // telling.
+    unsafe {
+        if let Ok(hwnd) = FindWindowW(class, PCWSTR::null()) {
+            let _ =
+                PostMessageW(Some(hwnd), window::WM_LOOK, WPARAM(0), LPARAM(0));
+        }
+    }
 }
 
 /// Where the pointer is, in desktop pixels; (0, 0) if unknown.
@@ -302,7 +359,12 @@ extern "system" fn window_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     if msg == WM_COPYDATA {
-        if is_quit(lparam) {
+        if copied_tag(lparam) == Some(COPY_SHOW) {
+            let mut taken = true;
+            with_reader(|reader| taken = reader.raise());
+            return LRESULT(isize::from(taken));
+        }
+        if copied_tag(lparam) == Some(COPY_QUIT) {
             // Saves where the reader was, as any close does.
             with_reader(|reader| reader.quit(false));
             // SAFETY: our own window; WM_DESTROY then ends the loop.
@@ -325,14 +387,14 @@ extern "system" fn window_proc(
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-/// Whether the `WM_COPYDATA` in `lparam` is the request to exit.
-fn is_quit(lparam: LPARAM) -> bool {
+/// What the `WM_COPYDATA` in `lparam` is tagged.
+fn copied_tag(lparam: LPARAM) -> Option<usize> {
     let data = std::ptr::with_exposed_provenance::<COPYDATASTRUCT>(
         lparam.0.cast_unsigned(),
     );
     // SAFETY: for WM_COPYDATA, lParam points to a COPYDATASTRUCT that's
     // valid while the message is handled.
-    unsafe { data.as_ref() }.is_some_and(|d| d.dwData == COPY_QUIT)
+    unsafe { data.as_ref() }.map(|d| d.dwData)
 }
 
 /// The point a second copy sent with `WM_COPYDATA`, if that's what it is.

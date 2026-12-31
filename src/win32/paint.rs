@@ -297,6 +297,37 @@ impl Painter {
             .any(|s| !dashboard.visualizer_areas(s.placement.widget).is_empty())
     }
 
+    /// The lava lamps' bottles, in client pixels: what moves by itself.
+    pub fn flowing_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
+        self.rects_of(|w| dashboard.flowing_area(w).into_iter().collect())
+    }
+
+    /// Whether a lava lamp that's on can be seen here.
+    pub fn shows_flow(&self, dashboard: &Dashboard) -> bool {
+        self.slots
+            .iter()
+            .filter(|slot| !slot.hidden)
+            .any(|s| dashboard.flowing_area(s.placement.widget).is_some())
+    }
+
+    /// The players' buttons that are only in while the mouse holds them,
+    /// where they were last drawn, in client pixels.
+    pub fn spring_rects(&self, dashboard: &Dashboard) -> Vec<Rect> {
+        let mut found = Vec::new();
+        for slot in &self.slots {
+            let Some(at) = slot.last else {
+                continue;
+            };
+            found.extend(slot.hits.iter().filter_map(|hit| {
+                let Action::PlayerButton(look, _) = hit.action else {
+                    return None;
+                };
+                dashboard.keys_spring(look).then(|| hit_rect(at, hit))
+            }));
+        }
+        found
+    }
+
     /// The areas of the `YouTube` widgets and the panels that change while
     /// the TV or monitor turns on or off, in client pixels.
     pub fn power_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
@@ -373,12 +404,7 @@ impl Painter {
             let Some(at) = slot.last else {
                 continue;
             };
-            let place = |hit: &Hit| Rect {
-                left: at.left.saturating_add(round_px(hit.area.x0)),
-                top: at.top.saturating_add(round_px(hit.area.y0)),
-                right: at.left.saturating_add(round_px(hit.area.x1)),
-                bottom: at.top.saturating_add(round_px(hit.area.y1)),
-            };
+            let place = |hit: &Hit| hit_rect(at, hit);
             found.extend(slot.hits.iter().filter_map(|hit| match hit.action {
                 Action::Record(look) => Some((Hold::Record(look), place(hit))),
                 _ => None,
@@ -812,6 +838,16 @@ impl Sheet {
     /// The DC it can be copied from: premultiplied BGRA.
     pub fn dc(&self) -> HDC {
         self.buffer.dc
+    }
+}
+
+/// Where `hit` is, in client pixels, in a widget drawn `at`.
+fn hit_rect(at: Rect, hit: &Hit) -> Rect {
+    Rect {
+        left: at.left.saturating_add(round_px(hit.area.x0)),
+        top: at.top.saturating_add(round_px(hit.area.y0)),
+        right: at.left.saturating_add(round_px(hit.area.x1)),
+        bottom: at.top.saturating_add(round_px(hit.area.y1)),
     }
 }
 
@@ -1770,6 +1806,8 @@ mod tests {
         let settings = crate::config::parse(&text).unwrap().with_base_dir(dir);
         let (mut dashboard, mut painters) = real(&settings);
         dashboard.show_visualizer_demo();
+        let props = (0..u8::MAX).map(|at| format!("prop {at}"));
+        dashboard.props.set_places(props.collect());
         let mut sensors = Sensors::new();
         // SAFETY: a DC for the whole screen, released below.
         let hdc = unsafe { GetDC(None) };
@@ -1832,6 +1870,18 @@ mod tests {
                 );
             }
         }
+        let mut spent = Duration::ZERO;
+        for _ in 0..FRAMES {
+            dashboard.props.flow(frame);
+            for painter in &mut painters {
+                let rects = painter.flowing_rects(&dashboard);
+                let rects: Vec<Rect> = rects.into_iter().map(to_rect).collect();
+                let start = Instant::now();
+                draw(painter, hdc, &rects, &dashboard);
+                spent += start.elapsed();
+            }
+        }
+        println!("lava: {:?} a frame", spent / FRAMES);
         // SAFETY: pairs the GetDC above.
         let _ = unsafe { ReleaseDC(None, hdc) };
     }

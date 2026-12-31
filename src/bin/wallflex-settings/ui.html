@@ -1,40 +1,94 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="auto">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wallflex Settings</title>
 <style>
+/* The themes are the guides reader's (shell.html there), whose window
+   this page opens in: change both. */
+:root { --radius: 10px; }
 :root {
-  color-scheme: dark;
-  --bg: #111316;
-  --panel: #1a1d22;
-  --raised: #22262c;
-  --line: #2f343c;
-  --text: #e7e9ec;
-  --muted: #9aa1ab;
-  --accent: #4cc38a;
-  --accent-ink: #06130c;
-  --warn: #f0b429;
-  --bad: #ef5350;
-  --select: #5aa9ff;
-  --radius: 8px;
+  color-scheme: light;
+  --bg: #fbfaf7;
+  --bar: #f3f1ec;
+  --text: #1f1f22;
+  --muted: #6c6b70;
+  --line: #e3e1db;
+  --hover: rgba(0, 0, 0, 0.06);
+  --press: rgba(0, 0, 0, 0.1);
+  --accent: #2a63c9;
+  --accent-ink: #ffffff;
+  --raised: #ffffff;
+  --warn: #946200;
+  --bad: #b3261e;
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.1);
 }
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --bg: #eef0f3;
-    --panel: #ffffff;
-    --raised: #f5f6f8;
-    --line: #d8dce2;
-    --text: #1b1e23;
-    --muted: #5d6570;
-    --accent: #1f9d63;
-    --accent-ink: #ffffff;
-    --warn: #b7791f;
-    --bad: #c62828;
-    --select: #1f6fd1;
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] {
+    color-scheme: dark;
+    --bg: #141416;
+    --bar: #1b1b1e;
+    --text: #e7e5e0;
+    --muted: #9b9994;
+    --line: #2b2b30;
+    --hover: rgba(255, 255, 255, 0.07);
+    --press: rgba(255, 255, 255, 0.12);
+    --accent: #8db4ff;
+    --accent-ink: #10141c;
+    --raised: #222226;
+    --warn: #e9b44c;
+    --bad: #f07f78;
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
   }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #141416;
+  --bar: #1b1b1e;
+  --text: #e7e5e0;
+  --muted: #9b9994;
+  --line: #2b2b30;
+  --hover: rgba(255, 255, 255, 0.07);
+  --press: rgba(255, 255, 255, 0.12);
+  --accent: #8db4ff;
+  --accent-ink: #10141c;
+  --raised: #222226;
+  --warn: #e9b44c;
+  --bad: #f07f78;
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+:root[data-theme="sepia"] {
+  color-scheme: light;
+  --bg: #f4ecd8;
+  --bar: #ece2c9;
+  --text: #433422;
+  --muted: #7a6a55;
+  --line: #dccfb0;
+  --hover: rgba(67, 52, 34, 0.07);
+  --press: rgba(67, 52, 34, 0.12);
+  --accent: #8a4b14;
+  --accent-ink: #fdf8ec;
+  --raised: #f8f1e1;
+  --warn: #8a5a00;
+  --bad: #a32a1c;
+  --shadow: 0 10px 30px rgba(67, 52, 34, 0.18), 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+:root[data-theme="black"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --bar: #0b0b0b;
+  --text: #c9c6bf;
+  --muted: #85827c;
+  --line: #222222;
+  --hover: rgba(255, 255, 255, 0.07);
+  --press: rgba(255, 255, 255, 0.12);
+  --accent: #7fa7e8;
+  --accent-ink: #0a0e16;
+  --raised: #141414;
+  --warn: #d9a441;
+  --bad: #e5726b;
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.7), 0 1px 3px rgba(0, 0, 0, 0.5);
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -46,55 +100,73 @@ body {
   flex-direction: column;
   overflow: hidden;
 }
-h1, h2, h3, .brand { font-family: Bahnschrift, "Segoe UI", sans-serif; }
-header {
-  display: flex; align-items: center; gap: 12px;
-  padding: 10px 16px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
+h1, h2, h3 {
+  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
 }
-.brand { font-size: 18px; letter-spacing: .04em; }
-.brand b { color: var(--accent); font-weight: 600; }
-.status { color: var(--muted); margin-left: auto; font-size: 13px; }
+header {
+  display: flex; align-items: center; gap: 4px; flex: none;
+  min-height: 36px; padding: 2px 12px;
+}
+.status {
+  color: var(--muted); margin-right: auto; padding: 0 8px; font-size: 13px;
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+header button { flex: none; }
 .status.dirty { color: var(--warn); }
 .status.bad { color: var(--bad); }
+/* In the reader the empty part of the header moves the window, and makes
+   room for the menu dot when that's at the top. */
+body.framed header { cursor: move; user-select: none; }
+body.framed header button { cursor: pointer; }
+body.framed[data-corner="top-left"] header { padding-left: 40px; }
+body.framed[data-corner="top-right"] header { padding-right: 40px; }
 button, select, input, textarea {
   font: inherit; color: inherit;
 }
 button {
-  background: var(--raised); border: 1px solid var(--line);
+  background: none; border: 1px solid var(--line);
   border-radius: 6px; padding: 5px 12px; cursor: pointer;
 }
-button:hover:not(:disabled) { border-color: var(--muted); }
+button:hover:not(:disabled) { background: var(--hover); }
+button:active:not(:disabled) { background: var(--press); }
 button:disabled { opacity: .45; cursor: default; }
 button.primary {
   background: var(--accent); color: var(--accent-ink);
   border-color: var(--accent); font-weight: 600;
 }
-button.icon { padding: 2px 7px; min-width: 28px; }
-button.link {
-  background: none; border: none; color: var(--select); padding: 0;
+button.primary:hover:not(:disabled), button.primary:active:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 86%, var(--text));
 }
+button.icon { padding: 2px 7px; min-width: 28px; }
+header button { border-color: transparent; }
+header button.primary { margin-left: 4px; }
+header button.primary:disabled {
+  background: none; color: inherit; border-color: transparent; font-weight: 400;
+}
+button.link {
+  background: none; border: none; color: var(--accent); padding: 0;
+}
+button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
 input[type=text], input[type=number], input[type=password], select,
 textarea {
-  background: var(--bg); border: 1px solid var(--line);
+  background: var(--raised); border: 1px solid var(--line);
   border-radius: 6px; padding: 4px 8px; min-width: 0;
 }
 input:focus, select:focus, textarea:focus, button:focus-visible {
-  outline: 2px solid var(--select); outline-offset: 1px;
+  outline: 2px solid var(--accent); outline-offset: 1px;
 }
 input[type=number] { width: 76px; }
 textarea { width: 100%; min-height: 80px; resize: vertical; }
 #banner { display: none; padding: 8px 16px; font-size: 13px; }
 #banner.show { display: flex; gap: 12px; align-items: center; }
-#banner.bad { background: color-mix(in srgb, var(--bad) 18%, var(--panel)); }
-#banner.warn { background: color-mix(in srgb, var(--warn) 18%, var(--panel)); }
+#banner.bad { background: color-mix(in srgb, var(--bad) 18%, var(--bg)); }
+#banner.warn { background: color-mix(in srgb, var(--warn) 18%, var(--bg)); }
 main {
   flex: 1; display: grid; grid-template-columns: 1fr 420px; min-height: 0;
 }
 #stage {
   position: relative; display: flex; flex-direction: column;
-  min-width: 0; min-height: 0; padding: 16px; gap: 10px;
+  min-width: 0; min-height: 0; padding: 4px 16px 14px; gap: 10px;
 }
 #desk-wrap { position: relative; flex: 1; min-height: 0; }
 #desk { position: absolute; inset: 0; }
@@ -102,7 +174,7 @@ main {
   position: absolute; border: 2px solid var(--line); border-radius: 4px;
   overflow: hidden;
 }
-.monitor.active { border-color: var(--select); }
+.monitor.active { border-color: var(--accent); }
 .monitor .taskbar {
   position: absolute; background: rgba(128, 128, 128, .22);
 }
@@ -132,7 +204,7 @@ main {
 }
 #desk:hover .widget, .widget.ghost { outline-color: rgba(255, 255, 255, .35); }
 #desk .widget:hover, #desk .widget.hot { outline: 2px solid #fff; }
-#desk .widget.selected { outline: 2px solid var(--select); z-index: 2; }
+#desk .widget.selected { outline: 2px solid var(--accent); z-index: 2; }
 .widget .tag {
   display: none; position: absolute; left: -2px; bottom: 100%;
   margin-bottom: 2px; padding: 1px 6px; border-radius: 4px;
@@ -156,16 +228,20 @@ main {
 .realsize { white-space: nowrap; }
 .realsize input { vertical-align: -2px; }
 aside {
-  background: var(--panel); border-left: 1px solid var(--line);
+  border-left: 1px solid var(--line);
   display: flex; flex-direction: column; min-height: 0;
 }
-nav { display: flex; border-bottom: 1px solid var(--line); padding: 0 8px; }
+nav {
+  display: flex; flex: none; overflow-x: auto; scrollbar-width: none;
+  border-bottom: 1px solid var(--line); padding: 0 8px;
+}
 nav button {
   flex: 1; border: none; border-radius: 0; background: none;
-  padding: 12px 4px; color: var(--muted);
+  padding: 10px 4px; color: var(--muted); font-size: 13px;
   border-bottom: 2px solid transparent;
 }
-nav button.on { color: var(--text); border-bottom-color: var(--accent); }
+nav button:hover:not(:disabled) { background: none; color: var(--text); }
+nav button.on { color: var(--accent); font-weight: 600; border-bottom-color: var(--accent); }
 input[type=checkbox], input[type=radio], input[type=range] {
   accent-color: var(--accent);
 }
@@ -179,7 +255,7 @@ input[type=checkbox], input[type=radio], input[type=range] {
 .row > label:first-child { width: 72px; color: var(--muted); flex: none; }
 .grow { flex: 1; min-width: 0; }
 .callout {
-  border: 1px solid var(--line); border-left: 3px solid var(--select);
+  border: 1px solid var(--line); border-left: 3px solid var(--accent);
   border-radius: 6px; background: var(--raised);
   padding: 10px 12px; margin: 0 0 16px; font-size: 13px;
 }
@@ -187,7 +263,7 @@ input[type=checkbox], input[type=radio], input[type=range] {
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .chips button { text-align: left; padding: 6px 12px; flex: 1 0 auto; }
 .chips button.on {
-  border-color: var(--select); box-shadow: inset 0 0 0 1px var(--select);
+  border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent);
 }
 .chips button.spare { border-style: dashed; }
 .chips small, .item small, .check small {
@@ -202,7 +278,7 @@ input[type=checkbox], input[type=radio], input[type=range] {
   padding: 6px 12px 6px 6px; width: 100%;
 }
 .item::after { content: "\203A"; color: var(--muted); font-size: 18px; }
-.item:hover { border-color: var(--select); }
+.item:hover:not(:disabled) { border-color: var(--accent); }
 /* Widgets are drawn for a dark background, in the light theme too. */
 .pic {
   background: #14171b; border-radius: 4px; flex: none; overflow: hidden;
@@ -222,7 +298,7 @@ input[type=checkbox], input[type=radio], input[type=range] {
 .looks .pic { width: 100%; height: 76px; padding: 6px; }
 .looks .pic img { height: 64px; }
 .looks button.on, .seg button.on {
-  border-color: var(--select); box-shadow: inset 0 0 0 1px var(--select);
+  border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent);
 }
 .where { display: flex; gap: 20px; align-items: center; }
 .anchors {
@@ -230,7 +306,7 @@ input[type=checkbox], input[type=radio], input[type=range] {
   padding: 5px; border: 1px solid var(--line); border-radius: 6px;
 }
 .anchors button { height: 22px; padding: 0; border-radius: 4px; }
-.anchors button.on { background: var(--select); border-color: var(--select); }
+.anchors button.on { background: var(--accent); border-color: var(--accent); }
 .xy { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
 .xy span { color: var(--muted); flex: 1; }
 .seg { display: flex; gap: 6px; margin: 6px 0 10px; }
@@ -270,22 +346,29 @@ summary:hover { color: var(--text); }
 .wrap { display: flex; flex-wrap: wrap; gap: 6px; }
 .steps { margin: 0; padding-left: 20px; }
 .steps li { margin-bottom: 14px; }
-a { color: var(--select); }
+a { color: var(--accent); }
 code { font-family: Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
 #toast {
   position: absolute; left: 50%; bottom: 48px; transform: translateX(-50%);
   display: none; gap: 14px; align-items: center; z-index: 5;
-  background: var(--raised); border: 1px solid var(--muted);
-  border-radius: 6px; padding: 8px 14px; box-shadow: 0 4px 16px rgba(0, 0, 0, .4);
+  background: var(--raised); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 8px 14px; box-shadow: var(--shadow);
 }
 #toast.show { display: flex; }
 dialog {
   width: min(920px, calc(100vw - 32px)); height: min(680px, calc(100vh - 32px));
   padding: 0; border: 1px solid var(--line); border-radius: var(--radius);
-  background: var(--panel); color: var(--text);
+  background: var(--bg); color: var(--text); box-shadow: var(--shadow);
 }
 dialog[open] { display: flex; flex-direction: column; }
-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+dialog::backdrop { background: rgba(0, 0, 0, .35); }
+#asker {
+  width: min(400px, calc(100vw - 32px)); height: fit-content; padding: 18px 20px 16px;
+  background: var(--raised);
+}
+#asker p { margin: 0 0 14px; white-space: pre-line; overflow-wrap: anywhere; }
+#asker input { width: 100%; margin-bottom: 14px; }
+#asker .wrap { justify-content: flex-end; }
 .kinds {
   display: grid; gap: 10px;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
@@ -304,7 +387,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 }
 .lib-head h2 { margin: 0; font-size: 16px; font-weight: 600; flex: 1; }
 .lib-body { flex: 1; overflow-y: auto; padding: 4px 16px 16px; }
-.lib-body.drop { outline: 2px dashed var(--select); outline-offset: -8px; }
+.lib-body.drop { outline: 2px dashed var(--accent); outline-offset: -8px; }
 .lib-foot {
   display: flex; gap: 12px; align-items: center; padding: 8px 16px;
   border-top: 1px solid var(--line); font-size: 12px; color: var(--muted);
@@ -330,7 +413,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
   padding: 4px 8px; font-size: 12px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.tile.on .thumb { border-color: var(--select); box-shadow: 0 0 0 1px var(--select); }
+.tile.on .thumb { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .tile.fresh .thumb { border-color: var(--accent); }
 .tile .del {
   position: absolute; top: 4px; right: 4px; opacity: 0;
@@ -343,17 +426,228 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 }
 .spin { display: inline-block; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (max-width: 900px) {
-  body { overflow: auto; }
-  main { grid-template-columns: 1fr; }
-  #stage { min-height: 420px; }
+/* The corner menu: a faint dot that fans out into round buttons on a
+   quarter circle while the pointer is over it. The reader's (shell.html),
+   with fewer buttons; only there when the reader shows this page. */
+#radial, #look { display: none; }
+body.framed #radial { display: block; }
+body { --sx: 1; --sy: 1; --left: 0; --right: auto; --top: 0; --bottom: auto; }
+body[data-corner$="right"] { --sx: -1; --left: auto; --right: 0; }
+body[data-corner^="bottom"] { --sy: -1; --top: auto; --bottom: 0; }
+#radial {
+  --reach: 84px;
+  position: absolute;
+  top: var(--top);
+  bottom: var(--bottom);
+  left: var(--left);
+  right: var(--right);
+  width: 36px;
+  height: 36px;
+  z-index: 6;
+}
+#radial .disc {
+  position: absolute;
+  top: var(--top);
+  bottom: var(--bottom);
+  left: var(--left);
+  right: var(--right);
+  width: 156px;
+  height: 156px;
+  border-radius: 0;
+  border-bottom-right-radius: 100%;
+  background: radial-gradient(circle at 0 0, var(--bg) 55%, transparent 85%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+body[data-corner="top-right"] #radial .disc {
+  border-radius: 0 0 0 100%;
+  background-image: radial-gradient(circle at 100% 0, var(--bg) 55%, transparent 85%);
+}
+body[data-corner="bottom-left"] #radial .disc {
+  border-radius: 0 100% 0 0;
+  background-image: radial-gradient(circle at 0 100%, var(--bg) 55%, transparent 85%);
+}
+body[data-corner="bottom-right"] #radial .disc {
+  border-radius: 100% 0 0 0;
+  background-image: radial-gradient(circle at 100% 100%, var(--bg) 55%, transparent 85%);
+}
+#radial.open .disc { opacity: 0.85; pointer-events: auto; }
+#hub {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 0 0 18px 0;
+}
+#hub:hover:not(:disabled), #hub:active:not(:disabled) { background: none; }
+/* Dragging the dot moves the window; a pinned one floats first. */
+#hub { cursor: move; }
+#hub::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.3;
+  transition: opacity 0.15s, transform 0.15s, background 0.15s;
+}
+#radial.open #hub::before {
+  opacity: 1;
+  transform: scale(1.4);
+  background: var(--accent);
+}
+.spoke {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: var(--muted);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(0.3);
+  transition: transform 0.16s ease-in, opacity 0.12s, visibility 0s 0.16s;
+}
+#radial.open .spoke {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(calc(cos(var(--a)) * var(--reach) * var(--sx)),
+    calc(sin(var(--a)) * var(--reach) * var(--sy)));
+  transition: transform 0.2s cubic-bezier(0.2, 1.3, 0.4, 1) var(--d),
+    opacity 0.12s var(--d), visibility 0s;
+}
+.spoke:hover:not(:disabled) {
+  background: var(--raised); color: var(--text); border-color: var(--muted);
+}
+.spoke:active:not(:disabled) { background: var(--press); }
+.spoke[aria-pressed="true"], .spoke[aria-expanded="true"] { color: var(--accent); }
+.spoke:focus-visible { outline-offset: 2px; }
+/* What the button under the pointer does, just outside the arc. */
+#caption {
+  position: absolute;
+  top: 84px;
+  left: 84px;
+  max-width: 240px;
+  padding: 3px 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.1s;
+}
+body[data-corner$="right"] #caption { left: auto; right: 84px; }
+body[data-corner^="bottom"] #caption { top: auto; bottom: 84px; }
+#caption.on { opacity: 1; }
+#radial svg {
+  width: 16px; height: 16px; fill: none; stroke: currentColor;
+  stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round;
+}
+#radial.fading .spoke, #radial.fading .disc {
+  opacity: 0;
+  transition: opacity 400ms cubic-bezier(0.7, 0, 0.84, 0);
+}
+/* The theme and the dot's corner, as the reader's own panel has them. */
+#look {
+  position: absolute; z-index: 7;
+  top: 40px; left: 8px; width: 300px; max-width: calc(100% - 16px);
+  padding: 4px 14px 14px;
+  background: var(--raised); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+}
+#look.open { display: block; }
+body[data-corner^="bottom"] #look { top: auto; bottom: 40px; }
+body[data-corner$="right"] #look { left: auto; right: 8px; }
+#look .label { margin: 10px 0 6px; color: var(--muted); font-size: 12px; }
+#themes { display: flex; gap: 6px; }
+#themes button {
+  flex: 1; padding: 4px 0; border: 0; font-size: 11px;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+}
+#themes .swatch {
+  display: grid; place-items: center; width: 34px; height: 34px;
+  border-radius: 50%; border: 1px solid var(--line); font-size: 12px;
+}
+#themes button[aria-pressed="true"] { color: var(--accent); }
+#themes button[aria-pressed="true"] .swatch {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+#corners { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#corners button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+/* Room for the dot at the bottom. */
+body.framed[data-corner="bottom-left"] #stage { padding-bottom: 38px; }
+body.framed[data-corner="bottom-right"] #pane { padding-bottom: 48px; }
+/* Narrow, as when it's docked: the monitors sit above the tabs. */
+@media (max-width: 860px) {
+  main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(170px, 34%) minmax(0, 1fr);
+  }
+  #stage { padding: 0 12px 10px; }
+  #hint > span:first-child { display: none; }
   aside { border-left: none; border-top: 1px solid var(--line); }
+  body.framed[data-corner="bottom-left"] #stage { padding-bottom: 10px; }
+  body.framed[data-corner="bottom-left"] #pane { padding-bottom: 48px; }
+}
+@media (max-width: 460px) {
+  nav button { flex: none; padding: 10px 8px; }
+  #revert { display: none; }
 }
 </style>
 </head>
 <body>
+<div id="radial">
+  <div class="disc"></div>
+  <button id="hub" aria-expanded="false" aria-label="Menu"></button>
+  <button class="spoke" id="aa" style="--a: 0deg; --d: 0ms"
+    aria-expanded="false" data-tip="Theme and menu dot">
+    <svg viewBox="0 0 24 24" style="stroke-width: 2"><circle cx="12" cy="12" r="3"/>
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0
+      1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0
+      1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2
+      2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0
+      0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0
+      0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0
+      1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0
+      1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0
+      2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2
+      2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+  </button>
+  <button class="spoke" id="folder" style="--a: 45deg; --d: 20ms"
+    data-tip="Open the settings folder">
+    <svg viewBox="0 0 16 16"><path d="M2 4.5c0-.6.4-1 1-1h3.2l1.3 1.5H13
+      c.6 0 1 .4 1 1v6c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1z"/></svg>
+  </button>
+  <button class="spoke" id="close" style="--a: 90deg; --d: 40ms" data-tip="Close (Esc)">
+    <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+  </button>
+  <div id="caption" aria-hidden="true"></div>
+</div>
+<div id="look">
+  <div class="label">Theme (the guides use it too)</div>
+  <div id="themes"></div>
+  <div class="label">Menu dot</div>
+  <div id="corners"></div>
+</div>
 <header>
-  <div class="brand"><b>Wallflex</b> Settings</div>
   <div class="status" id="status">Loading…</div>
   <button id="undo" class="icon" disabled title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
   <button id="redo" class="icon" disabled title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
@@ -387,8 +681,22 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 </main>
 <dialog id="adder"></dialog>
 <dialog id="library"></dialog>
+<dialog id="asker"></dialog>
 <script>
 "use strict";
+
+// The reader names its look in the address, so nothing flashes in another.
+{
+  const at = new URLSearchParams(location.search);
+  const named = at.get("theme");
+  if (["light", "sepia", "dark", "black"].includes(named)) {
+    document.documentElement.dataset.theme = named;
+  }
+  if (window.chrome?.webview) {
+    document.body.classList.add("framed");
+    document.body.dataset.corner = at.get("corner") || "top-left";
+  }
+}
 
 // ---- Constants mirrored from wallflex (config.rs, paint.rs) ----
 
@@ -1315,10 +1623,10 @@ function choosePicture(path) {
 }
 
 async function deletePicture(p, inUse) {
-  const ask = `Delete ${p.name} from the library?`
+  const question = `Delete ${p.name} from the library?`
     + (inUse ? "\n\nYour settings use it, so pick another picture before saving." : "")
     + scenesUsing(p.path);
-  if (!confirm(ask)) return;
+  if (!(await ask(question, "Delete"))) return;
   const r = await (await api("/api/library/delete", p.name)).json();
   thumbs.delete(p.name);
   await loadLibrary().catch(() => {});
@@ -1686,9 +1994,9 @@ function setupFields(l, li) {
     ...new Set(info.monitors.map((m) => monitorSize(m).replace("×", "x")))]
     .map((o) => (Array.isArray(o) ? o : [o, monitorWords(o)]));
   if (!list.some(([v]) => v === l.monitor)) list.push([l.monitor, monitorWords(l.monitor)]);
-  const pick = el("select", { class: "grow", onchange: (e) => {
+  const pick = el("select", { class: "grow", onchange: async (e) => {
     const typed = e.target.value === "__custom"
-      ? prompt('A resolution like "3440x1440" or a name like "DISPLAY2"', l.monitor)
+      ? await askFor('A resolution like "3440x1440" or a name like "DISPLAY2":', l.monitor)
       : e.target.value;
     if (typed != null && typed.trim()) l.monitor = typed.trim();
     changed();
@@ -2529,7 +2837,8 @@ async function keepScene(name) {
 async function addScene() {
   const name = sceneName.trim();
   if (!name) return;
-  if (sceneNamed(name) && !confirm(`Replace the scene ${sceneNamed(name).name}?`)) return;
+  if (sceneNamed(name)
+    && !(await ask(`Replace the scene ${sceneNamed(name).name}?`, "Replace"))) return;
   if (!(await keepScene(name))) return;
   sceneName = "";
   waitingScene = null;
@@ -2564,7 +2873,7 @@ async function switchScene(name, sure = false) {
 }
 
 async function renameScene(scene) {
-  const name = (prompt("Name for this scene:", scene.name) || "").trim()
+  const name = (await askFor("Name for this scene:", scene.name) || "").trim()
     .slice(0, SCENE_NAME_MAX);
   if (!name || name === scene.name) return;
   const taken = sceneNamed(name);
@@ -2577,7 +2886,8 @@ async function renameScene(scene) {
 }
 
 async function deleteScene(scene) {
-  if (!confirm(`Delete the scene ${scene.name}? What's on the desktop stays as it is.`)) return;
+  if (!(await ask(`Delete the scene ${scene.name}? What's on the desktop stays as it is.`,
+    "Delete"))) return;
   await saveScenes(scenes.list.filter((s) => s !== scene), scenes.current);
 }
 
@@ -2663,8 +2973,8 @@ function sceneCard(scene, shown) {
     el("div", { class: "wrap" },
       el("button", { class: on ? "" : "primary", disabled: on,
         onclick: () => switchScene(scene.name) }, edited ? "Go back to it" : "Switch to it"),
-      !on && el("button", { title: "Make this scene what's set up now", onclick: () => {
-        if (edited || confirm(`Replace ${scene.name} with what's set up now?`)) {
+      !on && el("button", { title: "Make this scene what's set up now", onclick: async () => {
+        if (edited || await ask(`Replace ${scene.name} with what's set up now?`, "Replace")) {
           keepScene(scene.name);
         }
       } }, "Update"),
@@ -2675,45 +2985,92 @@ function sceneCard(scene, shown) {
 /** Looks from the 2000s that fit both of its themes, which leave them as
  *  they are. */
 const Y2K = ["dock", "cd-player"];
-/** The themes, one for each style: the look every widget gets, the looks
- *  it leaves alone and its wallpaper (none for a style without one). */
+/** The first two themes, from before there were styles: the TV's and the
+ *  panel's look, and those each kind of widget takes turns with. The rest
+ *  look as they do without one. Their wallpaper has a second picture, for
+ *  ultrawide monitors. */
+const FIRST_THEMES = [
+  { name: "vintage", label: "Vintage", tv: "vintage", panel: "crt", other: LOOK_NONE,
+    looks: { visualizer: ["cassette", "turntable", "eight-track", "portable"],
+      clock: ["flip", LOOK_NONE, "sunburst"], books: [LOOK_NONE, "pile"],
+      guides: ["book"], settings: ["book"] } },
+  { name: "futuristic", label: "Futuristic", tv: "hologram", panel: "hologram",
+    other: "hologram",
+    looks: { clock: ["hologram", "orbit", "segments"], lamp: ["ring", "tube", "terrarium"],
+      books: ["crystals"], phone: ["jelly"] } },
+];
+/** How many times as wide as it's tall an ultrawide monitor is, or more. */
+const ULTRAWIDE = 2;
+
+/** The themes: the first two, then one for each style: the look every
+ *  widget gets, the looks it leaves alone and its wallpaper (none for a
+ *  style without one). */
 function themes() {
-  return info.styles.all.map((style) => ({ ...style,
+  const first = FIRST_THEMES.map((theme) => ({ ...theme, keeps: [],
+    image: THEME_PICTURE + theme.name, wide: `${THEME_PICTURE}${theme.name}-ultrawide` }));
+  return first.concat(info.styles.all.map((style) => ({ ...style,
     label: style.own ? style.label : style.label.replace(/ \(.*/, ""),
     keeps: ["jelly", "brat"].includes(style.name) ? Y2K : [],
     image: !style.own ? THEME_PICTURE + style.name
-      : style.wallpaper && `Styles\\${style.name}\\${style.wallpaper.split(/[\\/]/).pop()}` }));
+      : style.wallpaper && `Styles\\${style.name}\\${style.wallpaper.split(/[\\/]/).pop()}` })));
+}
+
+/** Gives the `widgets` this theme's looks. Of a kind with several, one that
+ *  has one of them keeps it, and the others get those used least. */
+function dress(widgets, { name, keeps, looks = {}, other = name }) {
+  const used = {};
+  const use = (w) => { used[w.kind + w.style] = (used[w.kind + w.style] || 0) + 1; };
+  const choices = (w) => looks[w.kind] || [other];
+  const styled = widgets.filter((w) => STYLED.includes(w.kind) && !keeps.includes(w.style));
+  const [kept, rest] = [true, false].map((has) =>
+    styled.filter((w) => choices(w).includes(w.style) === has));
+  kept.forEach(use);
+  for (const w of rest) {
+    const times = (look) => used[w.kind + look] || 0;
+    w.style = choices(w).reduce((best, look) => (times(look) < times(best) ? look : best));
+    use(w);
+  }
+}
+
+/** Whether every monitor that uses layout `li` is ultrawide. */
+function isUltrawide(li) {
+  const mons = info.monitors.filter((mon) => layoutOf(mon) === li);
+  return mons.length > 0 && mons.every(({ rect }) =>
+    (rect.right - rect.left) >= ULTRAWIDE * (rect.bottom - rect.top));
 }
 
 /** The settings `m` with every widget in this theme, in front of its
  *  wallpaper if it has one. Where the widgets are stays the same. */
-function withTheme(m, { name, keeps, image }) {
+function withTheme(m, theme) {
+  const { name, image, wide } = theme;
   const all = JSON.parse(JSON.stringify(m));
-  all.youtube.tv = name;
-  all.panel.style = name;
+  all.youtube.tv = theme.tv || name;
+  all.panel.style = theme.panel || name;
   if (image) Object.assign(all, { image, image_fit: "fill", transparent: false });
-  for (const l of all.layouts) {
-    if (image) {
-      Object.assign(l, { background: null, imageMode: "inherit", image: "",
-        image_fit: null, image_zoom: null, image_offset: [0, 0] });
-    }
-    for (const w of l.widgets) {
-      if (STYLED.includes(w.kind) && !keeps.includes(w.style)) w.style = name;
-    }
-  }
+  all.layouts.forEach((l, li) => {
+    if (!image) return;
+    Object.assign(l, { background: null, imageMode: "inherit", image: "",
+      image_fit: null, image_zoom: null, image_offset: [0, 0] });
+    if (wide && isUltrawide(li)) Object.assign(l, { imageMode: "file", image: wide });
+  });
+  dress(all.layouts.flatMap((l) => l.widgets), theme);
   return all;
 }
 
 /** Puts a theme on every monitor. */
 async function applyTheme(theme) {
   try {
-    let image = theme.image;
-    if (!theme.own) {
-      const res = await (await api("/api/theme/import", theme.name)).json();
+    const { image, wide } = theme;
+    const imported = async (path) => {
+      if (!path?.startsWith(THEME_PICTURE)) return path;
+      const name = path.slice(THEME_PICTURE.length);
+      const res = await (await api("/api/theme/import", name)).json();
       if (!res.ok) throw new Error(res.error);
-      image = res.path;
-    }
-    model = withTheme(model, { ...theme, image });
+      return res.path;
+    };
+    const used = model.layouts.some((_, li) => isUltrawide(li)) && wide;
+    model = withTheme(model, { ...theme, image: await imported(image),
+      wide: used && await imported(wide) });
     changed();
     toast(`${theme.label} is on everything. Save to see it on the desktop.`);
   } catch (e) {
@@ -3068,8 +3425,52 @@ async function save() {
 }
 
 async function revert() {
-  if (!confirm("Go back to the last save? Your changes since then are lost.")) return;
+  if (!(await ask("Go back to the last save? Your changes since then are lost.",
+    "Discard changes"))) return;
   await load();
+}
+
+// ---- Questions ----
+
+/** Asks `text` in the page, with buttons [label, answer, primary]: resolves
+ *  to the answer picked, or null if it's dismissed. `value` adds a text box,
+ *  whose text is then the answer of the primary button. */
+function question(text, buttons, value = null) {
+  const dlg = $("asker");
+  // One at a time: a newer question takes the place of an older one.
+  if (dlg.open) dlg.close();
+  return new Promise((resolve) => {
+    let answer = null;
+    const box = value == null ? null : el("input", { type: "text", value });
+    const pick = (a, primary) => {
+      answer = box && primary ? box.value : a;
+      dlg.close();
+    };
+    dlg.replaceChildren(el("p", {}, text), ...(box ? [box] : []),
+      el("div", { class: "wrap" }, buttons.map(([label, a, primary]) =>
+        el("button", { class: primary ? "primary" : "", onclick: () => pick(a, primary) },
+          label))));
+    box?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); pick(null, true); }
+    });
+    // A closed dialog says so a moment later, when another may be open: each
+    // question listens for its own.
+    dlg.onclose = null;
+    dlg.showModal();
+    dlg.onclose = () => { if (!dlg.open) { dlg.onclose = null; resolve(answer); } };
+    (box || dlg.querySelector(".primary")).focus();
+    box?.select();
+  });
+}
+
+/** Whether the user agrees to `text`, by a button saying `yes`. */
+async function ask(text, yes) {
+  return Boolean(await question(text, [["Cancel", false], [yes, true, true]]));
+}
+
+/** Text typed in answer to `text`, starting from `value`; null if cancelled. */
+function askFor(text, value) {
+  return question(text, [["Cancel", null], ["OK", null, true]], value);
 }
 
 // ---- Previews ----
@@ -3178,7 +3579,7 @@ for (const b of $("tabs").children) {
     render();
   });
 }
-for (const dialog of [$("library"), $("adder")]) {
+for (const dialog of [$("library"), $("adder"), $("asker")]) {
   dialog.addEventListener("click", (e) => {
     // Only the backdrop is the dialog itself; its content fills it.
     if (e.target === dialog) dialog.close();
@@ -3197,7 +3598,7 @@ addEventListener("keydown", (e) => {
     save();
     return;
   }
-  if (!model || $("library").open || $("adder").open) return;
+  if (!model || document.querySelector("dialog[open]")) return;
   const box = document.activeElement;
   const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(box?.tagName);
   // A text box undoes its own typing.
@@ -3233,6 +3634,191 @@ addEventListener("pagehide", () => {
   navigator.sendBeacon(`/api/bye?t=${encodeURIComponent(token)}`);
 });
 setInterval(() => { api("/api/ping", "").catch(() => {}); }, PING_MS);
+
+// ---- In the reader's window ----
+
+// The reader (wallflex-reader --settings) is the window around this page,
+// and does what a page can't: moving, closing and the shared look. What
+// they say to each other is in its messages.rs.
+const reader = window.chrome?.webview;
+const tell = (message) => { if (reader) reader.postMessage(message); };
+
+/** The reader's themes: name, label, and the swatch's paper and ink. */
+const LOOK_THEMES = [
+  ["auto", "Auto", "linear-gradient(135deg, #fbfaf7 50%, #141416 50%)", "#777"],
+  ["light", "Light", "#fbfaf7", "#1f1f22"],
+  ["sepia", "Sepia", "#f4ecd8", "#433422"],
+  ["dark", "Dark", "#141416", "#e7e5e0"],
+  ["black", "Black", "#000000", "#c9c6bf"],
+];
+const LOOK_CORNERS = [
+  ["top-left", "Top left"], ["top-right", "Top right"],
+  ["bottom-left", "Bottom left"], ["bottom-right", "Bottom right"],
+];
+/** The reader's whole style (font and size are the guides'); the theme is
+ *  what this page uses and changes. */
+let look = { theme: document.documentElement.dataset.theme };
+
+function showLook() {
+  document.documentElement.dataset.theme = look.theme;
+  for (const b of $("themes").children) {
+    b.setAttribute("aria-pressed", String(b.dataset.value === look.theme));
+  }
+  for (const b of $("corners").children) {
+    b.setAttribute("aria-pressed", String(b.dataset.value === document.body.dataset.corner));
+  }
+}
+
+function toggleLook(open) {
+  $("look").classList.toggle("open", open);
+  $("aa").setAttribute("aria-expanded", String(open));
+}
+
+/** How long the menu takes to fade after the pointer leaves it; the CSS
+ *  (#radial.fading) uses the same time. */
+const FAN_CLOSE_DELAY_MS = 400;
+let fanTimer = 0;
+
+function setFan(open) {
+  clearTimeout(fanTimer);
+  $("radial").classList.remove("fading");
+  $("radial").classList.toggle("open", open);
+  $("hub").setAttribute("aria-expanded", String(open));
+  if (!open) $("caption").classList.remove("on");
+}
+
+function closeFanSoon() {
+  clearTimeout(fanTimer);
+  if (!$("radial").classList.contains("open")) return;
+  $("radial").classList.add("fading");
+  fanTimer = setTimeout(() => {
+    // Keyboard focus keeps it open; a click's focus doesn't.
+    if ($("radial").querySelector(":focus-visible")) $("radial").classList.remove("fading");
+    else setFan(false);
+  }, FAN_CLOSE_DELAY_MS);
+}
+
+/** Closes the window, asking first if that would lose changes. */
+async function closeWindow() {
+  if (isDirty()) {
+    const answer = await question("Save your changes before closing?", [
+      ["Keep editing", null], ["Don't save", "drop"], ["Save and close", "save", true]]);
+    if (!answer) return;
+    if (answer === "save") {
+      await save();
+      // It has said why, if it couldn't.
+      if (isDirty()) return;
+    }
+  }
+  tell({ type: "close" });
+}
+
+/** Esc: closes what's open on top, then lets go of the widget picked, then
+ *  closes the window. The reader hears the key, not the page. */
+function escape() {
+  const open = [...document.querySelectorAll("dialog[open]")].pop();
+  if (open) open.close();
+  else if ($("radial").classList.contains("open")) setFan(false);
+  else if ($("look").classList.contains("open")) toggleLook(false);
+  else if (model && tab === "widgets" && selected.widget >= 0) select(selected.layout, -1);
+  else closeWindow();
+}
+
+/** Lets `handle` drag the window: the reader takes the mouse from there.
+ *  A press that doesn't move is still a click. */
+const DRAG_START_PX = 4;
+let grabbed = null, dragged = false;
+function dragsWindow(handle) {
+  handle.addEventListener("pointerdown", (e) => {
+    dragged = false;
+    if (e.button !== 0 || (handle !== $("hub") && e.target.closest("button"))) return;
+    const ratio = window.devicePixelRatio;
+    grabbed = { x: e.screenX, y: e.screenY,
+      at: [Math.round(e.clientX * ratio), Math.round(e.clientY * ratio)] };
+  });
+}
+
+function setUpReader() {
+  for (const [value, label, paper, ink] of LOOK_THEMES) {
+    const swatch = el("span", { class: "swatch" }, value === "auto" ? "" : "Aa");
+    swatch.style.background = paper;
+    swatch.style.color = ink;
+    const b = el("button", { onclick: () => {
+      look = { ...look, theme: value };
+      showLook();
+      tell({ type: "style", style: look });
+    } }, swatch, label);
+    b.dataset.value = value;
+    $("themes").append(b);
+  }
+  for (const [value, label] of LOOK_CORNERS) {
+    const b = el("button", { onclick: () => {
+      document.body.dataset.corner = value;
+      showLook();
+      tell({ type: "corner", corner: value });
+    } }, label);
+    b.dataset.value = value;
+    $("corners").append(b);
+  }
+  showLook();
+  for (const b of document.querySelectorAll(".spoke")) {
+    b.setAttribute("aria-label", b.dataset.tip);
+    const show = () => {
+      $("caption").textContent = b.dataset.tip;
+      $("caption").classList.add("on");
+    };
+    const hide = () => $("caption").classList.remove("on");
+    b.addEventListener("mouseenter", show);
+    b.addEventListener("mouseleave", hide);
+    b.addEventListener("focus", () => { if (b.matches(":focus-visible")) show(); });
+    b.addEventListener("blur", hide);
+  }
+  $("radial").addEventListener("mouseenter", () => setFan(true));
+  $("radial").addEventListener("mouseleave", closeFanSoon);
+  $("radial").addEventListener("focusin", () => setFan(true));
+  $("radial").addEventListener("focusout", (e) => {
+    if (!$("radial").contains(e.relatedTarget)) setFan(false);
+  });
+  $("hub").addEventListener("click", () => {
+    if (dragged) { dragged = false; return; }
+    setFan(!$("radial").classList.contains("open"));
+  });
+  $("aa").addEventListener("click", () => {
+    setFan(false);
+    toggleLook(!$("look").classList.contains("open"));
+  });
+  $("folder").addEventListener("click", () => { setFan(false); tell({ type: "folder" }); });
+  $("close").addEventListener("click", () => { setFan(false); closeWindow(); });
+  dragsWindow($("hub"));
+  dragsWindow(document.querySelector("header"));
+  addEventListener("pointermove", (e) => {
+    if (!grabbed) return;
+    if (!(e.buttons & 1)) { grabbed = null; return; }
+    if (Math.hypot(e.screenX - grabbed.x, e.screenY - grabbed.y) < DRAG_START_PX) return;
+    const { at } = grabbed;
+    grabbed = null;
+    dragged = true;
+    setFan(false);
+    tell({ type: "move", at });
+  });
+  addEventListener("pointerup", () => { grabbed = null; });
+  document.addEventListener("mousedown", (e) => {
+    if (!e.target.closest("#look, #aa")) toggleLook(false);
+  });
+  addEventListener("blur", () => { setFan(false); toggleLook(false); });
+  reader.addEventListener("message", ({ data }) => {
+    if (data.type === "view") {
+      look = data.style;
+      document.body.dataset.corner = data.corner;
+      showLook();
+    } else if (data.type === "closing") {
+      // Already asking: leave the question there.
+      if (!$("asker").open) closeWindow();
+    } else if (data.type === "escape") escape();
+  });
+  tell({ type: "ready" });
+}
+if (reader) setUpReader();
 
 load().catch((e) => banner("Couldn't load the settings: " + e.message));
 </script>

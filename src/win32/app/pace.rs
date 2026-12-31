@@ -2,11 +2,12 @@
 //! while nothing can be seen, and staying out of a game's way.
 
 use super::{
-    CONTROLLER, FRAME_TIMER, GAME_AFTER, GLIDE_MS, Governor, HWND, Instant,
-    KillTimer, Level, MEMORY_BUDGET, Ordering, SENSOR_TIMER, SLEEP_AFTER,
-    STATE, SetTimer, Sleep, State, Surface, VISUALIZER_TIMER, WAKE_CHECK_MS,
-    WAKE_TIMER, apply_audio_settings, check_sound, cover, fetch_wanted_images,
-    log, on_sensor_tick, rebuild, set_audio, set_mouse_hook, usage,
+    CONTROLLER, FLOW_TIMER, FRAME_TIMER, GAME_AFTER, GLIDE_MS, Governor, HWND,
+    Instant, KillTimer, Level, MEMORY_BUDGET, Ordering, SENSOR_TIMER,
+    SLEEP_AFTER, STATE, SetTimer, Sleep, State, Surface, VISUALIZER_TIMER,
+    WAKE_CHECK_MS, WAKE_TIMER, apply_audio_settings, check_sound, cover,
+    fetch_wanted_images, log, on_sensor_tick, rebuild, set_audio,
+    set_mouse_hook, usage,
 };
 
 /// The performance level now.
@@ -153,6 +154,59 @@ pub(super) fn check_cover(hwnd: HWND) {
         wake_up(hwnd);
     }
     check_sound(hwnd);
+    check_flow(hwnd);
+}
+
+/// Starts or stops the lava lamps' frames: they flow while one that's on
+/// can be seen, unless a game is being played or the level is Light.
+pub(super) fn check_flow(hwnd: HWND) {
+    let change = STATE.with(|state| {
+        let mut state = state.try_borrow_mut().ok()?;
+        let every = current_level_of(state.governor.as_ref()).flow_ms();
+        let awake = state.sleep == Sleep::Awake && !state.quiet.game;
+        let mut surfaces = state.surfaces.iter();
+        let seen = surfaces.any(|s| s.shows_flow(&state.dashboard));
+        let every = every.filter(|_| awake && seen);
+        if every.is_some() == state.flow_frame.is_some() {
+            return None;
+        }
+        state.flow_frame = every.map(|_| Instant::now());
+        Some(every)
+    });
+    // SAFETY: our own window and timer; no callback, so WM_TIMER is
+    // posted. If it can't start the lava keeps still, and stopping only
+    // fails if it was already gone.
+    unsafe {
+        match change {
+            Some(Some(every)) => {
+                let _ = SetTimer(Some(hwnd), FLOW_TIMER, every, None);
+            }
+            Some(None) => {
+                let _ = KillTimer(Some(hwnd), FLOW_TIMER);
+            }
+            None => {}
+        }
+    }
+}
+
+/// One frame of the lava lamps.
+pub(super) fn on_flow_frame(hwnd: HWND) {
+    STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        let Some(last) = state.flow_frame else {
+            return;
+        };
+        let now = Instant::now();
+        state.flow_frame = Some(now);
+        state.dashboard.props.flow(now.duration_since(last));
+        for surface in &state.surfaces {
+            surface.invalidate_flow(&state.dashboard);
+        }
+    });
+    // The last one may have been switched off.
+    check_flow(hwnd);
 }
 
 /// Notes whether a game fills the screen, and gives way to it: as light

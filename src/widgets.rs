@@ -1066,6 +1066,31 @@ impl Dashboard {
         self.visualizer.press(look, button);
     }
 
+    /// The mouse went down on a button of the player with this number:
+    /// shows it held, if that player's buttons spring back.
+    pub fn hold_key(&mut self, look: u8, button: crate::deck::Button) {
+        self.visualizer.hold_key(look, button);
+    }
+
+    /// The mouse was let go, wherever it was.
+    pub fn let_key_go(&mut self) {
+        self.visualizer.let_key_go();
+    }
+
+    /// Whether the player with this number has buttons that spring back.
+    pub fn keys_spring(&self, look: u8) -> bool {
+        self.visualizer.springs(look)
+    }
+
+    /// The part of `widget` that moves by itself all the time, in its
+    /// units: a lit lava lamp's bottle.
+    pub fn flowing_area(&self, widget: Widget) -> Option<Area> {
+        match widget {
+            Widget::Prop(prop, at) => self.props.flowing_area(prop, at),
+            _ => None,
+        }
+    }
+
     /// Whether the player with this number has its tape or record in, or
     /// on its way in.
     pub fn is_loaded(&self, look: u8) -> bool {

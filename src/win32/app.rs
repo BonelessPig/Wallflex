@@ -76,7 +76,8 @@ use looks::{
 };
 use pace::{
     apply_level, apply_performance_settings, check_cover, check_memory,
-    check_pace, current_level, current_level_of, on_frame, start_frames,
+    check_pace, current_level, current_level_of, on_flow_frame, on_frame,
+    start_frames,
 };
 use tvs::{
     after_turn, on_guide, on_player_end, on_player_report, on_power_frame,
@@ -128,6 +129,9 @@ const POWER_TIMER: usize = 7;
 /// Timer for the frames of the TV's dials gliding and a new channel's
 /// logo; runs only while one is.
 const TUNING_TIMER: usize = 8;
+/// Timer for the frames of the lava lamps; runs only while one that's on
+/// can be seen.
+const FLOW_TIMER: usize = 10;
 /// The one-shot timer after a work area change.
 const WORK_AREA_TIMER: usize = 9;
 /// How long after one to look: the guides reader takes its strip just
@@ -142,6 +146,11 @@ const RETRY_SKIP_TICKS: u32 = 5;
 const WM_DISCORD: u32 = WM_APP + 1;
 /// Posted by the mouse hook when the desktop was clicked.
 const WM_DESKTOP_CLICK: u32 = WM_APP + 2;
+/// Posted by the mouse hook when the button goes down on a player's button
+/// that shows it, and when it's let go.
+const WM_KEY_PRESS: u32 = WM_APP + 18;
+/// See [`WM_KEY_PRESS`].
+const WM_KEY_LIFT: u32 = WM_APP + 19;
 /// Posted by the image thread when a picture is ready.
 const WM_IMAGES: u32 = WM_APP + 3;
 /// Sent by the tray icon when it's clicked.
@@ -291,6 +300,8 @@ struct State {
     /// The last frame of the TV's dials gliding or a logo showing, while
     /// one is.
     tuning_frame: Cell<Option<Instant>>,
+    /// The last frame of the lava lamps, while they flow.
+    flow_frame: Option<Instant>,
     /// The dial or record being dragged.
     held: Option<Held>,
     /// The sound of the record being scratched, while one is.
@@ -566,7 +577,9 @@ pub(super) fn paint_surface(hwnd: HWND) -> bool {
             let zones =
                 surfaces.iter().flat_map(Surface::hover_zones).collect();
             let holds = surfaces.iter().flat_map(Surface::holds);
-            mouse::set_zones(zones, holds.map(|(_, grip)| grip).collect());
+            let holds = holds.map(|(_, grip)| grip).collect();
+            let springs = surfaces.iter().flat_map(|s| s.springs(dashboard));
+            mouse::set_zones(zones, holds, springs.collect());
         }
         painted
     })
@@ -733,6 +746,14 @@ fn on_own_message(
                 on_desktop_click(point);
             }
         }
+        WM_KEY_PRESS => {
+            if let Some(point) = mouse::take_press() {
+                on_key_press(point);
+            }
+        }
+        WM_KEY_LIFT => {
+            on_key_lift();
+        }
         WM_AUDIO => {
             start_visualizer(hwnd);
         }
@@ -816,6 +837,7 @@ fn on_timer(hwnd: HWND, timer: usize) {
         }
         POWER_TIMER => on_power_frame(hwnd),
         TUNING_TIMER => on_tuning_frame(hwnd),
+        FLOW_TIMER => on_flow_frame(hwnd),
         _ => {}
     }
 }
@@ -1445,6 +1467,7 @@ fn set_mouse_hook(state: &mut State) {
     if !clickable || state.quiet.game {
         state.mouse_hook = None;
         // No release would arrive. A dial stays where it was turned to.
+        state.dashboard.let_key_go();
         let _ = let_go(state);
     } else if state.mouse_hook.is_none() {
         let controller = CONTROLLER.load(Ordering::Acquire);
@@ -1456,6 +1479,8 @@ fn set_mouse_hook(state: &mut State) {
                 hover: WM_DESKTOP_HOVER,
                 wheel: WM_DESKTOP_WHEEL,
                 release: WM_DIAL_RELEASE,
+                press: WM_KEY_PRESS,
+                lift: WM_KEY_LIFT,
             },
         ));
     }
@@ -1670,6 +1695,34 @@ fn on_release() {
     });
 }
 
+/// The mouse went down at `point` on a player's button that's only in
+/// while it's held: shows it in. What it does waits for the click.
+fn on_key_press(point: POINT) {
+    if !desktop_under(point) {
+        return;
+    }
+    STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        let on = state.surfaces.iter().find_map(|s| s.hit_test(point));
+        if let Some(Action::PlayerButton(look, button)) = on {
+            state.dashboard.hold_key(look, button);
+            start_tuning_frames(&state);
+        }
+    });
+}
+
+/// It was let go: the button comes out again.
+fn on_key_lift() {
+    STATE.with(|state| {
+        if let Ok(mut state) = state.try_borrow_mut() {
+            state.dashboard.let_key_go();
+            start_tuning_frames(&state);
+        }
+    });
+}
+
 /// The wheel turned over a widget: scrolls the website under the
 /// pointer, or turns the TV's dial.
 fn on_desktop_wheel(notches: i32, point: POINT) {
@@ -1771,7 +1824,7 @@ fn on_desktop_click(point: POINT) {
         }
         if action == Action::OpenSettings {
             if let Some(config) = config {
-                open_settings(&config.path);
+                open_settings(&config.path, Some(point));
             }
             return;
         }
@@ -2081,7 +2134,7 @@ fn on_tray(hwnd: HWND, lparam: LPARAM) {
     match choice {
         Choice::Settings => {
             if let Some(path) = &config {
-                open_settings(path);
+                open_settings(path, None);
             }
         }
         Choice::Log => {
@@ -2105,9 +2158,17 @@ fn on_tray(hwnd: HWND, lparam: LPARAM) {
     }
 }
 
-/// Opens the settings: raises the settings app's window if it's open, else
-/// starts it on `config`, else opens the file.
-fn open_settings(config: &std::path::Path) {
+/// Opens the settings: in the guides reader's window if it and the
+/// settings app are both installed, next to `point` (where the settings
+/// widget was clicked; the tray menu has none). Else raises the settings
+/// app's own window if it's open, starts it on `config`, or opens the
+/// file.
+fn open_settings(config: &std::path::Path, point: Option<POINT>) {
+    if installed(SETTINGS_APP).is_some()
+        && start_reader(Some(config), point, true)
+    {
+        return;
+    }
     if !super::discord::focus::focus_settings() && !open_settings_app(config) {
         open_file(config);
     }
@@ -2117,11 +2178,7 @@ fn open_settings(config: &std::path::Path) {
 /// this exe) on `config`. Returns false if it isn't installed or won't
 /// start, so the caller can open the file instead.
 fn open_settings_app(config: &std::path::Path) -> bool {
-    let Some(app) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join(SETTINGS_APP)))
-        .filter(|app| app.is_file())
-    else {
+    let Some(app) = installed(SETTINGS_APP) else {
         return false;
     };
     match std::process::Command::new(&app)
@@ -2142,22 +2199,46 @@ fn open_settings_app(config: &std::path::Path) -> bool {
 /// book icon was clicked (desktop pixels), so the reader opens next to
 /// it. A missing reader is logged.
 fn open_reader(config: Option<&std::path::Path>, point: POINT) {
-    let Some(app) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join(READER_APP)))
-        .filter(|app| app.is_file())
-    else {
-        log!("the guides reader ({READER_APP}) isn't installed");
-        return;
+    if !start_reader(config, Some(point), false) {
+        log!("the guides reader ({READER_APP}) didn't start");
+    }
+}
+
+/// Starts the guides reader next to `point` on the guides, or on the
+/// `settings`. Returns false if it isn't installed or won't start.
+fn start_reader(
+    config: Option<&std::path::Path>,
+    point: Option<POINT>,
+    settings: bool,
+) -> bool {
+    let Some(app) = installed(READER_APP) else {
+        return false;
     };
     let mut command = std::process::Command::new(&app);
-    command.arg("--at").arg(format!("{},{}", point.x, point.y));
+    if settings {
+        command.arg("--settings");
+    }
+    if let Some(point) = point {
+        command.arg("--at").arg(format!("{},{}", point.x, point.y));
+    }
     if let Some(config) = config {
         command.arg("--config").arg(config);
     }
-    if let Err(error) = command.spawn() {
-        log!("can't start {}: {error}", app.display());
+    match command.spawn() {
+        Ok(_child) => true,
+        Err(error) => {
+            log!("can't start {}: {error}", app.display());
+            false
+        }
     }
+}
+
+/// Where one of the optional apps is, next to this exe, if it's there.
+fn installed(app: &str) -> Option<std::path::PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(app)))
+        .filter(|app| app.is_file())
 }
 
 /// Opens a file in its default app, or Notepad if it has none (a

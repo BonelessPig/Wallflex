@@ -13,3 +13,4 @@ rewind = [176, 806, 108, 88]
 forward = [476, 806, 108, 88]
 play_stop = [326, 974, 108, 88]
 button_corner = 40
+buttons_spring = true

@@ -52,7 +52,7 @@ wallpaper shows through), with widgets placed by a layout per monitor:
 - **For the desk and shelf:** lamps that switch on and off, a mug to sip
   from, a telephone, and books that each hold a note.
 
-Most have a retro and a futuristic look, two from the 2000s (see-through
+Most have a vintage and a futuristic look, two from the 2000s (see-through
 candy plastic, and lime and black), an Art Deco one, a pirate one, a Wild
 West one and one for the beach. A **theme** puts one of those on
 everything, wallpaper included, and **scenes** switch between whole
@@ -97,7 +97,8 @@ The optional settings app, `wallflex-settings.exe`, edits the same
 file in a window. It shows the monitors with live previews of the
 widgets, which you drag into place, and has forms for everything else.
 It serves one page on `127.0.0.1` (guarded by a random token) and
-opens it in an Edge app window. It asks `wallflex.exe` to check,
+opens it in the guides reader's window, in the same theme, or in an Edge
+app window if the reader isn't installed. It asks `wallflex.exe` to check,
 preview and list monitors (`--check`, `--preview ... --widget all`,
 `--info`), so the two always agree. It runs only while its window is
 open; the installer lets you leave it out.
@@ -148,7 +149,8 @@ wallflex --preview 2160 a.bmp save the widgets as they'd look on a 2160p monitor
 wallflex --preview 1440 a.bmp --widget discord   ... the Discord widget, sample data
 wallflex --check              check the settings file and say what's wrong
 wallflex --info               print the monitors and GPUs as JSON
-wallflex-settings             open the settings app (--browser: default browser)
+wallflex-settings             open the settings app (--window: a window of its own,
+                              --browser: default browser)
 wallflex --quit               stop the running copy
 wallflex --diagnose           show how Explorer's desktop windows are laid out
 ```

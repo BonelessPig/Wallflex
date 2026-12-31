@@ -1,7 +1,8 @@
-//! Opens the settings page: in an Edge app window (no tabs or address
+//! Opens the settings page: in the guides reader's window, else
+//! in an Edge app window (no tabs or address
 //! bar, so it feels like an app) or, failing that, the default browser.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Edge's exe, under each of the folders it may be installed in.
@@ -11,6 +12,26 @@ const EDGE_ROOTS: [&str; 3] =
     ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"];
 /// The window's starting size, in pixels.
 const WINDOW_SIZE: &str = "--window-size=1360,900";
+
+/// The guides reader, next to this app if it's installed.
+const READER: &str = "wallflex-reader.exe";
+
+/// Starts the guides reader on the settings in `config`; it starts this
+/// app again to serve them. Whether it could.
+pub fn open_in_reader(config: &Path) -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(READER)))
+        .filter(|reader| reader.is_file())
+        .is_some_and(|reader| {
+            Command::new(reader)
+                .arg("--settings")
+                .arg("--config")
+                .arg(config)
+                .spawn()
+                .is_ok()
+        })
+}
 
 /// Opens `url`, in an app window unless `browser` asks for the default
 /// browser. Problems are printed, since there's nothing else to do.

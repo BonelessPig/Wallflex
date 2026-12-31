@@ -141,6 +141,10 @@
   it (`Report::Track`, thousandths; none for live streams, and held
   during YouTube's adverts), `YoutubeUi::track` keeps it, and while it
   says playing, silence doesn't lift the arm;
+  A player with `buttons_spring` (the click wheel and the touch pad) shows
+  a button in only while the mouse is down on it: the hook posts
+  `WM_KEY_PRESS`/`WM_KEY_LIFT` for `Painter::spring_rects`; what it does
+  still waits for the click.
   Buttons (`play`, `stop`, `play_stop`; `Action::PlayerButton`) work the
   TV: `YoutubeUi::press` decides what one does now, `press_button` in
   `app.rs` does it (`Command::Resume` plays on a paused video), and
@@ -172,7 +176,9 @@
   badges at its edges aren't cut off.
 - `src/widgets/book.rs`: what the guides and settings widgets share (the
   leather book, the icon's hover). `src/widgets/settings.rs` opens the
-  settings app, or raises its window (`focus_settings`).
+  settings in the guides reader's window (`start_reader` in `app.rs`), or
+  the settings app itself if there's no reader (`focus_settings` raises
+  that).
   `src/widgets/projector.rs` is their futuristic look (`Look::Hologram`):
   the same icon functions, drawn as light above a small projector.
 - `src/widgets/pane.rs`: the panes (`Glass`) for the widgets without art
@@ -196,7 +202,11 @@
   crystals (vector) open a note each: text files in `Notes\`
   (`src/notes.rs`), edited in `win32/note.rs`'s window, which saves on
   closing and stays open if it can't. They move on `TUNING_TIMER` frames;
-  only books repaint under the pointer. To add a look: the drawing and an
+  only books repaint under the pointer. A lit lava lamp flows
+  (`Props::flow`, `blobs` in `props/lamp.rs`) on `FLOW_TIMER`, 16 frames a
+  second, which `check_flow` runs only while one can be seen, and which
+  repaints only the bottle (`flowing_area`). At 0 seconds the blobs are
+  where `BLOBS` has them, so previews don't change. To add a look: the drawing and an
   entry in `Prop::ALL` (its label too); a new kind also needs
   `KINDS`/`LOOKS`/`GUESS` in `ui.html`.
 - `src/widgets/weather.rs` (+ `weather/`): the weather as a newspaper, on

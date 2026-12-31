@@ -2,6 +2,13 @@
 
 `src/bin/wallflex-settings/`: the optional settings app, a second
 binary using only std + serde_json + toml (no `unsafe`, no Win32).
+Started on its own it hands over to the guides reader
+(`wallflex-reader --settings`, `open_in_reader`), which starts it again
+with `--attached`: it prints its address, has no watchdog, and ends when
+its stdin closes, so with the reader however that ends. `--window` and
+`--browser` open it apart. The page has the reader's themes (`?theme=`,
+`&corner=`; `setUpReader`), its menu dot and `#asker` for questions:
+`confirm` and `prompt` would show a browser's box.
 `server.rs` serves `ui.html` on `127.0.0.1:<random port>`; API calls
 need the token from the page's address (`X-Wallflex-Token`) and a
 matching `Host`. It never validates or renders itself: it runs
@@ -41,7 +48,10 @@ each is a name and TOML of the layouts, backgrounds, `[panel]`, TV
 look and graph seconds. It refuses a `[discord]` table, so secrets
 never get in. `withScene` in the page lays one over the current
 `model`, keeping everything else, and switching saves at once. The same tab's **Themes** (`withTheme`) set every look and the
-wallpaper, unsaved until Save. The pictures (`assets/wallpapers/`, drawn
+wallpaper, unsaved until Save. `FIRST_THEMES` are the two from before
+there were styles: several looks for a kind (`dress` shares them out) and
+a second wallpaper for ultrawides, whose desk "fill" would cut off.
+The pictures (`assets/wallpapers/`, drawn
 with `render-tv.ps1 <name> wallpapers`) are in this exe only, and
 `POST /api/theme/import` copies one into the library when it's used.
 "Your styles" there makes and edits `Styles\<name>\style.toml`

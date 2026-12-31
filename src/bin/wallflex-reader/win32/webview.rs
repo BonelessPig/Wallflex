@@ -47,6 +47,19 @@ thread_local! {
         const { RefCell::new(None) };
 }
 
+/// What the control shows.
+pub enum Page<'a> {
+    /// The reader's own page, with this folder's guides.
+    Guides(&'a Path),
+    /// The settings page at `url`; it may go nowhere outside `origin`.
+    Settings {
+        /// The page's address.
+        url: String,
+        /// What every address of it starts with.
+        origin: String,
+    },
+}
+
 /// The control and its browser.
 pub struct WebView {
     /// Sizes, shows and focuses the control.
@@ -72,8 +85,8 @@ pub struct Site {
 
 impl WebView {
     /// Creates the control in `parent`, keeping the browser's data in
-    /// `data_dir` and serving `folder` (the guides) on
-    /// [`guides::HOST`]. `background` shows until the page draws.
+    /// `data_dir`, and opens `page` (guides are served on
+    /// [`guides::HOST`]). `background` shows until the page draws.
     ///
     /// # Errors
     ///
@@ -81,7 +94,7 @@ impl WebView {
     pub fn create(
         parent: HWND,
         data_dir: &Path,
-        folder: &Path,
+        page: &Page,
         background: COREWEBVIEW2_COLOR,
     ) -> Result<Self, String> {
         let environment = environment(data_dir)?;
@@ -105,15 +118,17 @@ impl WebView {
                     .SetDefaultBackgroundColor(background)
                     .map_err(|e| describe(&e))?;
             }
-            webview
-                .cast::<ICoreWebView2_3>()
-                .map_err(|e| describe(&e))?
-                .SetVirtualHostNameToFolderMapping(
-                    &HSTRING::from(guides::HOST),
-                    &HSTRING::from(folder.as_os_str()),
-                    COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS,
-                )
-                .map_err(|e| describe(&e))?;
+            if let Page::Guides(folder) = page {
+                webview
+                    .cast::<ICoreWebView2_3>()
+                    .map_err(|e| describe(&e))?
+                    .SetVirtualHostNameToFolderMapping(
+                        &HSTRING::from(guides::HOST),
+                        &HSTRING::from(folder.as_os_str()),
+                        COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS,
+                    )
+                    .map_err(|e| describe(&e))?;
+            }
             webview
         };
         let view = Self {
@@ -121,18 +136,29 @@ impl WebView {
             webview,
             environment,
         };
-        view.listen()?;
+        let home = match page {
+            Page::Guides(_) => None,
+            Page::Settings { origin, .. } => Some(origin.as_str()),
+        };
+        view.listen(home)?;
         // SAFETY: as above.
         unsafe {
-            view.webview
-                .NavigateToString(&HSTRING::from(SHELL))
-                .map_err(|e| describe(&e))?;
+            match page {
+                Page::Guides(_) => {
+                    view.webview.NavigateToString(&HSTRING::from(SHELL))
+                }
+                Page::Settings { url, .. } => {
+                    view.webview.Navigate(&HSTRING::from(url))
+                }
+            }
+            .map_err(|e| describe(&e))?;
         }
         Ok(view)
     }
 
-    /// Hooks up the events the window needs.
-    fn listen(&self) -> Result<(), String> {
+    /// Hooks up the events the window needs. `home` is the settings
+    /// page's origin, when it shows that.
+    fn listen(&self, home: Option<&str>) -> Result<(), String> {
         let mut token = 0_i64;
         // SAFETY: COM calls on live interfaces; `token` is a valid place
         // for each call to write. The handlers live as long as the
@@ -161,13 +187,13 @@ impl WebView {
                 .map_err(|e| describe(&e))?;
             self.webview
                 .add_NavigationStarting(
-                    &navigation_handler(true),
+                    &navigation_handler(true, home),
                     &raw mut token,
                 )
                 .map_err(|e| describe(&e))?;
             self.webview
                 .add_FrameNavigationStarting(
-                    &navigation_handler(false),
+                    &navigation_handler(false, None),
                     &raw mut token,
                 )
                 .map_err(|e| describe(&e))?;
@@ -570,15 +596,22 @@ fn controller(
 }
 
 /// A handler that lets the page and the guides load and stops anything
-/// else, for the whole page (`top`) or the guide's frame.
+/// else, for the whole page (`top`) or the guide's frame. The settings
+/// page may load from `home`, its origin.
 fn navigation_handler(
     top: bool,
+    home: Option<&str>,
 ) -> ICoreWebView2NavigationStartingEventHandler {
+    let home = home.map(str::to_owned);
     NavigationStartingEventHandler::create(Box::new(move |_, args| {
         let Some(args) = args else {
             return Ok(());
         };
-        let verdict = messages::judge(&uri_of(&args)?, top);
+        let uri = uri_of(&args)?;
+        if home.as_deref().is_some_and(|home| uri.starts_with(home)) {
+            return Ok(());
+        }
+        let verdict = messages::judge(&uri, top);
         if verdict != Navigation::Allow {
             // SAFETY: COM call on the live event arguments.
             unsafe { args.SetCancel(true)? };

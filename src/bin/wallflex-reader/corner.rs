@@ -23,6 +23,18 @@ pub enum Corner {
     BottomRight,
 }
 
+impl Corner {
+    /// Its name, as the page and `reader.json` write it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::TopLeft => "top-left",
+            Self::TopRight => "top-right",
+            Self::BottomLeft => "bottom-left",
+            Self::BottomRight => "bottom-right",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Corner;
@@ -30,8 +42,14 @@ mod tests {
     #[test]
     fn uses_kebab_case_names() {
         let name = |corner| serde_json::to_string(&corner).unwrap();
-        assert_eq!(name(Corner::TopLeft), "\"top-left\"");
-        assert_eq!(name(Corner::BottomRight), "\"bottom-right\"");
+        for corner in [
+            Corner::TopLeft,
+            Corner::TopRight,
+            Corner::BottomLeft,
+            Corner::BottomRight,
+        ] {
+            assert_eq!(name(corner), format!("\"{}\"", corner.name()));
+        }
         let read = |text| serde_json::from_str::<Corner>(text).ok();
         assert_eq!(read("\"bottom-left\""), Some(Corner::BottomLeft));
         assert_eq!(read("\"middle\""), None);
