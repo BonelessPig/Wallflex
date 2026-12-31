@@ -248,7 +248,7 @@ impl Surface {
     /// [`Dashboard::set_hover`] changes.
     pub fn invalidate_hoverable(&self, dashboard: &Dashboard) {
         self.invalidate_widget(dashboard, Widget::Discord);
-        for look in [BookLook::Icon, BookLook::Book] {
+        for look in BookLook::ALL {
             self.invalidate_widget(dashboard, Widget::Guides(look));
             self.invalidate_widget(dashboard, Widget::Settings(look));
         }

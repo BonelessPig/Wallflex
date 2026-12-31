@@ -1,8 +1,8 @@
 //! What the widgets that open something (the guides, the settings) share:
-//! they're a line icon, or a leather book lying on its side, to put on a
-//! wallpaper's desk or shelf.
+//! they're a line icon, a leather book lying on its side to put on a
+//! wallpaper's desk or shelf, or the icon in light above a projector.
 
-use super::{Action, Align, INK, Pen};
+use super::{Action, Align, INK, Pen, projector};
 use crate::canvas::{Area, Paint, mix};
 use crate::color::Rgb;
 
@@ -25,14 +25,20 @@ pub enum Look {
     Icon,
     /// A leather book lying on its side, its spine to the front.
     Book,
+    /// The icon in light, above a small projector.
+    Hologram,
 }
 
 impl Look {
+    /// Each of them.
+    pub const ALL: [Self; 3] = [Self::Icon, Self::Book, Self::Hologram];
+
     /// The one the config calls `style`, if there is one.
     pub fn named(style: Option<&str>) -> Option<Self> {
         match style {
             None | Some(crate::skin::NONE) => Some(Self::Icon),
             Some("book") => Some(Self::Book),
+            Some("hologram") => Some(Self::Hologram),
             Some(_) => None,
         }
     }
@@ -88,6 +94,7 @@ pub fn size(look: Look) -> (f64, f64) {
     match look {
         Look::Icon => (ICON, ICON),
         Look::Book => BOOK,
+        Look::Hologram => projector::SIZE,
     }
 }
 
@@ -184,6 +191,7 @@ mod tests {
     use super::{BODY, BOOK, ICON, Look};
     use crate::canvas::Canvas;
     use crate::color::Rgb;
+    use crate::widgets::projector;
     use crate::widgets::{Action, Dashboard, Hit, Widget};
 
     /// Pixels per unit for the tests.
@@ -192,12 +200,14 @@ mod tests {
     const SIDE: usize = 344;
 
     /// Each widget that opens something, and what a click on it is.
-    fn all() -> [(Widget, Action); 4] {
+    fn all() -> [(Widget, Action); 6] {
         [
             (Widget::Guides(Look::Icon), Action::OpenGuides),
             (Widget::Guides(Look::Book), Action::OpenGuides),
             (Widget::Settings(Look::Icon), Action::OpenSettings),
             (Widget::Settings(Look::Book), Action::OpenSettings),
+            (Widget::Guides(Look::Hologram), Action::OpenGuides),
+            (Widget::Settings(Look::Hologram), Action::OpenSettings),
         ]
     }
 
@@ -217,6 +227,10 @@ mod tests {
             let (size, right) = match widget {
                 Widget::Guides(Look::Book) | Widget::Settings(Look::Book) => {
                     (BOOK, BODY.x1)
+                }
+                Widget::Guides(Look::Hologram)
+                | Widget::Settings(Look::Hologram) => {
+                    (projector::SIZE, projector::SIZE.0)
                 }
                 _ => ((ICON, ICON), ICON),
             };

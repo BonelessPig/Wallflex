@@ -139,6 +139,8 @@ Each visualizer has its own.
 - `portable`: a pocket cassette player.
 - `cassette`: a cassette deck.
 - `eight-track`: an 8-track player, whose lamp moves on with each song.
+- `hologram`: a futuristic one: a glowing disc, the album art turning in
+  its middle, and bars of light above a projector.
 - `none`: plain bars.
 
 `style` in a `[visualizer]` section is for the ones that don't have
@@ -352,7 +354,8 @@ Digits count to 12 or 24 as Windows is set to.
 
 A widget with `kind = "settings"` is a gear that opens the settings app
 (or brings it to the front). With `style = "book"` it's a green leather
-book that stacks with the guides one: place it 38 units lower.
+book that stacks with the guides one: place it 38 units lower. With
+`style = "hologram"` it's a gear of light above a small projector.
 
 ### Guides
 
@@ -367,7 +370,8 @@ kept beside it and link to other guides.
 
 With `style = "book"` (**Look** in the settings app) it's a leather book
 instead, to put on the desk or shelf of a wallpaper. The reader opens on
-the side of the monitor the book is on.
+the side of the monitor the book is on. `style = "hologram"` is a
+futuristic one, a book of light above a small projector.
 
 The reader covers any widgets under it, pinned or not; they stay where
 the settings app shows them.
@@ -428,6 +432,12 @@ internet speed so the graph turns red when it's maxed out.
 `style = "crt"` in `[panel]` (the System panel's **Look** in the
 settings app)
 shows the panel on an old computer monitor, as tall as the panel needs.
+`style = "hologram"` shows it on glowing glass above a projector instead.
+
+The `cpu`, `network`, `gpus`, `gpu`, `info` and `discord` widgets can be
+on glowing glass too: add `style = "hologram"` to the widget, or pick it
+under **Look** in the settings app. It makes them 40 units wider and
+taller.
 
 #### Your own monitors
 

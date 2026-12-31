@@ -430,7 +430,8 @@ const KINDS = [
   ["settings", "Settings button", "Opens this window", "Everyday"],
 ];
 /** The kinds with a `style` of their own. */
-const STYLED = ["visualizer", "guides", "settings", "clock"];
+const STYLED = ["visualizer", "guides", "settings", "clock",
+  "cpu", "network", "gpus", "gpu", "info", "discord"];
 const FITS = [
   ["fill", "Fill the monitor (edges may be cut off)"],
   ["fit", "Show the whole picture (may leave bars)"],
@@ -664,16 +665,10 @@ function monitorScale(mon, layout) {
   return Math.max(height / UNITS_PER_HEIGHT, 1) * layout.size;
 }
 
-function imageName(w) {
-  if (STYLED.includes(w.kind) && w.style !== LOOK_NONE) {
-    return `${w.kind}-${w.style}`;
-  }
-  // These have one look for all of them, so it's kept elsewhere.
-  if (w.kind === "youtube" || w.kind === "panel") {
-    const name = LOOKS[w.kind].of(w)[LOOKS[w.kind].key];
-    return name === LOOK_NONE ? w.kind : `${w.kind}-${name}`;
-  }
-  return w.kind === "gpu" ? `gpu${Math.round(w.gpu)}` : w.kind;
+/** The name of a widget's preview, in the look it has or in `look`. */
+function imageName(w, look = lookOf(w)) {
+  const plain = w.kind === "gpu" ? `gpu${Math.round(w.gpu)}` : w.kind;
+  return look === LOOK_NONE ? plain : `${plain}-${look}`;
 }
 
 /** A widget's size in units, and whether it's known to be empty. */
@@ -693,7 +688,8 @@ function unitSize(w) {
   if (img) return { w: img.w, h: img.h, empty: false };
   if (previewsLoaded) return { w: 120, h: 40, empty: true };
   const g = GUESS[w.kind] || [200, 100];
-  return { w: g[0], h: g[1], empty: false };
+  const round = LOOKS[w.kind].list === inPane && w.style !== LOOK_NONE ? PANE_ROOM : 0;
+  return { w: g[0] + round, h: g[1] + round, empty: false };
 }
 
 function placeWidget(mon, layout, w) {
@@ -1781,8 +1777,15 @@ function updateWidgetFields(li, wi) {
   ANCHORS.forEach((a, i) => spots[i]?.classList.toggle("on", a === w.anchor));
 }
 
-/** The other look of the widgets that open something. */
-const BOOKS = [{ name: "book", label: "Book for a desk or shelf" }];
+/** The other looks of the widgets that open something. */
+const OPENERS = [{ name: "book", label: "Book for a desk or shelf" },
+  { name: "hologram", label: "Hologram (futuristic)" }];
+/** The other look of the widgets that are only shapes and text. */
+const PANES = [{ name: "hologram", label: "Hologram (futuristic)" }];
+const inPane = () => PANES;
+/** How much wider and taller the hologram makes those, in units. */
+const PANE_ROOM = 40;
+const PLAIN = { none: "Plain", list: inPane, of: (w) => w, key: "style" };
 /** The widgets with looks: what having none is, the ones there are, where
  *  the chosen one is kept, and the folder for the user's own. */
 const LOOKS = {
@@ -1794,8 +1797,9 @@ const LOOKS = {
     list: () => info.panels, of: () => model.panel, key: "style" },
   clock: { none: "Walnut and brass (retro)",
     list: () => info.clocks, of: (w) => w, key: "style" },
-  guides: { none: "Line icon", list: () => BOOKS, of: (w) => w, key: "style" },
-  settings: { none: "Line icon", list: () => BOOKS, of: (w) => w, key: "style" },
+  cpu: PLAIN, network: PLAIN, gpus: PLAIN, gpu: PLAIN, info: PLAIN, discord: PLAIN,
+  guides: { none: "Line icon", list: () => OPENERS, of: (w) => w, key: "style" },
+  settings: { none: "Line icon", list: () => OPENERS, of: (w) => w, key: "style" },
 };
 
 function lookOf(w) {
@@ -1829,7 +1833,7 @@ function lookFields(w) {
     el("div", { class: "looks" }, list.map(([name, label]) =>
       el("button", { class: name === now ? "on" : "", ariaPressed: String(name === now),
         onclick: () => { look.of(w)[look.key] = name; changed(); } },
-        previewPic(name === LOOK_NONE ? w.kind : `${w.kind}-${name}`), label))),
+        previewPic(imageName(w, name)), label))),
     shared && el("p", {}, "Every one of these widgets has the same look."),
     look.folder && el("p", { title: "The setup guide (SETUP.md) says how" },
       `You can add your own in a ${look.folder} folder next to the settings file.`),

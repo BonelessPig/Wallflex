@@ -1,11 +1,12 @@
-//! The guides widget: an open book drawn in thin ink lines, or a leather
-//! one lying on its side, to stand on a wallpaper's desk or shelf. A click
-//! on it opens the guides reader (`wallflex-reader.exe`); the app does
-//! that, this only draws the book and marks it clickable. It brightens
-//! while the pointer is over it, the icon on a faint rounded backdrop.
+//! The guides widget: an open book drawn in thin ink lines, a leather one
+//! lying on its side, to stand on a wallpaper's desk or shelf, or one of
+//! light above a projector. A click on it opens the guides reader
+//! (`wallflex-reader.exe`); the app does that, this only draws the book
+//! and marks it clickable. It brightens while the pointer is over it, the
+//! icon on a faint rounded backdrop.
 
 use super::book::{self, Cover, ICON as SIZE, LINE, Look};
-use super::{Action, INK, Pen, QUIET};
+use super::{Action, INK, Pen, QUIET, projector};
 use crate::canvas::Paint;
 use crate::color::Rgb;
 
@@ -48,26 +49,30 @@ const COVER: Cover = (
 /// Draws the book, brighter when `hovered`, and makes it clickable.
 pub fn draw(pen: &mut Pen<'_, '_>, look: Look, hovered: bool) {
     match look {
-        Look::Icon => draw_icon(pen, hovered),
+        Look::Icon => {
+            let alpha = book::start_icon(pen, hovered, Action::OpenGuides);
+            draw_icon(pen, LINE, Paint { color: INK, alpha });
+        }
+        Look::Hologram => {
+            projector::draw(pen, hovered, Action::OpenGuides, draw_icon);
+        }
         Look::Book => book::draw(pen, COVER, hovered, Action::OpenGuides),
     }
 }
 
-/// Draws the icon.
-fn draw_icon(pen: &mut Pen<'_, '_>, hovered: bool) {
-    let alpha = book::start_icon(pen, hovered, Action::OpenGuides);
-    let ink = Paint { color: INK, alpha };
-    pen.line_width(&LEFT_PAGE, LINE, ink);
-    pen.line_width(&LEFT_PAGE.map(mirror), LINE, ink);
-    pen.line_width(&[(MIDDLE, SPINE.0), (MIDDLE, SPINE.1)], LINE, ink);
+/// Draws the icon in lines this wide.
+fn draw_icon(pen: &mut Pen<'_, '_>, width: f64, ink: Paint) {
+    pen.line_width(&LEFT_PAGE, width, ink);
+    pen.line_width(&LEFT_PAGE.map(mirror), width, ink);
+    pen.line_width(&[(MIDDLE, SPINE.0), (MIDDLE, SPINE.1)], width, ink);
     let text = Paint {
-        color: INK,
-        alpha: alpha * QUIET,
+        alpha: ink.alpha * QUIET,
+        ..ink
     };
     let (start, end) = TEXT_SPAN;
     for y in TEXT_ROWS {
-        pen.line_width(&[(start, y), (end, y)], LINE, text);
-        pen.line_width(&[mirror((start, y)), mirror((end, y))], LINE, text);
+        pen.line_width(&[(start, y), (end, y)], width, text);
+        pen.line_width(&[mirror((start, y)), mirror((end, y))], width, text);
     }
 }
 

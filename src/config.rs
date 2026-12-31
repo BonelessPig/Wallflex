@@ -16,8 +16,8 @@ use crate::skin;
 use crate::source::{Channel, Lineup, Source};
 use crate::tv;
 use crate::widgets::{
-    BookLook, ClockLook, Parts, Widget, YOUTUBE_DEFAULT_WIDTH,
-    YOUTUBE_WIDTH_RANGE,
+    BookLook, ClockLook, Content, PANE_NAMES, Parts, Widget,
+    YOUTUBE_DEFAULT_WIDTH, YOUTUBE_WIDTH_RANGE,
 };
 
 /// The commented default config, written on first run.
@@ -938,20 +938,20 @@ fn parse_widget(
     if raw.width.is_some() && !matches!(widget, Widget::Youtube(_)) {
         return Err("width = ... only goes with kind = \"youtube\"".into());
     }
-    let styled = matches!(
-        widget,
-        Widget::Visualizer(_)
-            | Widget::Guides(_)
-            | Widget::Settings(_)
-            | Widget::Clock(_)
-    );
-    if raw.style.is_some() && !styled {
-        return Err(
-            "style = ... only goes with kind = \"visualizer\", \"clock\", \
-                    \"settings\" or \
-                    \"guides\""
-                .into(),
-        );
+    let widget = match Content::of(widget) {
+        Some(content) => paned(content, raw.style.as_deref())?,
+        None => widget,
+    };
+    let elsewhere = match widget {
+        Widget::Panel => Some("[panel] style"),
+        Widget::Youtube(_) => Some("[youtube] tv"),
+        _ => None,
+    };
+    if let (Some(_), Some(elsewhere)) = (&raw.style, elsewhere) {
+        return Err(format!(
+            "style = ... doesn't go with kind = \"{}\"; use {elsewhere}",
+            raw.kind
+        ));
     }
     let anchor = parse_anchor(raw.anchor.as_deref().unwrap_or("bottom-right"))?;
     let (default_x, default_y) = anchor.default_offset();
@@ -970,8 +970,19 @@ fn parse_widget(
 
 /// The look a guides or settings widget's `style` asks for.
 fn book_look(style: Option<&str>) -> Result<BookLook, String> {
-    BookLook::named(style)
-        .ok_or_else(|| "style isn't \"book\" or \"none\"".to_owned())
+    BookLook::named(style).ok_or_else(|| {
+        "style isn't \"book\", \"hologram\" or \"none\"".to_owned()
+    })
+}
+
+/// The widget showing `content` with this `style`: plain, or on a pane.
+fn paned(content: Content, style: Option<&str>) -> Result<Widget, String> {
+    let (name, _) = PANE_NAMES;
+    match style {
+        None | Some(crate::skin::NONE) => Ok(content.widget()),
+        Some(style) if style == name => Ok(Widget::Pane(content)),
+        Some(_) => Err(format!("style isn't \"{name}\" or \"none\"")),
+    }
 }
 
 /// The look a clock's `style` asks for.
@@ -1036,7 +1047,7 @@ mod tests {
     use crate::backdrop::{Background, Fit, Wallpaper};
     use crate::color::Rgb;
     use crate::geometry::Rect;
-    use crate::widgets::{BookLook, ClockLook, Widget};
+    use crate::widgets::{BookLook, ClockLook, Content, Widget};
 
     const MONITOR: Rect = Rect {
         left: 0,
@@ -1379,7 +1390,35 @@ x = 5";
         assert!(is("", BookLook::Icon));
         assert!(is("style = \"none\"", BookLook::Icon));
         assert!(is("style = \"book\"", BookLook::Book));
+        assert!(is("style = \"hologram\"", BookLook::Hologram));
         assert!(kind("style = \"cassette\"").is_err());
+    }
+
+    #[test]
+    fn plain_widgets_can_be_on_a_pane() {
+        let kind = |rest: &str| {
+            let text = format!("[[layout]]\n[[layout.widget]]\n{rest}");
+            parse(&text).map(|s| s.layouts[0].widgets[0].widget)
+        };
+        let pane = "style = \"hologram\"";
+        for (name, content) in [
+            ("cpu", Content::Cpu),
+            ("network", Content::Network),
+            ("gpus", Content::Gpus),
+            ("info", Content::Info),
+            ("discord", Content::Discord),
+        ] {
+            let name = format!("kind = \"{name}\"\n");
+            let on = kind(&(name.clone() + pane));
+            assert_eq!(on, Ok(Widget::Pane(content)));
+            let off = kind(&(name.clone() + "style = \"none\""));
+            assert_eq!(off, Ok(content.widget()));
+            assert!(kind(&(name + "style = \"book\"")).is_err());
+        }
+        let gpu = kind(&format!("kind = \"gpu\"\ngpu = 2\n{pane}"));
+        assert_eq!(gpu, Ok(Widget::Pane(Content::Gpu(1))));
+        assert!(kind(&format!("kind = \"panel\"\n{pane}")).is_err());
+        assert!(kind(&format!("kind = \"youtube\"\n{pane}")).is_err());
     }
 
     #[test]

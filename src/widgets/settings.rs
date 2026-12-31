@@ -1,9 +1,9 @@
 //! The settings widget: a gear drawn in thin ink lines, or a green
-//! leather book that stacks with the guides one. A click opens the
-//! settings app (`wallflex-settings.exe`), which the app does.
+//! leather book that stacks with the guides one, or a gear of light above
+//! a projector. A click opens the settings app (`wallflex-settings.exe`), which the app does.
 
 use super::book::{self, Cover, ICON, LINE, Look};
-use super::{Action, INK, Pen};
+use super::{Action, INK, Pen, projector};
 use crate::canvas::Paint;
 use crate::color::Rgb;
 
@@ -36,18 +36,22 @@ const HOLE: f64 = 5.0;
 /// clickable.
 pub fn draw(pen: &mut Pen<'_, '_>, look: Look, hovered: bool) {
     match look {
-        Look::Icon => draw_icon(pen, hovered),
+        Look::Icon => {
+            let alpha = book::start_icon(pen, hovered, Action::OpenSettings);
+            draw_icon(pen, LINE, Paint { color: INK, alpha });
+        }
+        Look::Hologram => {
+            projector::draw(pen, hovered, Action::OpenSettings, draw_icon);
+        }
         Look::Book => book::draw(pen, COVER, hovered, Action::OpenSettings),
     }
 }
 
-/// Draws the gear.
-fn draw_icon(pen: &mut Pen<'_, '_>, hovered: bool) {
-    let alpha = book::start_icon(pen, hovered, Action::OpenSettings);
-    let ink = Paint { color: INK, alpha };
-    pen.line_width(&gear(), LINE, ink);
+/// Draws the gear in lines this wide.
+fn draw_icon(pen: &mut Pen<'_, '_>, width: f64, ink: Paint) {
+    pen.line_width(&gear(), width, ink);
     let middle = (ICON / 2.0, ICON / 2.0);
-    pen.ring(middle, HOLE, LINE, INK, alpha);
+    pen.ring(middle, HOLE, width, ink.color, ink.alpha);
 }
 
 /// The gear's outline, back to where it starts.

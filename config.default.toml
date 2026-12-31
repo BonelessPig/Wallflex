@@ -55,9 +55,11 @@ size = 1.0
 #   "guides"   a book icon: click it to read your guides (Markdown,
 #              HTML, PDF or text files in the Guides folder next to this
 #              file) in a borderless window. Add style = "book" for a
-#              leather book to put on a wallpaper's desk or shelf
+#              leather book to put on a wallpaper's desk or shelf, or
+#              style = "hologram" for a futuristic one
 #   "settings" a gear: click it to open the settings app. Add
-#              style = "book" for a book that stacks with the guides one
+#              style = "book" for a book that stacks with the guides
+#              one, or style = "hologram" for a futuristic one
 #   "clock"    the time. Add style = "walnut" (the default), "sunburst"
 #              or "flip" for a retro one, or "hologram", "orbit" or
 #              "segments" for a futuristic one
@@ -71,6 +73,8 @@ size = 1.0
 # Positions are measured from the edges of the area the taskbar leaves
 # free. x and y move the widget in from its edges (64 if left out);
 # along a centred axis they move it right or down (0 if left out).
+# style = "hologram" puts a "cpu", "network", "gpus", "gpu", "info" or
+# "discord" widget on a pane of glowing glass.
 # "size" makes just that widget bigger or smaller (0.25 to 4; 1 if left
 # out), on top of the layout's.
 [[layout.widget]]
@@ -130,18 +134,20 @@ y = 64
 # ssd = false
 # gpus = [1]
 #
-# style shows the panel on an old computer monitor: "crt", or the name
-# of one of your own in the Monitors folder next to this file (SETUP.md
-# says how to make one). "none" if left out.
+# style shows the panel on an old computer monitor, "crt", on glowing
+# glass, "hologram", or on one of your own: its name in the Monitors
+# folder next to this file (SETUP.md says how to make one). "none" if
+# left out.
 #
 # [panel]
 # style = "crt"
 
 # What "visualizer" widgets look like: "turntable" (a record player),
 # "portable" (a pocket cassette player), "cassette" (a cassette deck),
-# "eight-track", the name of one of your own in the Players folder next
-# to this file, or "none" for plain bars (if left out). A widget can
-# have its own instead: add style = "cassette" to it.
+# "eight-track", "hologram" (a futuristic one), the name of one of your
+# own in the Players folder next to this file, or "none" for plain bars
+# (if left out). A widget can have its own instead: add
+# style = "cassette" to it.
 #
 # [visualizer]
 # style = "turntable"

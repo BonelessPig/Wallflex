@@ -74,7 +74,11 @@ patch number (0.x.**y**) for fixes only.
 - The panel can be shown on an old computer monitor, `style = "crt"` in
   `[panel]` or in the settings app. It grows with the panel, and you can
   add your own (see "Your own monitors" in `SETUP.md`).
-
+- Every widget now has a futuristic look, `style = "hologram"`, to go
+  with the hologram TV and clock. The panel and the visualizer float
+  above a projector, the guides and settings buttons are icons of light,
+  and the CPU, network, graphics card, memory and Discord widgets sit on
+  a pane of glowing glass.
 - Every widget can have its own size: `size` in `[[layout.widget]]`
   (0.25 to 4), or the **Size** slider in its options in the settings
   app. It keeps its distance from the corner or edge it's against.

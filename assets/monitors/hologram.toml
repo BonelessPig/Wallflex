@@ -1,0 +1,5 @@
+# "Your own monitors" in docs/SETUP.md explains these; positions are in
+# pixels of hologram.png.
+name = "Hologram (futuristic)"
+screen = [80, 72, 1080, 316]
+grows = [200, 260]

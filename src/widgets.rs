@@ -12,6 +12,8 @@ mod discord;
 mod guides;
 mod meter;
 mod motion;
+mod pane;
+mod projector;
 mod settings;
 mod turning;
 mod visualizer;
@@ -21,6 +23,7 @@ pub use book::Look as BookLook;
 pub use clock::{Look as ClockLook, Time};
 pub use discord::{Action, Demo};
 pub use motion::{Ease, Glide};
+pub use pane::{Content, NAMES as PANE_NAMES};
 pub use youtube::{
     DEFAULT_WIDTH as YOUTUBE_DEFAULT_WIDTH, Knob, Turn,
     WIDTH_RANGE as YOUTUBE_WIDTH_RANGE,
@@ -262,6 +265,8 @@ pub enum Widget {
     Info,
     /// Discord: your call, notifications and more.
     Discord,
+    /// One of the plain ones above on a pane of glowing glass.
+    Pane(Content),
     /// Music visualizer: bars for what's playing. 0 is plain bars, 1 the
     /// first of the record and tape players in use, and so on.
     Visualizer(u8),
@@ -273,6 +278,16 @@ pub enum Widget {
     Clock(ClockLook),
     /// A `YouTube` video this many units wide, and any TV round it.
     Youtube(u16),
+}
+
+impl Widget {
+    /// The widget itself, without any pane it's on.
+    pub fn bare(self) -> Self {
+        match self {
+            Self::Pane(content) => content.widget(),
+            bare => bare,
+        }
+    }
 }
 
 /// The graph's scale counts as settled within this share of the peak.
@@ -814,6 +829,9 @@ impl Dashboard {
                 areas.extend(layout.network.map(|x| shift_x(net, x)));
                 self.on_monitor(areas)
             }
+            Widget::Pane(content) => {
+                on_pane(self.quick_areas(content.widget()))
+            }
             Widget::Cpu => vec![cpu],
             Widget::Network => vec![net],
             Widget::Gpus
@@ -863,6 +881,9 @@ impl Dashboard {
                 }
                 areas = self.on_monitor(areas);
             }
+            Widget::Pane(content) => {
+                areas = on_pane(self.moving_areas(content.widget()));
+            }
             Widget::Cpu if fast => areas.push(cpu_columns_area()),
             Widget::Network if net => areas.push(net_plot_area()),
             Widget::Gpus if slow => {
@@ -892,6 +913,7 @@ impl Dashboard {
                     None => (PANEL_W, layout.height),
                 }
             }
+            Widget::Pane(content) => pane::size(self.size(content.widget())),
             Widget::Cpu => (COLUMN_W, BODY_TOP + CPU_COLS_H),
             Widget::Network => (COLUMN_W, BODY_TOP + NET_GRAPH_H),
             Widget::Gpus => gpus_size(self.shown_gpus().len()),
@@ -929,7 +951,13 @@ impl Dashboard {
             labels: Vec::new(),
             hits: Vec::new(),
         };
-        match widget {
+        if let Widget::Pane(_) = widget {
+            pane::draw(&mut pen, self.size(widget));
+            pen.origin = (pane::PAD, pane::PAD);
+        }
+        match widget.bare() {
+            // Nothing's on two panes.
+            Widget::Pane(_) => {}
             Widget::Panel => self.draw_panel(&mut pen),
             Widget::Cpu => self.draw_cpu(&mut pen),
             Widget::Network => self.draw_net(&mut pen),
@@ -1833,6 +1861,12 @@ fn count_to_f64(count: usize) -> f64 {
     u32::try_from(count).map_or(f64::MAX, f64::from)
 }
 
+/// `areas` of a widget where they are on its pane.
+fn on_pane(areas: Vec<Area>) -> Vec<Area> {
+    let moved = |area| shift(shift_x(area, pane::PAD), pane::PAD);
+    areas.into_iter().map(moved).collect()
+}
+
 /// Draws in design units onto a canvas at a scale, collecting labels.
 struct Pen<'a, 'b> {
     /// Where shapes go.
@@ -2276,7 +2310,7 @@ impl Pen<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Dashboard, Parts, Ring, Widget, format_rate, ring_reading,
+        Content, Dashboard, Parts, Ring, Widget, format_rate, ring_reading,
         split_gpu_name,
     };
     use crate::canvas::Canvas;
@@ -2429,6 +2463,20 @@ mod tests {
                 (one.elapsed() / frames).as_micros()
             );
         }
+        let columns = shift(shift_x(cpu_columns_area(), 20.0), 20.0);
+        for (widget, area) in [
+            (Widget::Cpu, cpu_columns_area()),
+            (Widget::Pane(Content::Cpu), columns),
+        ] {
+            let clip = pixels_of(area);
+            let one = std::time::Instant::now();
+            for _ in 0..frames {
+                let clip = Some(clip.clone());
+                std::hint::black_box(paint(&dashboard, widget, clip));
+            }
+            let each = (one.elapsed() / frames).as_micros();
+            println!("  {widget:?} alone, a new buffer included: {each} us");
+        }
         println!(
             "panel glide frame ({} parts): {} us",
             clips.len(),
@@ -2501,13 +2549,46 @@ mod tests {
     }
 
     #[test]
+    fn a_pane_shifts_what_is_on_it() {
+        let mut dashboard = Dashboard::default();
+        dashboard.update(busy(0));
+        dashboard.update(busy(1));
+        for content in [Content::Cpu, Content::Network, Content::Gpu(0)] {
+            let (bare, pane) = (content.widget(), Widget::Pane(content));
+            assert_eq!(pane.bare(), bare);
+            let round = super::pane::PAD * 2.0;
+            let (width, height) = dashboard.size(bare);
+            assert_eq!(dashboard.size(pane), (width + round, height + round));
+            let areas = |widget| {
+                let mut areas = dashboard.quick_areas(widget);
+                areas.extend(dashboard.moving_areas(widget));
+                areas
+            };
+            let (from, to) = (areas(bare), areas(pane));
+            assert_eq!(from.len(), to.len());
+            for (from, to) in from.iter().zip(&to) {
+                assert!((to.x0 - from.x0 - round / 2.0).abs() < 0.001);
+                assert!((to.y1 - from.y1 - round / 2.0).abs() < 0.001);
+            }
+        }
+        assert_eq!(dashboard.size(Widget::Pane(Content::Gpu(9))), (0.0, 0.0));
+    }
+
+    #[test]
     fn clipped_repaints_match_the_full_panel() {
         let mut dashboard = Dashboard::default();
         for step in 0..6 {
             dashboard.update(busy(step));
         }
         dashboard.settle();
-        let (full, labels) = paint(&dashboard, Widget::Panel, None);
+        clipped_repaints_match(&dashboard, Widget::Panel);
+        clipped_repaints_match(&dashboard, Widget::Pane(Content::Gpu(0)));
+    }
+
+    /// Checks that repainting any part of `widget` draws what drawing all
+    /// of it does.
+    fn clipped_repaints_match(dashboard: &Dashboard, widget: Widget) {
+        let (full, labels) = paint(dashboard, widget, None);
         // Small windows all over the panel, as glide frames repaint.
         let (w, h) = (61, 29);
         for top in (0..CANVAS.1).step_by(23) {
@@ -2517,7 +2598,7 @@ mod tests {
                 let clip =
                     (left..right.min(CANVAS.0), top..bottom.min(CANVAS.1));
                 let (part, part_labels) =
-                    paint(&dashboard, Widget::Panel, Some(clip.clone()));
+                    paint(dashboard, widget, Some(clip.clone()));
                 for y in clip.1.clone() {
                     for x in clip.0.clone() {
                         let at = y.saturating_mul(CANVAS.0).saturating_add(x);

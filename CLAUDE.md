@@ -430,6 +430,15 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
 - `src/widgets/book.rs`: what the guides and settings widgets share (the
   leather book, the icon's hover). `src/widgets/settings.rs` opens the
   settings app, or raises its window (`focus_settings`).
+  `src/widgets/projector.rs` is their futuristic look (`Look::Hologram`):
+  the same icon functions, drawn as light above a small projector.
+- `src/widgets/pane.rs`: the futuristic look of the widgets without art
+  (CPU, network, GPUs, info, Discord): `Widget::Pane(Content)` is one of
+  them on a pane of glass, all vector. `Widget::bare()` is the widget
+  itself; compare with that where a pane doesn't matter (hovering,
+  repainting Discord). Sizes, areas and drawing are shifted by `PAD` in
+  `Dashboard`, so nothing else knows about it. `PANE_ROOM` in `ui.html`
+  is twice `PAD`.
 - `src/widgets/clock.rs`: the clocks (`Look`; drawn in `clock/`, all
   vector). Each sensor tick sets the time
   (`win32/clock.rs`) and repaints only the clocks, when the second
@@ -578,7 +587,7 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   the Discord widget with sample data and real downloaded avatars.
   `--widget all` treats `<file>` as a folder and saves every widget and
   look, see-through (BMPs with alpha: `panel.bmp`, ..., `gpu1.bmp`,
-  `youtube-vintage.bmp`; Discord without avatars).
+  `youtube-vintage.bmp`, `cpu-hologram.bmp`; Discord without avatars).
 - Discord credentials and the bot token live in `[discord]` in the
   config; the OAuth token is `discord-token.json` next to it. Never
   print or commit them.

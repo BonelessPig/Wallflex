@@ -236,13 +236,14 @@ impl Painter {
         self.changed_rects(dashboard, |w| matches!(w, Widget::Clock(_)))
     }
 
-    /// The same as [`Self::dirty_rects`], for just the `widget`s.
+    /// The same as [`Self::dirty_rects`], for just the `widget`s, on a
+    /// pane or not.
     pub fn widget_rects(
         &self,
         dashboard: &Dashboard,
         widget: Widget,
     ) -> Vec<RECT> {
-        self.changed_rects(dashboard, |w| w == widget)
+        self.changed_rects(dashboard, |w| w.bare() == widget.bare())
     }
 
     /// Where the widgets `wanted` picks are now, plus where they were
@@ -321,7 +322,7 @@ impl Painter {
             .iter()
             .filter(|slot| {
                 matches!(
-                    slot.placement.widget,
+                    slot.placement.widget.bare(),
                     Widget::Discord
                         | Widget::Guides(_)
                         | Widget::Settings(_)

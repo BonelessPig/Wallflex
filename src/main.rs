@@ -500,6 +500,21 @@ fn preview_all(
         let name = format!("visualizer-{}", player.name());
         all.push((name, Widget::Visualizer(number)));
     }
+    for (opener, widget) in [
+        ("guides-hologram", Widget::Guides(BookLook::Hologram)),
+        ("settings-hologram", Widget::Settings(BookLook::Hologram)),
+    ] {
+        all.push((opener.to_owned(), widget));
+    }
+    let panes: Vec<_> = all
+        .iter()
+        .filter_map(|(name, widget)| {
+            let content = widgets::Content::of(*widget)?;
+            let name = format!("{name}-{}", widgets::PANE_NAMES.0);
+            Some((name, Widget::Pane(content)))
+        })
+        .collect();
+    all.extend(panes);
     for look in ClockLook::ALL {
         all.push((format!("clock-{}", look.names().0), Widget::Clock(look)));
     }

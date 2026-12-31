@@ -1,0 +1,12 @@
+# "Your own players" in docs/SETUP.md explains these; positions are in
+# pixels of hologram.png.
+name = "Hologram (futuristic)"
+width = 400
+bars = [576, 106, 516, 210]
+bars_count = 24
+bars_lamps = 11
+bars_color = "#5FF4FF"
+title = [576, 368, 516, 46]
+artist = [576, 414, 516, 34]
+text = "#E6FEFF"
+record = [292, 270, 98]

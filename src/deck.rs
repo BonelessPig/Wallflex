@@ -19,7 +19,7 @@ const KIND: Kind = Kind {
     built_in: &BUILT_IN,
 };
 /// The built-in players: name, description file and picture.
-const BUILT_IN: [skin::BuiltIn; 4] = [
+const BUILT_IN: [skin::BuiltIn; 5] = [
     (
         "turntable",
         include_str!("../assets/players/turntable.toml"),
@@ -39,6 +39,11 @@ const BUILT_IN: [skin::BuiltIn; 4] = [
         "eight-track",
         include_str!("../assets/players/eight-track.toml"),
         include_bytes!("../assets/players/eight-track.png"),
+    ),
+    (
+        "hologram",
+        include_str!("../assets/players/hologram.toml"),
+        include_bytes!("../assets/players/hologram.png"),
     ),
 ];
 /// Widths a player may have, in design units.
