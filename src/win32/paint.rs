@@ -615,13 +615,14 @@ impl Drop for Painter {
 }
 
 /// Renders `widget` as it'd look on a monitor `monitor_height` pixels
-/// tall, for `--preview`. Returns width, height and pixels (`0x00RRGGBB`,
-/// rows top to bottom).
+/// tall, for `--preview`. Returns width, height and pixels (rows top to
+/// bottom): `0x00RRGGBB` over `background`, or without one see-through
+/// around its shapes, `0xAARRGGBB` with the colours premultiplied.
 pub fn preview(
     dashboard: &Dashboard,
     widget: Widget,
     monitor_height: u32,
-    background: Rgb,
+    background: Option<Rgb>,
 ) -> Option<(u32, u32, Vec<u32>)> {
     let height_px = i32::try_from(monitor_height).ok()?;
     let scale = monitor_scale(height_px);
@@ -629,7 +630,11 @@ pub fn preview(
     let width = round_px((width * scale).ceil());
     let height = round_px((height * scale).ceil());
     let mut buffer = None;
-    let mut fonts = Fonts::new(CLEARTYPE_QUALITY);
+    let mut fonts = Fonts::new(if background.is_some() {
+        CLEARTYPE_QUALITY
+    } else {
+        ANTIALIASED_QUALITY
+    });
     // SAFETY: a DC for the whole screen, released below.
     let screen = unsafe { GetDC(None) };
     if screen.is_invalid() {
@@ -638,8 +643,8 @@ pub fn preview(
     let job = WidgetJob {
         widget,
         scale,
-        background,
-        layered: false,
+        background: background.unwrap_or(Rgb::BLACK),
+        layered: background.is_none(),
     };
     let rendered = render(
         screen,
@@ -654,13 +659,14 @@ pub fn preview(
     // handled.
     let _ = unsafe { ReleaseDC(None, screen) };
     rendered?;
-    // Without alpha, as before: some viewers would take it as opacity,
+    // On a colour, without alpha: some viewers would take it as opacity,
     // and GDI's text leaves it at 0.
+    let kept = background.map_or(u32::MAX, |_| COLOR_BITS);
     let pixels = buffer
         .as_mut()?
         .pixels()
         .iter()
-        .map(|pixel| pixel & COLOR_BITS)
+        .map(|pixel| pixel & kept)
         .collect();
     Some((
         u32::try_from(width).ok()?,

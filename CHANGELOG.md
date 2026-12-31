@@ -75,6 +75,20 @@ patch number (0.x.**y**) for fixes only.
   `[panel]` or in the settings app. It grows with the panel, and you can
   add your own (see "Your own monitors" in `SETUP.md`).
 
+### Changed
+
+- The settings app is easier to use. It's organised by monitor instead
+  of by layout. The **Widgets** tab lists a monitor's widgets, and
+  clicking one, there or on the monitor, shows just its options; the
+  Panel and Network tabs are gone, as those options are now with the
+  widgets they change. Looks are picked from pictures, **+ Add widget**
+  opens a gallery, and every background setting is on one tab. Any
+  change can be undone (Ctrl+Z), Delete removes the selected widget, and
+  widgets show see-through over your picture instead of on black. If the
+  settings file was changed elsewhere, saving asks which to keep.
+- `wallflex --preview` with `--widget all` saves every look of every
+  widget, see-through.
+
 ### Fixed
 
 - Discord pictures dropped to save memory are downloaded again when

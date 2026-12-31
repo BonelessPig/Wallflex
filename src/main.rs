@@ -275,6 +275,59 @@ fn info(options: &Options) -> serde_json::Value {
     })
 }
 
+/// Puts the TV `choice` round the video, for a preview on a monitor
+/// `height` pixels tall. Returns whether it could.
+fn preview_tv(
+    dashboard: &mut widgets::Dashboard,
+    choice: &skin::Choice,
+    height: u32,
+) -> bool {
+    let monitor = i32::try_from(height).unwrap_or(i32::MAX);
+    let wide = |spec: &tv::Spec| {
+        let units = spec.units(widgets::YOUTUBE_DEFAULT_WIDTH).0;
+        win32::paint::pixels(units, monitor)
+    };
+    let tv = win32::images::load_tv(choice, wide)
+        .inspect_err(|error| eprintln!("wallflex: {error}"));
+    tv.is_ok_and(|tv| {
+        dashboard.youtube.set_tv(Some(tv));
+        true
+    })
+}
+
+/// Puts the panel on the computer monitor `choice`, likewise.
+fn preview_monitor(
+    dashboard: &mut widgets::Dashboard,
+    choice: &skin::Choice,
+    height: u32,
+) -> bool {
+    let height = i32::try_from(height).unwrap_or(i32::MAX);
+    let widths =
+        |spec: &crt::Spec| vec![win32::paint::pixels(spec.width(), height)];
+    let monitor = win32::images::load_monitor(choice, widths)
+        .inspect_err(|error| eprintln!("wallflex: {error}"));
+    monitor.is_ok_and(|monitor| {
+        dashboard.set_monitor(Some(monitor));
+        true
+    })
+}
+
+/// Gives the visualizers the `players` as their looks, likewise.
+fn preview_players(
+    dashboard: &mut widgets::Dashboard,
+    players: &[skin::Choice],
+    height: u32,
+) {
+    let height = i32::try_from(height).unwrap_or(i32::MAX);
+    let wide = |spec: &deck::Spec| win32::paint::pixels(spec.size.0, height);
+    let players = players.iter().map(|player| {
+        win32::images::load_deck(player, wide)
+            .inspect_err(|error| eprintln!("wallflex: {error}"))
+            .ok()
+    });
+    dashboard.set_players(players.collect());
+}
+
 /// Gives the visualizers and the panel the looks `settings` ask for, for a
 /// preview on a monitor `height` pixels tall.
 fn preview_looks(
@@ -282,29 +335,18 @@ fn preview_looks(
     settings: &config::Settings,
     height: u32,
 ) {
-    let height = i32::try_from(height).unwrap_or(i32::MAX);
-    let wide = |spec: &deck::Spec| win32::paint::pixels(spec.size.0, height);
-    let players = settings.players.iter().map(|player| {
-        win32::images::load_deck(player, wide)
-            .inspect_err(|error| eprintln!("wallflex: {error}"))
-            .ok()
-    });
-    dashboard.set_players(players.collect());
+    preview_players(dashboard, &settings.players, height);
     if let Some(monitor) = &settings.monitor {
-        let widths =
-            |spec: &crt::Spec| vec![win32::paint::pixels(spec.width(), height)];
-        match win32::images::load_monitor(monitor, widths) {
-            Ok(monitor) => dashboard.set_monitor(Some(monitor)),
-            Err(error) => eprintln!("wallflex: {error}"),
-        }
+        // It has said why if it couldn't; the panel shows without.
+        let _ = preview_monitor(dashboard, monitor, height);
     }
 }
 
 /// Renders the widgets with live readings, as they'd look on a monitor
 /// `height` pixels tall, and saves them as a BMP at `path` (or, for
-/// `--widget all`, one BMP per widget in the folder `path`). With
-/// `--config`, that file's panel parts, graph length and background
-/// apply.
+/// `--widget all`, one see-through BMP per widget and look in the folder
+/// `path`). With `--config`, that file's panel parts, graph length and
+/// background apply.
 fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
     use args::PreviewWidget;
     use widgets::{BookLook, ClockLook, Widget};
@@ -331,15 +373,8 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
         .as_ref()
         .map_or_else(|| Some(tv::default_choice()), |s| s.tv.clone());
     if let Some(tv) = tv {
-        let monitor = i32::try_from(height).unwrap_or(i32::MAX);
-        let wide = |spec: &tv::Spec| {
-            let units = spec.units(widgets::YOUTUBE_DEFAULT_WIDTH).0;
-            win32::paint::pixels(units, monitor)
-        };
-        match win32::images::load_tv(&tv, wide) {
-            Ok(tv) => dashboard.youtube.set_tv(Some(tv)),
-            Err(error) => eprintln!("wallflex: {error}"),
-        }
+        // It has said why if it couldn't; the video shows without.
+        let _ = preview_tv(&mut dashboard, &tv, height);
     }
     if let Some(settings) = &settings {
         preview_looks(&mut dashboard, settings, height);
@@ -394,17 +429,11 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
             Widget::Discord
         }
         PreviewWidget::All => {
-            let players = settings.iter().flat_map(|s| &s.players);
-            let players: Vec<&str> = players.map(skin::Choice::name).collect();
-            return preview_all(
-                &mut dashboard,
-                &players,
-                (height, background),
-                path,
-            );
+            let base = base_dir(options);
+            return preview_all(&mut dashboard, base.as_deref(), height, path);
         }
     };
-    if save_preview(&dashboard, widget, height, background, path) {
+    if save_preview(&dashboard, widget, height, Some(background), path) {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
@@ -415,15 +444,16 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
 const PREVIEW_MAX_GPUS: usize = 8;
 
 /// `--widget all`: saves every widget into the folder `dir`, as
-/// `panel.bmp`, `cpu.bmp`, ..., `gpu1.bmp` for each GPU, with the
-/// visualizer and Discord showing sample data (no avatars, so it's
-/// quick). The visualizer is `visualizer.bmp` plain and
-/// `visualizer-turntable.bmp`, say, for each of the `players` in use.
-/// Widgets with nothing to show are left out.
+/// `panel.bmp`, `cpu.bmp`, ..., `gpu1.bmp` for each GPU, see-through
+/// around their shapes, with the visualizer and Discord showing sample
+/// data (no avatars, so it's quick). The plain names are the plain looks;
+/// the others are `visualizer-turntable.bmp`, `youtube-vintage.bmp`,
+/// `panel-crt.bmp` and so on, with the user's own from `base`. Widgets
+/// with nothing to show are left out.
 fn preview_all(
     dashboard: &mut widgets::Dashboard,
-    players: &[&str],
-    (height, background): (u32, color::Rgb),
+    base: Option<&std::path::Path>,
+    height: u32,
     dir: &str,
 ) -> ExitCode {
     use widgets::{BookLook, ClockLook, Widget};
@@ -431,8 +461,23 @@ fn preview_all(
         eprintln!("wallflex: can't make {dir}: {error}");
         return ExitCode::FAILURE;
     }
+    let choice = |name: &str| {
+        let mut choice = skin::Choice::named(name);
+        if let Some(base) = base {
+            choice.set_base_dir(base);
+        }
+        choice
+    };
+    let players: Vec<skin::Choice> = deck::list(base)
+        .iter()
+        .map(|(name, _)| choice(name))
+        .collect();
+    preview_players(dashboard, &players, height);
     dashboard.show_visualizer_demo();
     dashboard.show_discord_demo(widgets::Demo::Names);
+    dashboard.set_monitor(None);
+    dashboard.youtube.set_tv(None);
+    let youtube = Widget::Youtube(widgets::YOUTUBE_DEFAULT_WIDTH);
     let mut all = vec![
         ("panel".to_owned(), Widget::Panel),
         ("cpu".to_owned(), Widget::Cpu),
@@ -446,29 +491,41 @@ fn preview_all(
         ("guides-book".to_owned(), Widget::Guides(BookLook::Book)),
         ("settings".to_owned(), Widget::Settings(BookLook::Icon)),
         ("settings-book".to_owned(), Widget::Settings(BookLook::Book)),
-        (
-            "youtube".to_owned(),
-            Widget::Youtube(widgets::YOUTUBE_DEFAULT_WIDTH),
-        ),
+        ("youtube".to_owned(), youtube),
     ];
     for (number, index) in (1_u32..).zip(0..PREVIEW_MAX_GPUS) {
         all.push((format!("gpu{number}"), Widget::Gpu(index)));
     }
-    for (number, name) in (1_u8..).zip(players) {
-        all.push((format!("visualizer-{name}"), Widget::Visualizer(number)));
+    for (number, player) in (1_u8..).zip(&players) {
+        let name = format!("visualizer-{}", player.name());
+        all.push((name, Widget::Visualizer(number)));
     }
     for look in ClockLook::ALL {
         all.push((format!("clock-{}", look.names().0), Widget::Clock(look)));
     }
-    let mut ok = true;
-    for (name, widget) in all {
+    let save = |dashboard: &widgets::Dashboard, name: &str, widget| {
         let (width, height_units) = dashboard.size(widget);
         if width <= 0.0 || height_units <= 0.0 {
-            continue;
+            return true;
         }
         let path = std::path::Path::new(dir).join(format!("{name}.bmp"));
         let path = path.to_string_lossy();
-        ok &= save_preview(dashboard, widget, height, background, &path);
+        save_preview(dashboard, widget, height, None, &path)
+    };
+    let mut ok = true;
+    for (name, widget) in all {
+        ok &= save(dashboard, &name, widget);
+    }
+    // A look that can't be read is left out; it has said why.
+    for (name, _) in tv::list(base) {
+        if preview_tv(dashboard, &choice(&name), height) {
+            ok &= save(dashboard, &format!("youtube-{name}"), youtube);
+        }
+    }
+    for (name, _) in crt::list(base) {
+        if preview_monitor(dashboard, &choice(&name), height) {
+            ok &= save(dashboard, &format!("panel-{name}"), Widget::Panel);
+        }
     }
     if ok {
         ExitCode::SUCCESS
@@ -477,17 +534,21 @@ fn preview_all(
     }
 }
 
-/// Renders one widget and saves it as a BMP at `path`. Says what went
-/// wrong on stderr and returns false if it couldn't.
+/// Renders one widget and saves it as a BMP at `path`, see-through
+/// without a `background`. Says what went wrong on stderr and returns
+/// false if it couldn't.
 fn save_preview(
     dashboard: &widgets::Dashboard,
     widget: widgets::Widget,
     height: u32,
-    background: color::Rgb,
+    background: Option<color::Rgb>,
     path: &str,
 ) -> bool {
     let image = win32::paint::preview(dashboard, widget, height, background)
-        .and_then(|(w, h, pixels)| bmp::encode(w, h, &pixels));
+        .and_then(|(w, h, pixels)| match background {
+            Some(_) => bmp::encode(w, h, &pixels),
+            None => bmp::encode_alpha(w, h, &pixels),
+        });
     let Some(image) = image else {
         eprintln!("wallflex: couldn't render the preview");
         return false;

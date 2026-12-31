@@ -48,14 +48,21 @@ Click or right-click the Wallflex icon:
 
 The easy way is the settings app (**Open settings** in the tray menu,
 or **Wallflex Settings** in the Start menu). It shows your monitors
-with the widgets where they'll appear, drawn with live readings. Drag
-a widget to move it; it sticks to the nearest corner or edge, so it
-stays in place if the resolution changes. The tabs on the right cover
-everything below. Press **Save** (or Ctrl+S) and the desktop updates
-about a second later. Your previous file is kept as
-`config.toml.bak`. Saving rewrites the file without your own comments.
+with the widgets where they'll appear, drawn with live readings.
 
-For a background picture, press **Browse…** next to the picture box.
+- **Drag** a widget to move it. It sticks to the nearest corner or edge,
+  so it stays in place if the resolution changes.
+- **Click** a widget, or its name on the **Widgets** tab, for its look,
+  position and options. Arrow keys nudge it and Delete removes it.
+- **+ Add widget** shows every widget there is. Each monitor can have
+  its own: pick the monitor at the top of the tab first.
+- **Undo** (Ctrl+Z) takes back any change.
+- **Save** (Ctrl+S) puts it on the desktop about a second later. Your
+  previous file is kept as `config.toml.bak`. Saving rewrites the file
+  without your own comments.
+
+For a background picture, open the **Background** tab, pick a monitor or
+**All monitors**, and press **Browse…**.
 **Import files…** or **Import folder…** (or dragging pictures onto the
 window) copies them into your picture library,
 `%APPDATA%\Wallflex\Pictures`; your originals stay where they are.
@@ -112,7 +119,7 @@ title, artist and album art (from Windows' media controls, preferring
 music apps, then browsers). It uses no CPU while it's quiet, and rests
 while a full-screen window covers its monitor.
 
-It can also be an old music player. Pick its **look** in the settings
+It can also be an old music player. Pick its **Look** in the settings
 app, or give the widget a `style` in the config:
 
 ```toml
@@ -325,7 +332,7 @@ why. After changing the files, save the config again to load them.
 
 ### Clock
 
-A widget with `kind = "clock"` shows the PC's time. `style` (**look** in
+A widget with `kind = "clock"` shows the PC's time. `style` (**Look** in
 the settings app) picks how:
 
 - `walnut` (the default): a wall clock in walnut and brass.
@@ -355,7 +362,7 @@ button opens it): Markdown (`.md`), web pages (`.html`), PDFs, LaTeX
 folders. Markdown can show pictures
 kept beside it and link to other guides.
 
-With `style = "book"` (**look** in the settings app) it's a leather book
+With `style = "book"` (**Look** in the settings app) it's a leather book
 instead, to put on the desk or shelf of a wallpaper. The reader opens on
 the side of the monitor the book is on.
 
@@ -415,7 +422,8 @@ has is shown. `[network] seconds` sets how much history the network
 graph shows (30 by default, 10 to 300), and `max_mbps` sets your
 internet speed so the graph turns red when it's maxed out.
 
-`style = "crt"` in `[panel]` (the Panel's **look** in the settings app)
+`style = "crt"` in `[panel]` (the System panel's **Look** in the
+settings app)
 shows the panel on an old computer monitor, as tall as the panel needs.
 
 #### Your own monitors

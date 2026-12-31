@@ -86,7 +86,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 input[type=number] { width: 76px; }
 textarea { width: 100%; min-height: 80px; resize: vertical; }
 #banner { display: none; padding: 8px 16px; font-size: 13px; }
-#banner.show { display: block; }
+#banner.show { display: flex; gap: 12px; align-items: center; }
 #banner.bad { background: color-mix(in srgb, var(--bad) 18%, var(--panel)); }
 #banner.warn { background: color-mix(in srgb, var(--warn) 18%, var(--panel)); }
 main {
@@ -128,10 +128,20 @@ main {
 }
 .widget {
   position: absolute; cursor: grab; touch-action: none;
-  outline: 1px dashed rgba(255, 255, 255, .25);
+  outline: 1px dashed transparent;
 }
-.widget:hover { outline-color: rgba(255, 255, 255, .6); }
-.widget.selected { outline: 2px solid var(--select); z-index: 2; }
+#desk:hover .widget, .widget.ghost { outline-color: rgba(255, 255, 255, .35); }
+#desk .widget:hover, #desk .widget.hot { outline: 2px solid #fff; }
+#desk .widget.selected { outline: 2px solid var(--select); z-index: 2; }
+.widget .tag {
+  display: none; position: absolute; left: -2px; bottom: 100%;
+  margin-bottom: 2px; padding: 1px 6px; border-radius: 4px;
+  background: rgba(0, 0, 0, .75); color: #fff; font-size: 11px;
+  white-space: nowrap; pointer-events: none;
+}
+.widget .tag.under { bottom: auto; top: 100%; margin: 2px 0 0; }
+.widget:hover .tag, .widget.hot .tag, .widget.selected .tag { display: block; }
+.widget:hover, .widget.hot { z-index: 3; }
 .widget.dragging { cursor: grabbing; }
 .widget img { width: 100%; height: 100%; display: block; pointer-events: none; }
 .widget.ghost {
@@ -139,81 +149,143 @@ main {
   display: grid; place-items: center;
   font-size: 11px; color: #ccc; text-align: center;
 }
-.widget.empty { outline-color: var(--warn); }
+#desk .widget.empty { outline-color: var(--warn); }
 .hint { color: var(--muted); font-size: 12px; }
-.realsize { margin-left: 8px; white-space: nowrap; }
+#hint { display: flex; gap: 16px; flex-wrap: wrap; }
+#pstatus { margin-left: auto; }
+.realsize { white-space: nowrap; }
 .realsize input { vertical-align: -2px; }
 aside {
   background: var(--panel); border-left: 1px solid var(--line);
   display: flex; flex-direction: column; min-height: 0;
 }
-nav { display: flex; border-bottom: 1px solid var(--line); }
+nav { display: flex; border-bottom: 1px solid var(--line); padding: 0 8px; }
 nav button {
   flex: 1; border: none; border-radius: 0; background: none;
-  padding: 10px 4px; color: var(--muted);
+  padding: 12px 4px; color: var(--muted);
   border-bottom: 2px solid transparent;
 }
 nav button.on { color: var(--text); border-bottom-color: var(--accent); }
-#pane { overflow-y: auto; padding: 14px 16px 24px; }
-#pane h2 { font-size: 15px; margin: 18px 0 6px; font-weight: 600; }
-#pane h2:first-child { margin-top: 0; }
-#pane p { margin: 4px 0 10px; color: var(--muted); font-size: 13px; }
-.card {
-  border: 1px solid var(--line); border-radius: var(--radius);
-  background: var(--raised); padding: 10px; margin-bottom: 12px;
+input[type=checkbox], input[type=radio], input[type=range] {
+  accent-color: var(--accent);
 }
-.card.active { border-color: var(--select); }
-.row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
-.row > label:first-child { width: 72px; color: var(--muted); flex: none; }
-.row .grow { flex: 1; }
-.wrow .top .grow { flex: 1; min-width: 0; }
-.card-head { display: flex; align-items: center; gap: 6px; }
-.card-head h3 { margin: 0; font-size: 14px; font-weight: 600; flex: 1; }
+#pane { overflow: hidden auto; padding: 16px 16px 32px; flex: 1; }
+#pane h2 { font-size: 15px; margin: 24px 0 8px; font-weight: 600; }
+#pane > h2:first-child { margin-top: 0; }
+#pane p { margin: 4px 0 10px; color: var(--muted); font-size: 13px; }
 .note { font-size: 12px; color: var(--muted); }
 .note.warn { color: var(--warn); }
-.wlist { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
-.wrow {
-  border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px;
-  background: var(--panel);
+.row { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.row > label:first-child { width: 72px; color: var(--muted); flex: none; }
+.grow { flex: 1; min-width: 0; }
+.callout {
+  border: 1px solid var(--line); border-left: 3px solid var(--select);
+  border-radius: 6px; background: var(--raised);
+  padding: 10px 12px; margin: 0 0 16px; font-size: 13px;
 }
-.wrow.selected { border-color: var(--select); }
-.wrow .top { display: flex; gap: 6px; align-items: center; }
-.wrow .top select { flex: 1; min-width: 0; }
-.wrow .top select.kind { min-width: 120px; }
-.wrow .pos { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+.callout button { margin: 8px 6px 0 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.chips button { text-align: left; padding: 6px 12px; flex: 1 0 auto; }
+.chips button.on {
+  border-color: var(--select); box-shadow: inset 0 0 0 1px var(--select);
+}
+.chips button.spare { border-style: dashed; }
+.chips small, .item small, .check small {
+  display: block; color: var(--muted); font-size: 12px;
+}
+.title { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+#pane .title h2 { margin: 0; flex: 1; }
+.back { display: inline-block; margin-bottom: 12px; }
+.items { display: flex; flex-direction: column; gap: 6px; }
+.item {
+  display: flex; align-items: center; gap: 12px; text-align: left;
+  padding: 6px 12px 6px 6px; width: 100%;
+}
+.item::after { content: "\203A"; color: var(--muted); font-size: 18px; }
+.item:hover { border-color: var(--select); }
+/* Widgets are drawn for a dark background, in the light theme too. */
+.pic {
+  background: #14171b; border-radius: 4px; flex: none; overflow: hidden;
+  display: grid; place-items: center; color: #9aa1ab; font-size: 11px;
+}
+.pic img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.item .pic { width: 60px; height: 44px; padding: 3px; }
+.item .pic img { height: 38px; }
+.looks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.looks button {
+  padding: 4px; display: flex; flex-direction: column; gap: 4px;
+  font-size: 12px; line-height: 1.3; text-align: center; align-items: center;
+}
+.looks .pic { width: 100%; height: 76px; padding: 6px; }
+.looks .pic img { height: 64px; }
+.looks button.on, .seg button.on {
+  border-color: var(--select); box-shadow: inset 0 0 0 1px var(--select);
+}
+.where { display: flex; gap: 20px; align-items: center; }
 .anchors {
-  display: grid; grid-template-columns: repeat(3, 14px); gap: 2px;
-  flex: none;
+  display: grid; grid-template-columns: repeat(3, 34px); gap: 4px; flex: none;
+  padding: 5px; border: 1px solid var(--line); border-radius: 6px;
 }
-.anchors button {
-  width: 14px; height: 14px; padding: 0; border-radius: 3px;
-  background: var(--bg);
-}
+.anchors button { height: 22px; padding: 0; border-radius: 4px; }
 .anchors button.on { background: var(--select); border-color: var(--select); }
-.xy { display: flex; gap: 4px; align-items: center; font-size: 12px; }
-.xy span { color: var(--muted); }
-.check { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
+.xy { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+.xy span { color: var(--muted); flex: 1; }
+.seg { display: flex; gap: 6px; margin: 6px 0 10px; }
+.seg button { flex: 1 1 auto; padding: 6px 8px; font-size: 13px; }
+.check { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; }
 .check input { margin-top: 3px; }
-.check small { display: block; color: var(--muted); }
+.indent { margin-left: 24px; }
 .range { display: flex; gap: 8px; align-items: center; }
-.range input[type=range] { flex: 1; }
-.secret { display: flex; gap: 6px; }
-.secret input { flex: 1; }
-.field { margin: 8px 0; }
-.field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+.range input[type=range] { flex: 1; min-width: 0; }
+.field { margin: 10px 0; }
+.field > label:not(.check) {
+  display: block; font-size: 12px; color: var(--muted); margin-bottom: 3px;
+}
 .field input[type=text], .field input[type=password] { width: 100%; }
-.add { display: flex; gap: 6px; margin-top: 8px; }
-.add select { flex: 1; }
-code { font-family: Consolas, monospace; font-size: 12px; }
-.picrow { display: flex; gap: 6px; }
-.picrow input { flex: 1; }
-dialog#library {
+.picker { display: flex; gap: 12px; align-items: center; margin: 8px 0; }
+.picker .pic { width: 150px; height: 85px; }
+.picker .pic img { object-fit: cover; }
+.picker .name { overflow-wrap: anywhere; margin-bottom: 6px; }
+details { margin: 18px 0 0; border-top: 1px solid var(--line); }
+summary { padding: 10px 0; cursor: pointer; color: var(--muted); }
+summary:hover { color: var(--text); }
+.card {
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--raised); padding: 10px; margin-bottom: 10px;
+}
+.card .row:first-child { margin-top: 0; }
+.card .row:last-child { margin-bottom: 0; }
+.wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+.steps { margin: 0; padding-left: 20px; }
+.steps li { margin-bottom: 14px; }
+a { color: var(--select); }
+code { font-family: Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+#toast {
+  position: absolute; left: 50%; bottom: 48px; transform: translateX(-50%);
+  display: none; gap: 14px; align-items: center; z-index: 5;
+  background: var(--raised); border: 1px solid var(--muted);
+  border-radius: 6px; padding: 8px 14px; box-shadow: 0 4px 16px rgba(0, 0, 0, .4);
+}
+#toast.show { display: flex; }
+dialog {
   width: min(920px, calc(100vw - 32px)); height: min(680px, calc(100vh - 32px));
   padding: 0; border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--panel); color: var(--text);
 }
-dialog#library[open] { display: flex; flex-direction: column; }
-dialog#library::backdrop { background: rgba(0, 0, 0, .55); }
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.kinds {
+  display: grid; gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+.kinds button {
+  padding: 0; overflow: hidden; text-align: left;
+  display: flex; flex-direction: column;
+}
+.kinds .pic { width: 100%; height: 110px; padding: 10px; border-radius: 0; }
+.kinds .pic img { height: 90px; }
+.kinds .about { padding: 8px 10px; }
+.kinds small { display: block; color: var(--muted); font-size: 12px; }
 .lib-head {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   padding: 12px 16px; border-bottom: 1px solid var(--line);
@@ -271,7 +343,9 @@ dialog#library::backdrop { background: rgba(0, 0, 0, .55); }
 <header>
   <div class="brand"><b>Wallflex</b> Settings</div>
   <div class="status" id="status">Loading…</div>
-  <button id="revert" disabled title="Undo changes since the last save">Revert</button>
+  <button id="undo" class="icon" disabled title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+  <button id="redo" class="icon" disabled title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+  <button id="revert" disabled title="Go back to the last save">Discard changes</button>
   <button id="save" class="primary" disabled title="Save (Ctrl+S)">Save</button>
 </header>
 <div id="banner"></div>
@@ -279,26 +353,26 @@ dialog#library::backdrop { background: rgba(0, 0, 0, .55); }
   <section id="stage">
     <div id="desk-wrap"><div id="desk"></div></div>
     <div class="hint" id="hint">
-      Drag a widget to move it; it anchors to the nearest corner, edge or
-      the centre. Arrow keys nudge the selected widget (Shift for 10).
+      <span>Drag widgets to move them. Click one to change it.</span>
       <label class="realsize" title="Draw each monitor at its physical size, so a picture
         spanning them lines up here as it does on your desk"><input type="checkbox"
-        id="realsize" checked> Real size</label>
+        id="realsize" checked> Show monitors at their real sizes</label>
       <span id="pstatus"></span>
     </div>
+    <div id="toast" role="status"></div>
   </section>
   <aside>
     <nav id="tabs">
-      <button data-tab="layouts" class="on">Layouts</button>
+      <button data-tab="widgets" class="on">Widgets</button>
+      <button data-tab="background">Background</button>
       <button data-tab="channels">Channels</button>
-      <button data-tab="panel">Panel</button>
-      <button data-tab="network">Network</button>
       <button data-tab="discord">Discord</button>
       <button data-tab="general">General</button>
     </nav>
     <div id="pane"></div>
   </aside>
 </main>
+<dialog id="adder"></dialog>
 <dialog id="library"></dialog>
 <script>
 "use strict";
@@ -319,7 +393,7 @@ const YT_MIN = 330, YT_MAX = 1700, YT_DEFAULT = 400, YT_ROW = 24;
 const TV_DEFAULT = "vintage", LOOK_NONE = "none";
 /** Longest channel name. */
 const CHANNEL_NAME_MAX = 40;
-/** What "Add" offers on the Channels tab: button, name and link to start with. */
+/** What the Channels tab can add: button, name and link to start with. */
 const CHANNEL_KINDS = [
   ["+ YouTube", "YouTube", "https://www.youtube.com/"],
   ["+ Twitch", "", "https://www.twitch.tv/"],
@@ -339,28 +413,30 @@ const GUESS = {
   clock: [130, 134], settings: [44, 44],
   youtube: [400, 249],
 };
+/** Every widget: kind, name, what it's for and its group in the gallery. */
 const KINDS = [
-  ["panel", "Panel (everything)"],
-  ["cpu", "CPU threads"],
-  ["network", "Network graph"],
-  ["gpus", "All GPUs"],
-  ["gpu", "One GPU"],
-  ["info", "RAM and SSDs"],
-  ["discord", "Discord"],
-  ["visualizer", "Music visualizer"],
-  ["guides", "Guides (book)"],
-  ["settings", "Open these settings"],
-  ["clock", "Clock"],
-  ["youtube", "TV (videos and channels)"],
+  ["panel", "System panel", "CPU, network, graphics cards, memory and SSDs in one", "This PC"],
+  ["cpu", "CPU", "How busy each core is", "This PC"],
+  ["network", "Network graph", "Download and upload speed", "This PC"],
+  ["gpus", "All graphics cards", "Load, memory, heat and fans, side by side", "This PC"],
+  ["gpu", "One graphics card", "Just the card you pick", "This PC"],
+  ["info", "Memory and SSDs", "Memory in use and drive temperatures", "This PC"],
+  ["youtube", "TV", "YouTube, Twitch, Kick and other sites, with channels", "Music and video"],
+  ["visualizer", "Music visualizer", "Moves with what's playing; can be a record or tape player",
+    "Music and video"],
+  ["clock", "Clock", "Wall clocks, a flip clock and futuristic ones", "Everyday"],
+  ["discord", "Discord", "Your call, a server, friends and notifications", "Everyday"],
+  ["guides", "Guides", "Opens your notes and guides", "Everyday"],
+  ["settings", "Settings button", "Opens this window", "Everyday"],
 ];
 /** The kinds with a `style` of their own. */
 const STYLED = ["visualizer", "guides", "settings", "clock"];
 const FITS = [
-  ["fill", "Fill (covers the monitor, cropping)"],
-  ["fit", "Fit (whole picture, with bars)"],
-  ["stretch", "Stretch"],
-  ["center", "Centre (actual size)"],
-  ["span", "Span (one picture across monitors)"],
+  ["fill", "Fill the monitor (edges may be cut off)"],
+  ["fit", "Show the whole picture (may leave bars)"],
+  ["stretch", "Stretch to fit"],
+  ["center", "Actual size, in the centre"],
+  ["span", "One picture across all monitors"],
 ];
 /** Allowed picture zooms. */
 const ZOOM_MIN = 0.1, ZOOM_MAX = 10;
@@ -369,6 +445,14 @@ const ANCHORS = [
   "left", "center", "right",
   "bottom-left", "bottom", "bottom-right",
 ];
+/** Changes that can be undone. */
+const UNDO_MAX = 100;
+/** How long typing or sliding must pause to count as one change to undo. */
+const UNDO_PAUSE_MS = 500;
+/** How long a message with an Undo button stays up. */
+const TOAST_MS = 7000;
+/** Gap between widgets added on top of each other, in units. */
+const ADD_STEP = 24;
 
 // ---- State ----
 
@@ -388,7 +472,13 @@ let images = {};
 let previewsLoaded = false;
 let previewKey = "";
 let selected = { layout: 0, widget: -1 };
-let tab = "layouts";
+/** The monitor being set up (index), or -1 for a setup none is using. */
+let selMon = 0;
+/** Whether the Background tab is on "All monitors". */
+let bgAll = true;
+/** Folding sections opened or closed by hand, by name. */
+const folds = {};
+let tab = "widgets";
 /** Last validation result for the current TOML. */
 let problem = null;
 let saving = false;
@@ -577,6 +667,11 @@ function imageName(w) {
   if (STYLED.includes(w.kind) && w.style !== LOOK_NONE) {
     return `${w.kind}-${w.style}`;
   }
+  // These have one look for all of them, so it's kept elsewhere.
+  if (w.kind === "youtube" || w.kind === "panel") {
+    const name = LOOKS[w.kind].of(w)[LOOKS[w.kind].key];
+    return name === LOOK_NONE ? w.kind : `${w.kind}-${name}`;
+  }
   return w.kind === "gpu" ? `gpu${Math.round(w.gpu)}` : w.kind;
 }
 
@@ -688,7 +783,11 @@ const pictures = {};
 function loadPicture(path) {
   if (!path || pictures[path]) return;
   pictures[path] = "loading";
-  const failed = () => { pictures[path] = "failed"; renderDesk(); };
+  const failed = () => {
+    pictures[path] = "failed";
+    renderDesk();
+    showPickedPictures();
+  };
   api("/api/picture", path).then(async (res) => {
     if (!res.ok) throw new Error(await res.text());
     const url = URL.createObjectURL(await res.blob());
@@ -697,6 +796,7 @@ function loadPicture(path) {
     img.onload = () => {
       pictures[path] = { url, w: img.naturalWidth, h: img.naturalHeight };
       renderDesk();
+      showPickedPictures();
     };
     img.onerror = failed;
     img.src = url;
@@ -790,6 +890,7 @@ function dragPicture(e, monEl, img, li, ms) {
   const startX = e.clientX, startY = e.clientY;
   const left = parseFloat(img.style.left), top = parseFloat(img.style.top);
   monEl.classList.add("moving-picture");
+  dragging = true;
   const move = (ev) => {
     const dx = ev.clientX - startX, dy = ev.clientY - startY;
     l.image_offset = [Math.round(ox + dx / ms), Math.round(oy + dy / ms)];
@@ -800,6 +901,7 @@ function dragPicture(e, monEl, img, li, ms) {
     removeEventListener("pointermove", move);
     removeEventListener("pointerup", up);
     removeEventListener("pointercancel", up);
+    dragging = false;
     changed();
   };
   addEventListener("pointermove", move);
@@ -807,7 +909,11 @@ function dragPicture(e, monEl, img, li, ms) {
   addEventListener("pointercancel", up);
 }
 
+/** Whether a widget or picture is being dragged: it's redrawn after. */
+let dragging = false;
+
 function renderDesk() {
+  if (dragging) return;
   const desk = $("desk");
   desk.textContent = "";
   const mons = info.monitors;
@@ -849,7 +955,8 @@ function renderDesk() {
     const pv = views[mi];
     if (pv) loadPicture(pv.image);
     const pic = pv && typeof pictures[pv.image] === "object" ? pictures[pv.image] : null;
-    el.className = "monitor" + (li === selected.layout ? " active" : "")
+    const active = mi === selMon && (tab === "widgets" || (tab === "background" && !bgAll));
+    el.className = "monitor" + (active ? " active" : "")
       + (back.transparent ? " clear" : "") + (back.image && !pic ? " pictured" : "");
     Object.assign(el.style, {
       left: px(drawn[mi].left) + "px", top: py(drawn[mi].top) + "px",
@@ -870,9 +977,9 @@ function renderDesk() {
       el.appendChild(img);
     }
     el.addEventListener("pointerdown", (e) => {
-      if (e.target !== el || li < 0) return;
-      if (e.altKey && img) dragPicture(e, el, img, li, ms);
-      else select(li, -1);
+      if (e.target !== el) return;
+      if (e.altKey && img && li >= 0) dragPicture(e, el, img, li, ms);
+      else pickMonitor(mi);
     });
     for (const strip of taskbarStrips(mon)) {
       const t = document.createElement("div");
@@ -887,11 +994,9 @@ function renderDesk() {
     }
     const label = document.createElement("div");
     label.className = "label";
-    label.textContent = `${mon.name}${mon.primary ? " (primary)" : ""} · ${monitorSize(mon)} · `
-      + (li >= 0 ? `layout ${li + 1}` : "no layout")
-      + (back.image ? ` · ${back.image.split(/[\\/]/).pop()}` : "")
-      + (pv && pictures[pv.image] === "failed" ? " (can't open)" : "")
-      + (back.transparent ? " · transparent" : "");
+    label.textContent = monitorName(mon) + (mon.primary ? " (main)" : "")
+      + (li < 0 ? ": nothing set up" : "")
+      + (pv && pictures[pv.image] === "failed" ? ": can't open its picture" : "");
     el.appendChild(label);
     desk.appendChild(el);
     if (li < 0) return;
@@ -908,14 +1013,18 @@ function renderDesk() {
         top: (r.top - mon.rect.top) * ms + "px",
         width: r.width * ms + "px", height: r.height * ms + "px",
       });
-      we.title = kindLabel(w) + (r.empty ? " (nothing to show on this PC)" : "");
+      we.dataset.w = `${li}-${wi}`;
       if (img) {
         const i = document.createElement("img");
         i.src = img.url;
         i.alt = "";
         we.appendChild(i);
+        const tag = document.createElement("div");
+        tag.className = "tag" + ((r.top - mon.rect.top) * ms < 22 ? " under" : "");
+        tag.textContent = kindLabel(w);
+        we.appendChild(tag);
       } else {
-        we.textContent = r.empty ? "nothing to show" : kindLabel(w);
+        we.textContent = kindLabel(w) + (r.empty ? ": nothing to show on this PC" : "");
       }
       we.addEventListener("pointerdown", (e) => startDrag(e, we, mon, li, wi, r, ms));
       el.appendChild(we);
@@ -937,15 +1046,18 @@ function taskbarStrips(mon) {
 function kindLabel(w) {
   const k = KINDS.find(([v]) => v === w.kind);
   const name = k ? k[1] : w.kind;
-  return w.kind === "gpu" ? `GPU ${w.gpu}` : name;
+  return w.kind === "gpu" ? `Graphics card ${w.gpu}` : name;
 }
 
 function startDrag(e, el, mon, li, wi, rect, ms) {
   e.preventDefault();
   e.stopPropagation();
+  tab = "widgets";
+  selMon = info.monitors.indexOf(mon);
   select(li, wi, false);
   el.setPointerCapture(e.pointerId);
   el.classList.add("dragging");
+  dragging = true;
   el.focus?.();
   const sx = e.clientX, sy = e.clientY;
   const w = model.layouts[li].widgets[wi];
@@ -966,7 +1078,7 @@ function startDrag(e, el, mon, li, wi, rect, ms) {
     el.removeEventListener("pointermove", move);
     el.removeEventListener("pointerup", up);
     el.removeEventListener("pointercancel", up);
-    el.classList.remove("dragging");
+    dragging = false;
     if (moved) changed();
     else render();
   };
@@ -1239,152 +1351,685 @@ function el(tag, props = {}, ...children) {
   return e;
 }
 
+/** Whether the mouse is down on the side panel, and whether it needs
+ *  redrawing after: redrawing would take the button from under a click. */
+let pressing = false, paneStale = false;
+/** Which way Tab is moving the focus, while it does. */
+let tabbing = 0;
+/** The control whose change is being handled: Tab has already left it. */
+let changing = null;
+
+function focusables(pane) {
+  return [...pane.querySelectorAll("button, input, select, textarea, summary, a")];
+}
+
 function renderPane() {
+  if (pressing) { paneStale = true; return; }
+  paneStale = false;
   const pane = $("pane");
   const scroll = pane.scrollTop;
+  const before = focusables(pane);
+  const at = before.indexOf(tabbing ? changing : document.activeElement);
+  const was = at < 0 ? 0 : before.length;
   pane.textContent = "";
-  const build = { layouts: paneLayouts, channels: paneChannels, panel: panePanel,
-    network: paneNetwork, discord: paneDiscord, general: paneGeneral }[tab];
-  pane.append(...build());
+  const build = { widgets: paneWidgets, background: paneBackground, channels: paneChannels,
+    discord: paneDiscord, general: paneGeneral }[tab];
+  pane.append(...build().flat().filter(Boolean));
   pane.scrollTop = scroll;
+  // The same controls again: keep the keyboard where it was.
+  const after = focusables(pane);
+  if (at >= 0 && after.length === was) {
+    const next = after[at + tabbing];
+    // Tab is still moving the focus, so it has to finish first.
+    if (tabbing) setTimeout(() => next?.focus(), 0);
+    else next?.focus({ preventScroll: true });
+  }
   for (const b of $("tabs").children) b.classList.toggle("on", b.dataset.tab === tab);
 }
 
-function monitorOptions(current) {
-  const opts = [["*", "Every monitor"], ["primary", "The primary monitor"]];
-  for (const m of info.monitors) {
-    opts.push([m.name, `${m.name} only (${monitorSize(m)}${m.primary ? ", primary" : ""})`]);
-  }
-  const sizes = [...new Set(info.monitors.map((m) => monitorSize(m).replace("×", "x")))];
-  for (const s of sizes) opts.push([s, `Any ${s.replace("x", "×")} monitor`]);
-  const known = opts.some(([v]) => v.toLowerCase() === String(current).toLowerCase());
-  if (!known) opts.push([current, `${current} (custom)`]);
-  return opts;
+$("pane").addEventListener("pointerdown", () => { pressing = true; }, true);
+for (const type of ["pointerup", "pointercancel"]) {
+  addEventListener(type, () => {
+    pressing = false;
+    // After the click this press makes.
+    setTimeout(() => { if (paneStale) renderPane(); }, 0);
+  }, true);
+}
+$("pane").addEventListener("change", (e) => {
+  changing = e.target;
+  setTimeout(() => { changing = null; }, 0);
+}, true);
+$("pane").addEventListener("keydown", (e) => {
+  if (e.key !== "Tab") return;
+  tabbing = e.shiftKey ? -1 : 1;
+  setTimeout(() => { tabbing = 0; }, 0);
+}, true);
+
+// ---- Parts the tabs share ----
+
+/** A monitor's name in words: "Display 1". */
+function monitorName(mon) {
+  return mon.name.replace(/^DISPLAY(\d+)$/i, "Display $1");
 }
 
-function paneLayouts() {
-  const out = [
-    el("p", {}, "Each monitor shows the first layout that matches it, top to bottom. "
-      + "Sizes and positions are in units of 0.1% of the monitor's height."),
-  ];
-  const claimed = new Map();
-  for (const m of info.monitors) claimed.set(m.name, layoutOf(m));
-  model.layouts.forEach((l, li) => {
-    const matches = info.monitors.filter((m) => monitorMatches(l.monitor, m));
-    const used = matches.filter((m) => claimed.get(m.name) === li);
-    let note;
-    if (!matches.length) {
-      note = el("div", { class: "note warn" }, "No monitor connected now matches this.");
-    } else if (!used.length) {
-      note = el("div", { class: "note warn" }, "An earlier layout already covers these "
-        + "monitors, so this one isn't used. Move it up.");
-    } else {
-      note = el("div", { class: "note" }, "Shown on " + used.map((m) => m.name).join(", "));
-    }
+/** Which monitors a layout's `monitor` means, in words. */
+function monitorWords(text) {
+  const t = String(text).trim();
+  if (t === "*") return "Every other monitor";
+  if (t.toLowerCase() === "primary") return "The main monitor";
+  if (/^[+-]?\d+\s*x\s*[+-]?\d+$/i.test(t)) return `Any ${t.replace(/x/i, "×")} monitor`;
+  return monitorName({ name: t.replace(/^\\\\\.\\/, "").toUpperCase() });
+}
 
-    const monSel = el("select", { class: "grow", onchange: (e) => {
-      if (e.target.value === "__custom") {
-        const v = prompt('Monitor: "*", "primary", a resolution like "3440x1440" '
-          + 'or a name like "DISPLAY2"', l.monitor);
-        if (v != null && v.trim()) l.monitor = v.trim();
-      } else l.monitor = e.target.value;
-      changed();
-    } },
-      monitorOptions(l.monitor).map(([v, t]) =>
-        el("option", { value: v, selected: v === l.monitor }, t)),
-      el("option", { value: "__custom" }, "Other…"));
+/** Monitor indexes from the top left, as they're drawn. */
+function monitorOrder() {
+  return info.monitors.map((m, i) => [m.rect.top, m.rect.left, i])
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , i]) => i);
+}
 
-    const sizeRange = { min: SIZE_MIN, max: SIZE_MAX, step: 0.05, value: l.size };
-    const size = el("input", { type: "range", ...sizeRange, oninput: (e) => {
-      l.size = Number(e.target.value);
-      sizeNum.value = l.size;
-      changed(false);
-    } });
-    const sizeNum = el("input", { type: "number", ...sizeRange, onchange: (e) => {
-      l.size = clamp(Number(e.target.value), SIZE_MIN, SIZE_MAX, 1);
-      changed();
-    } });
+/** Layouts no connected monitor uses now. */
+function spareLayouts() {
+  const used = new Set(info.monitors.map(layoutOf));
+  return model.layouts.map((_, li) => li).filter((li) => !used.has(li));
+}
 
-    const card = el("div", { class: "card" + (li === selected.layout ? " active" : ""),
-      onpointerdown: () => { if (selected.layout !== li) select(li, -1); } },
-      el("div", { class: "card-head" },
-        el("h3", {}, `Layout ${li + 1}`),
-        el("button", { class: "icon", title: "Move up", disabled: li === 0,
-          onclick: () => moveLayout(li, -1) }, "↑"),
-        el("button", { class: "icon", title: "Move down", disabled: li === model.layouts.length - 1,
-          onclick: () => moveLayout(li, 1) }, "↓"),
-        el("button", { class: "icon", title: "Delete layout",
-          onclick: () => {
-            model.layouts.splice(li, 1);
-            select(Math.max(0, li - 1), -1, false);
-            changed();
-          } }, "✕")),
-      el("div", { class: "row" }, el("label", {}, "Monitor"), monSel),
-      note,
-      el("div", { class: "row" }, el("label", {}, "Size"),
-        el("div", { class: "range grow" }, size, sizeNum)),
-      layoutBackdrop(l),
-      el("div", { class: "wlist" }, l.widgets.map((w, wi) => widgetRow(li, wi))),
-      addWidget(li));
-    out.push(card);
-  });
-  out.push(el("button", { onclick: addLayout }, "+ Add layout"));
+/** The buttons that pick a monitor, `first` before them. */
+function monitorChips(first = null) {
+  const all = first && bgAll;
+  return el("div", { class: "chips" }, first,
+    monitorOrder().map((mi) => {
+      const m = info.monitors[mi];
+      return el("button", { class: !all && mi === selMon ? "on" : "",
+        onclick: () => pickMonitor(mi) }, monitorName(m),
+        el("small", {}, monitorSize(m) + (m.primary ? ", main" : "")));
+    }),
+    spareLayouts().map((li) => el("button",
+      { class: "spare" + (!all && selMon < 0 && li === selected.layout ? " on" : ""),
+        onclick: () => { bgAll = false; selMon = -1; select(li, -1); } },
+      monitorWords(model.layouts[li].monitor), el("small", {}, "not in use now"))));
+}
+
+/** What to say, and offer, when the monitor has no setup of its own. */
+function sharedNote() {
+  const mon = info.monitors[selMon];
+  const li = selected.layout;
+  if (!mon) {
+    if (li < 0) return null;
+    return el("div", { class: "callout" }, "No connected monitor uses this setup now. "
+      + "It's kept for when one does.");
+  }
+  const own = (from) => {
+    model.layouts.splice(Math.max(li, 0), 0,
+      { ...(from ? structuredClone(from) : newLayout()), monitor: mon.name });
+    changed();
+  };
+  if (li < 0) {
+    const others = monitorOrder().filter((mi) => layoutOf(info.monitors[mi]) >= 0);
+    return el("div", { class: "callout" }, `Nothing is set up for ${monitorName(mon)} yet.`,
+      el("br"), el("button", { onclick: () => own(null) }, "Start empty"),
+      others.map((mi) => el("button",
+        { onclick: () => own(model.layouts[layoutOf(info.monitors[mi])]) },
+        `Copy ${monitorName(info.monitors[mi])}`)));
+  }
+  const sharing = info.monitors.filter((m) => m !== mon && layoutOf(m) === li);
+  if (!sharing.length) return null;
+  return el("div", { class: "callout" },
+    `Shared with ${sharing.map(monitorName).join(" and ")}: a change here shows on both.`
+      .replace("both", sharing.length > 1 ? "all of them" : "both"),
+    el("br"), el("button", { onclick: () => own(model.layouts[li]) },
+      `Set ${monitorName(mon)} up separately`));
+}
+
+/** A setup for a monitor, with nothing on it. */
+function newLayout() {
+  return { monitor: "*", size: 1, widgets: [], background: null, imageMode: "inherit",
+    image: "", image_fit: null, image_zoom: null, image_offset: [0, 0] };
+}
+
+/** A section that folds away; `open` until it's been opened or closed. */
+function fold(name, title, open, ...children) {
+  const d = el("details", { open: folds[name] ?? open }, el("summary", {}, title), ...children);
+  d.querySelector("summary").addEventListener("click", () => { folds[name] = !d.open; });
+  return d;
+}
+
+/** One choice of a few, side by side: [value, text]. */
+function segments(options, now, pick) {
+  return el("div", { class: "seg" }, options.map(([v, text]) =>
+    el("button", { class: v === now ? "on" : "", ariaPressed: String(v === now),
+      onclick: () => { pick(v); changed(); } }, text)));
+}
+
+function options(list, now) {
+  return list.map(([v, t]) => el("option", { value: v, selected: v === now }, t));
+}
+
+function checkbox(label, help, get, set) {
+  return el("label", { class: "check" },
+    el("input", { type: "checkbox", checked: get(),
+      onchange: (e) => { set(e.target.checked); changed(); } }),
+    el("span", {}, label, help ? el("small", {}, help) : null));
+}
+
+function radio(name, checked, pick, label, help) {
+  return el("label", { class: "check" },
+    el("input", { type: "radio", name, checked, onchange: () => { pick(); changed(); } }),
+    el("span", {}, label, help ? el("small", {}, help) : null));
+}
+
+/** A slider with a number box: `range` is { min, max, step }. */
+function slider(range, get, set, unit) {
+  const bar = el("input", { type: "range", ...range, value: get(), oninput: (e) => {
+    set(Number(e.target.value));
+    box.value = get();
+    changed(false);
+  } });
+  const box = el("input", { type: "number", ...range, value: get(), onchange: (e) => {
+    set(clamp(Number(e.target.value), range.min, range.max, get()));
+    changed();
+  } });
+  return el("div", { class: "range" }, bar, box, unit && el("span", { class: "note" }, unit));
+}
+
+/** A widget's preview by picture name, filled in when it's been drawn. */
+function previewPic(name) {
+  const box = el("span", { class: "pic", "data-preview": name });
+  fillPreview(box);
+  return box;
+}
+
+function fillPreview(box) {
+  const img = images[box.dataset.preview];
+  box.replaceChildren(img ? el("img", { src: img.url, alt: "" }) : previewsLoaded ? "–" : "…");
+}
+
+/** Puts newly drawn previews in the side panel and the gallery. */
+function showPreviews() {
+  for (const box of document.querySelectorAll("[data-preview]")) fillPreview(box);
+}
+
+/** Puts pictures that have loaded in the Background tab. */
+function showPickedPictures() {
+  for (const box of document.querySelectorAll("[data-picture]")) {
+    const pic = pictures[box.dataset.picture];
+    box.replaceChildren(!box.dataset.picture ? "No picture" : pic === "failed" ? "Can't open it"
+      : pic?.url ? el("img", { src: pic.url, alt: "" }) : "…");
+  }
+}
+
+// ---- Widgets tab ----
+
+function paneWidgets() {
+  const l = model.layouts[selected.layout];
+  if (l && selected.widget >= 0) return widgetEditor(selected.layout, selected.widget);
+  const out = [monitorChips(), sharedNote()];
+  if (!l) return out;
+  const li = selected.layout;
+  out.push(el("div", { class: "title" }, el("h2", {}, "Widgets"),
+    el("button", { class: "primary", onclick: openAdder }, "+ Add widget")));
+  out.push(l.widgets.length
+    ? el("div", { class: "items" }, l.widgets.map((w, wi) => widgetItem(li, w, wi)))
+    : el("p", {}, "No widgets here yet."));
+  out.push(el("h2", {}, "Size of everything"),
+    slider({ min: SIZE_MIN * 100, max: SIZE_MAX * 100, step: 5 },
+      () => Math.round(l.size * 100), (v) => { l.size = v / 100; }, "%"),
+    el("p", {}, "Makes every widget on this monitor bigger or smaller."),
+    fold("setup", "Advanced", false, setupFields(l, li)));
   return out;
 }
 
-/** A picture file box and its fit, for General or a layout. */
-function pictureFields(label, get, set, getFit, setFit, fits) {
+/** One line of the widget list. */
+function widgetItem(li, w, wi) {
+  const point = (on) => () => {
+    for (const e of document.querySelectorAll(`[data-w="${li}-${wi}"]`)) {
+      e.classList.toggle("hot", on);
+    }
+  };
+  const looks = lookList(w);
+  const look = looks && looks.find(([name]) => name === lookOf(w))[1];
+  return el("button", { class: "item", onclick: () => { selected.widget = wi; showTop(); },
+    onpointerenter: point(true), onpointerleave: point(false),
+    onfocus: point(true), onblur: point(false) },
+    previewPic(imageName(w)),
+    el("span", { class: "grow" }, kindLabel(w),
+      el("small", {}, [look, anchorWords(w.anchor)].filter(Boolean).join(" · "))));
+}
+
+/** Redraws with the side panel at its top. */
+function showTop() {
+  $("pane").scrollTop = 0;
+  render();
+}
+
+function anchorWords(anchor) {
+  const words = anchor.replace("-", " ").replace("center", "centre");
+  return words[0].toUpperCase() + words.slice(1);
+}
+
+/** Which monitors a setup is for, its turn, and deleting it. */
+function setupFields(l, li) {
+  const list = [["*", "Every monitor without its own"], ["primary", "The main monitor"],
+    ...info.monitors.map((m) => [m.name, `${monitorName(m)} only`]),
+    ...new Set(info.monitors.map((m) => monitorSize(m).replace("×", "x")))]
+    .map((o) => (Array.isArray(o) ? o : [o, monitorWords(o)]));
+  if (!list.some(([v]) => v === l.monitor)) list.push([l.monitor, monitorWords(l.monitor)]);
+  const pick = el("select", { class: "grow", onchange: (e) => {
+    const typed = e.target.value === "__custom"
+      ? prompt('A resolution like "3440x1440" or a name like "DISPLAY2"', l.monitor)
+      : e.target.value;
+    if (typed != null && typed.trim()) l.monitor = typed.trim();
+    changed();
+  } }, options(list, l.monitor), el("option", { value: "__custom" }, "Other…"));
+  const move = (by) => () => {
+    const ls = model.layouts;
+    [ls[li], ls[li + by]] = [ls[li + by], ls[li]];
+    selected.layout = li + by;
+    changed();
+  };
   return [
-    el("div", { class: "field" }, el("label", {}, label),
-      el("div", { class: "picrow" },
-        el("input", { type: "text", value: get(), spellcheck: false,
-          placeholder: "Browse, or paste a full path",
-          // Explorer's "Copy as path" adds quotes.
-          onchange: (e) => { set(e.target.value.trim().replace(/^"(.*)"$/, "$1")); changed(); } }),
-        el("button", { title: "Pick from your picture library, or import pictures into it",
-          onclick: () => openLibrary(get, set) }, "Browse…"))),
-    el("div", { class: "row" }, el("label", {}, "Fit"),
-      el("select", { class: "grow", onchange: (e) => { setFit(e.target.value); changed(); } },
-        fits.map(([v, t]) => el("option", { value: v, selected: v === getFit() }, t)))),
+    el("div", { class: "row" }, el("label", {}, "Used on"), pick),
+    model.layouts.length > 1 && el("div", { class: "row" }, el("label", {}, "Priority"),
+      el("span", { class: "grow" }, `${li + 1} of ${model.layouts.length}`),
+      el("button", { disabled: li === 0, onclick: move(-1) }, "Higher"),
+      el("button", { disabled: li === model.layouts.length - 1, onclick: move(1) }, "Lower")),
+    model.layouts.length > 1 && el("p", {}, "A monitor uses the first setup that fits it."),
+    el("button", { onclick: () => {
+      model.layouts.splice(li, 1);
+      changed();
+      toast("Setup deleted.");
+    } }, "Delete this setup"),
   ];
 }
 
-/** A layout's own background and picture, or General's. */
-function layoutBackdrop(l) {
-  const bgKind = l.background == null ? ""
-    : l.background === "transparent" ? "transparent" : "color";
-  const bgSel = el("select", { class: "grow", onchange: (e) => {
-    const v = e.target.value;
-    if (v === "") l.background = null;
-    else if (v === "transparent") l.background = "transparent";
-    else l.background = model.background;
-    changed();
-  } }, [["", "Same as General"], ["color", "Colour"], ["transparent", "Transparent"]]
-    .map(([v, t]) => el("option", { value: v, selected: v === bgKind }, t)));
-  const color = bgKind === "color" ? el("input", { type: "color",
-    value: l.background.toLowerCase(),
-    oninput: (e) => { l.background = e.target.value.toUpperCase(); changed(false); } }) : null;
-  const picSel = el("select", { class: "grow", onchange: (e) => {
-    l.imageMode = e.target.value;
-    changed();
-  } }, [["inherit", "Same as General"], ["none", "None"], ["file", "Its own"]]
-    .map(([v, t]) => el("option", { value: v, selected: v === l.imageMode }, t)));
-  const own = l.imageMode === "file" ? pictureFields("Picture file",
-    () => l.image, (v) => { l.image = v; },
-    () => l.image_fit ?? "", (v) => { l.image_fit = v || null; },
-    [["", "Same as General"], ...FITS]) : [];
+// ---- Adding, copying and removing widgets ----
+
+function newWidget(kind) {
+  return { kind, anchor: "center", x: 0, y: 0, gpu: 1, width: YT_DEFAULT, style: LOOK_NONE };
+}
+
+/** Adds `w` to layout `li`, clear of any other in the same place. */
+function putWidget(li, w) {
+  const ws = model.layouts[li].widgets;
+  while (ws.some((o) => o.anchor === w.anchor && o.x === w.x && o.y === w.y)) {
+    w.x += ADD_STEP;
+    w.y += ADD_STEP;
+  }
+  ws.push(w);
+  tab = "widgets";
+  select(li, ws.length - 1, false);
+  $("pane").scrollTop = 0;
+  changed();
+}
+
+function removeWidget(li, wi) {
+  const [w] = model.layouts[li].widgets.splice(wi, 1);
+  selected.widget = -1;
+  changed();
+  toast(`${kindLabel(w)} removed.`);
+}
+
+/** The gallery of widgets to add to the monitor being set up. */
+function openAdder() {
+  const dlg = $("adder");
+  const li = selected.layout;
+  const groups = [...new Set(KINDS.map(([, , , group]) => group))];
+  dlg.replaceChildren(
+    el("div", { class: "lib-head" }, el("h2", {}, "Add a widget"),
+      el("button", { class: "icon", title: "Close (Esc)", onclick: () => dlg.close() }, "✕")),
+    el("div", { class: "lib-body" }, groups.map((group) => el("div", { class: "lib-group" },
+      el("h3", {}, group),
+      el("div", { class: "kinds" }, KINDS.filter((k) => k[3] === group).map(([kind, name, about]) =>
+        el("button", { onclick: () => { dlg.close(); putWidget(li, newWidget(kind)); } },
+          previewPic(imageName(newWidget(kind))),
+          el("span", { class: "about" }, name, el("small", {}, about)))))))));
+  dlg.showModal();
+}
+
+// ---- One widget ----
+
+function widgetEditor(li, wi) {
+  const l = model.layouts[li], w = l.widgets[wi];
+  const extra = {
+    panel: panelFields,
+    network: () => [...networkFields(), partsNote(["panel", "network"])],
+    gpus: () => [...gpuFields(), partsNote(["panel", "gpus"])],
+    gpu: gpuField,
+    info: () => [...partFields(["ram", "ssd"]), partsNote(["panel", "info"])],
+    youtube: tvFields,
+    discord: discordNote,
+  }[w.kind];
   return [
-    el("div", { class: "row" }, el("label", {}, "Background"), bgSel, color),
-    el("div", { class: "row" }, el("label", {}, "Picture"), picSel),
-    ...own,
-    ...picturePlacing(l),
+    el("button", { class: "link back", onclick: () => { selected.widget = -1; showTop(); } },
+      "‹ All widgets"),
+    el("div", { class: "title" }, el("h2", {}, kindLabel(w)),
+      el("button", { title: "Add another like this", onclick: () =>
+        putWidget(li, { ...w, x: w.x + ADD_STEP, y: w.y + ADD_STEP }) }, "Duplicate"),
+      el("button", { title: "Remove (Delete)", onclick: () => removeWidget(li, wi) }, "Remove")),
+    lookFields(w),
+    extra ? extra(w) : [],
+    positionFields(li, wi),
+    l.widgets.length > 1 && fold("order", "Overlapping widgets", false,
+      el("p", {}, "Where widgets overlap, which one is in front."),
+      el("button", { disabled: wi === l.widgets.length - 1,
+        onclick: () => moveWidget(li, wi, 1) }, "Bring forward"), " ",
+      el("button", { disabled: wi === 0,
+        onclick: () => moveWidget(li, wi, -1) }, "Send back")),
   ];
+}
+
+function moveWidget(li, wi, by) {
+  const ws = model.layouts[li].widgets, to = wi + by;
+  [ws[wi], ws[to]] = [ws[to], ws[wi]];
+  selected.widget = to;
+  changed();
+}
+
+function positionFields(li, wi) {
+  const w = model.layouts[li].widgets[wi];
+  const spots = el("div", { class: "anchors" }, ANCHORS.map((a) =>
+    el("button", { class: a === w.anchor ? "on" : "", title: anchorWords(a),
+      ariaLabel: anchorWords(a), onclick: () => {
+        const [dx, dy] = defaultOffset(a);
+        const [oh, ov] = sides(w.anchor), [nh, nv] = sides(a);
+        if (oh !== nh) w.x = dx;
+        if (ov !== nv) w.y = dy;
+        w.anchor = a;
+        changed();
+      } })));
+  const distance = (axis) => el("label", { class: "xy" },
+    el("span", { "data-words": axis }, distanceWords(w.anchor, axis)),
+    el("input", { type: "number", step: 1, value: w[axis], "data-field": `${li}-${wi}-${axis}`,
+      onchange: (e) => { w[axis] = Number(e.target.value) || 0; changed(); } }));
+  return [
+    el("h2", {}, "Position"),
+    el("div", { class: "where" }, spots,
+      el("div", { class: "grow" }, distance("x"), distance("y"))),
+    el("p", {}, "Drag it on the left, or pick the corner or edge it stays against. Arrow keys "
+      + "nudge it (Shift for bigger steps). 1000 is the monitor's height."),
+  ];
+}
+
+/** What a distance is measured from, for a widget's anchor. */
+function distanceWords(anchor, axis) {
+  const [h, v] = sides(anchor);
+  return axis === "x"
+    ? { start: "From the left", middle: "Right of centre", end: "From the right" }[h]
+    : { start: "From the top", middle: "Below centre", end: "From the bottom" }[v];
+}
+
+/** Updates the position of the widget shown, during a drag. */
+function updateWidgetFields(li, wi) {
+  const w = model.layouts[li].widgets[wi];
+  for (const axis of ["x", "y"]) {
+    const input = document.querySelector(`[data-field="${li}-${wi}-${axis}"]`);
+    if (!input) return;
+    input.value = w[axis];
+    document.querySelector(`[data-words="${axis}"]`).textContent = distanceWords(w.anchor, axis);
+  }
+  const spots = document.querySelectorAll(".anchors button");
+  ANCHORS.forEach((a, i) => spots[i]?.classList.toggle("on", a === w.anchor));
+}
+
+/** The other look of the widgets that open something. */
+const BOOKS = [{ name: "book", label: "Book for a desk or shelf" }];
+/** The widgets with looks: what having none is, the ones there are, where
+ *  the chosen one is kept, and the folder for the user's own. */
+const LOOKS = {
+  youtube: { none: "Just the video", folder: "TVs",
+    list: () => info.tvs, of: () => model.youtube, key: "tv" },
+  visualizer: { none: "Plain bars", folder: "Players",
+    list: () => info.players, of: (w) => w, key: "style" },
+  panel: { none: "Plain", folder: "Monitors",
+    list: () => info.panels, of: () => model.panel, key: "style" },
+  clock: { none: "Walnut and brass (retro)",
+    list: () => info.clocks, of: (w) => w, key: "style" },
+  guides: { none: "Line icon", list: () => BOOKS, of: (w) => w, key: "style" },
+  settings: { none: "Line icon", list: () => BOOKS, of: (w) => w, key: "style" },
+};
+
+function lookOf(w) {
+  const look = LOOKS[w.kind];
+  return look.of(w)[look.key];
+}
+
+/** A widget's possible looks, [name, label]: none, then each one, and the
+ *  chosen one even if it's gone. Null for widgets without looks. */
+function lookList(w) {
+  const look = LOOKS[w.kind];
+  if (!look) return null;
+  const list = [[LOOK_NONE, look.none], ...(look.list() || []).map((t) => [t.name, t.label])];
+  const now = lookOf(w);
+  if (!list.some(([name]) => name === now)) list.push([now, `${now} (not found)`]);
+  return list;
+}
+
+/** How many widgets of a kind there are, on every monitor. */
+function countOf(kind) {
+  return model.layouts.reduce((n, l) => n + l.widgets.filter((w) => w.kind === kind).length, 0);
+}
+
+function lookFields(w) {
+  const list = lookList(w);
+  if (!list) return [];
+  const look = LOOKS[w.kind], now = lookOf(w);
+  const shared = look.of(w) !== w && countOf(w.kind) > 1;
+  return [
+    el("h2", {}, "Look"),
+    el("div", { class: "looks" }, list.map(([name, label]) =>
+      el("button", { class: name === now ? "on" : "", ariaPressed: String(name === now),
+        onclick: () => { look.of(w)[look.key] = name; changed(); } },
+        previewPic(name === LOOK_NONE ? w.kind : `${w.kind}-${name}`), label))),
+    shared && el("p", {}, "Every one of these widgets has the same look."),
+    look.folder && el("p", { title: "The setup guide (SETUP.md) says how" },
+      `You can add your own in a ${look.folder} folder next to the settings file.`),
+  ];
+}
+
+function gpuChoices(current) {
+  const list = info.gpus.map((name, i) => [i + 1, `${i + 1}: ${name}`]);
+  if (!list.some(([n]) => n === current)) list.push([current, `${current} (not found)`]);
+  return list;
+}
+
+function gpuField(w) {
+  return [el("h2", {}, "Graphics card"),
+    el("select", { style: "width: 100%",
+      onchange: (e) => { w.gpu = Number(e.target.value); changed(); } },
+      options(gpuChoices(w.gpu), w.gpu))];
+}
+
+/** Which kinds take their parts from the same settings as a panel. */
+function partsNote(kinds) {
+  const others = kinds.filter((k) => countOf(k) > 0);
+  if (others.reduce((n, k) => n + countOf(k), 0) < 2) return null;
+  const names = others.map((k) => KINDS.find(([v]) => v === k)[1]);
+  const all = names.join(", ").replace(/, ([^,]*)$/, " and $1");
+  return el("p", {}, `Shared by every ${all} widget.`);
+}
+
+function panelFields() {
+  return [...partFields(["cpu", "network", "ram", "ssd"]), ...gpuFields(), ...networkFields(),
+    partsNote(["panel", "gpus", "network", "info"])];
+}
+
+function partFields(parts) {
+  const p = model.panel;
+  const names = { cpu: "CPU", network: "Network graph", ram: "Memory", ssd: "SSD temperatures" };
+  return [el("h2", {}, "What it shows"),
+    ...parts.map((k) => checkbox(names[k], null, () => p[k], (v) => { p[k] = v; }))];
+}
+
+function gpuFields() {
+  const p = model.panel;
+  const out = [el("h2", {}, "Graphics cards"),
+    radio("gpus", p.gpus == null, () => { p.gpus = null; }, "All of them"),
+    radio("gpus", p.gpus != null,
+      () => { p.gpus = info.gpus.length ? info.gpus.map((_, i) => i + 1) : [1]; },
+      "Only these")];
+  if (p.gpus != null) {
+    const n = Math.max(info.gpus.length, ...p.gpus);
+    for (let i = 1; i <= n; i++) {
+      const row = checkbox(`${i}: ${info.gpus[i - 1] || "not found"}`, null,
+        () => p.gpus.includes(i), (on) => {
+          p.gpus = on ? [...p.gpus, i].sort((a, b) => a - b) : p.gpus.filter((g) => g !== i);
+        });
+      row.classList.add("indent");
+      out.push(row);
+    }
+  }
+  return out;
+}
+
+function networkFields() {
+  const n = model.network;
+  const mbps = el("input", { type: "number", min: 1, step: 1, value: n.max_mbps ?? "",
+    onchange: (e) => {
+      const v = Number(e.target.value);
+      n.max_mbps = v > 0 ? v : 100;
+      changed();
+    } });
+  return [
+    el("h2", {}, "Network graph"),
+    el("div", { class: "field" }, el("label", {}, "How far back it goes"),
+      slider({ min: NET_MIN, max: NET_MAX, step: 5 }, () => n.seconds,
+        (v) => { n.seconds = Math.round(v); }, "seconds")),
+    el("div", { class: "field" },
+      el("label", {}, "It turns from green to red as downloads near"),
+      radio("mbps", n.max_mbps == null, () => { n.max_mbps = null; },
+        "My network adapter's speed"),
+      radio("mbps", n.max_mbps != null, () => { n.max_mbps = 500; },
+        "My internet plan's speed"),
+      n.max_mbps != null && el("div", { class: "row indent" }, mbps,
+        el("span", { class: "note" }, "Mbit/s"))),
+  ];
+}
+
+function tvFields(w) {
+  const n = model.channels.length;
+  return [
+    el("h2", {}, "Size"),
+    slider({ min: YT_MIN, max: YT_MAX, step: 10 }, () => w.width,
+      (v) => { w.width = Math.round(v); }),
+    el("h2", {}, "What it plays"),
+    el("div", { class: "row" },
+      el("span", { class: "grow" }, n ? `${n} channel${n === 1 ? "" : "s"}` : "No channels yet"),
+      el("button", { onclick: () => { tab = "channels"; showTop(); } }, "Edit channels")),
+    textField("Start with this link instead of the first channel (optional)",
+      () => model.youtube.link, (v) => { model.youtube.link = v; }, null,
+      "https://www.youtube.com/watch?v=..."),
+  ];
+}
+
+function discordNote() {
+  return [el("div", { class: "row" },
+    el("span", { class: "grow" }, model.discordOn ? "Discord is set up."
+      : "Discord isn't set up yet, so this stays empty."),
+    el("button", { onclick: () => { tab = "discord"; showTop(); } },
+      model.discordOn ? "Change" : "Set up"))];
+}
+
+// ---- Background tab ----
+
+function paneBackground() {
+  const everywhere = el("button", { class: bgAll ? "on" : "",
+    onclick: () => { bgAll = true; selected.widget = -1; render(); } },
+    "All monitors", el("small", {}, "unless they have their own"));
+  const out = [monitorChips(everywhere)];
+  if (bgAll) return [...out, ...backgroundForAll()];
+  const l = model.layouts[selected.layout];
+  out.push(sharedNote());
+  return l ? [...out, ...backgroundFor(l)] : out;
+}
+
+/** The picture chosen, with buttons to change it, and how it fits. */
+function pictureFields(get, set, fits, getFit, setFit) {
+  const path = get().trim();
+  loadPicture(path);
+  const box = el("span", { class: "pic", "data-picture": path });
+  const out = [
+    el("div", { class: "picker" }, box,
+      el("div", { class: "grow" },
+        el("div", { class: "name", title: path }, path ? path.split(/[\\/]/).pop() : ""),
+        el("div", { class: "wrap" },
+          el("button", { onclick: () => openLibrary(get, set) }, "Browse…"),
+          path && el("button", { onclick: () => { set(""); changed(); } }, "Remove")))),
+    path && el("div", { class: "field" }, el("label", {}, "How it fits"),
+      el("select", { style: "width: 100%",
+        onchange: (e) => { setFit(e.target.value); changed(); } }, options(fits, getFit()))),
+    fold("path", "Use a file without copying it to the library", false,
+      el("div", { class: "field" }, el("label", {}, "Its full path"),
+        el("input", { type: "text", value: get(), spellcheck: false,
+          // Explorer's "Copy as path" adds quotes.
+          onchange: (e) => {
+            set(e.target.value.trim().replace(/^"(.*)"$/, "$1"));
+            changed();
+          } }))),
+  ];
+  queueMicrotask(showPickedPictures);
+  return out;
+}
+
+const BEHIND_HELP = "Shows wherever the picture doesn't reach.";
+
+function backgroundForAll() {
+  const own = monitorOrder().map((mi) => info.monitors[mi]).filter((m) => {
+    const l = model.layouts[layoutOf(m)];
+    return l && l.imageMode !== "inherit";
+  });
+  return [
+    own.length > 0 && el("div", { class: "callout" },
+      `${own.map(monitorName).join(" and ")} ${own.length > 1 ? "have" : "has"} a picture `
+        + `setting of ${own.length > 1 ? "their" : "its"} own, so this picture isn't used there.`),
+    el("h2", {}, "Picture"),
+    pictureFields(() => model.image, (v) => { model.image = v; }, FITS,
+      () => model.image_fit, (v) => { model.image_fit = v; }),
+    el("h2", {}, model.image.trim() ? "Behind the picture" : "Behind the widgets"),
+    segments([[false, "A colour"], [true, "Your Windows wallpaper"]], model.transparent,
+      (v) => { model.transparent = v; }),
+    !model.transparent && colorField(() => model.background, (v) => { model.background = v; }),
+    !!model.image.trim() && el("p", {}, BEHIND_HELP),
+  ].flat();
+}
+
+function backgroundFor(l) {
+  const behind = l.background == null || l.background === "transparent"
+    ? l.background : "color";
+  const pictured = !!backdropOf(model.layouts.indexOf(l)).image;
+  return [
+    el("h2", {}, "Picture"),
+    segments([["inherit", "Same as all"], ["file", "Its own"], ["none", "None"]], l.imageMode,
+      (v) => { l.imageMode = v; }),
+    l.imageMode === "file" && pictureFields(() => l.image, (v) => { l.image = v; },
+      [["", "Same as all monitors"], ...FITS],
+      () => l.image_fit ?? "", (v) => { l.image_fit = v || null; }),
+    picturePlacing(l),
+    el("h2", {}, pictured ? "Behind the picture" : "Behind the widgets"),
+    segments([[null, "Same as all"], ["color", "A colour"], ["transparent", "Windows wallpaper"]],
+      behind, (v) => { l.background = v === "color" ? model.background : v; }),
+    behind === "color" && colorField(() => l.background, (v) => { l.background = v; }),
+    pictured && el("p", {}, BEHIND_HELP),
+  ].flat();
+}
+
+function colorField(get, set) {
+  const hex = el("input", { type: "text", value: get(), maxLength: 7, style: "width: 90px",
+    onchange: (e) => {
+      const v = e.target.value.trim().toUpperCase();
+      if (/^#?[0-9A-F]{6}$/.test(v)) set(v.startsWith("#") ? v : "#" + v);
+      changed();
+    } });
+  return el("div", { class: "row" },
+    el("input", { type: "color", value: get().toLowerCase(), oninput: (e) => {
+      set(e.target.value.toUpperCase());
+      hex.value = get();
+      changed(false);
+    } }), hex);
 }
 
 /** Zoom and shift for a layout's picture, on the monitor it's shown on. */
 function picturePlacing(l) {
   const li = model.layouts.indexOf(l);
-  const mi = info.monitors.findIndex((m) => layoutOf(m) === li);
+  const mi = selMon >= 0 ? selMon : info.monitors.findIndex((m) => layoutOf(m) === li);
   const pv = mi >= 0 ? pictureViews()[mi] : null;
   if (!pv) return [];
   const round = (z) => Math.round(z * 1000) / 1000;
@@ -1395,7 +2040,7 @@ function picturePlacing(l) {
     l.image_zoom = clamp(z, ZOOM_MIN, ZOOM_MAX, 1);
     auto.checked = false;
   };
-  const slider = el("input", { type: "range", ...zoomRange, oninput: (e) => {
+  const bar = el("input", { type: "range", ...zoomRange, oninput: (e) => {
     setZoom(Number(e.target.value));
     zoomNum.value = l.image_zoom;
     changed(false);
@@ -1405,268 +2050,32 @@ function picturePlacing(l) {
   const shift = (i, name) => el("label", { class: "xy" }, el("span", {}, name),
     el("input", { type: "number", step: 1, value: l.image_offset[i],
       onchange: (e) => { l.image_offset[i] = Number(e.target.value) || 0; changed(); } }));
-  const help = (pv.fit === "span"
-    ? `Auto zoom here is ${pv.auto.toFixed(3)}: the same physical size as on the `
-      + "other monitors. Shift to line up across the gap between screens. "
-    : "") + "Alt+drag the monitor on the left to move its picture.";
-  return [
+  const adjusted = l.image_zoom != null || l.image_offset.some((v) => v !== 0);
+  return [fold("placing", "Move or zoom the picture", adjusted,
+    el("p", {}, "Hold Alt and drag the monitor on the left to move its picture."
+      + (pv.fit === "span" ? " Automatic zoom keeps it the same physical size on every "
+        + "monitor; move it to line up across the gap between them." : "")),
     el("div", { class: "row" }, el("label", {}, "Zoom"),
-      el("label", { class: "check", style: "margin: 0" }, auto, el("span", {}, "Auto")),
-      el("div", { class: "range grow" }, slider, zoomNum)),
+      el("div", { class: "range grow" }, bar, zoomNum)),
+    el("label", { class: "check" }, auto, el("span", {}, "Automatic zoom")),
     el("div", { class: "row" }, el("label", {}, "Shift"), shift(0, "x"), shift(1, "y"),
-      el("button", { onclick: () => {
+      el("button", { disabled: !adjusted, onclick: () => {
         l.image_zoom = null;
         l.image_offset = [0, 0];
         changed();
-      } }, "Reset")),
-    el("div", { class: "note" }, help),
-  ];
+      } }, "Reset")))];
 }
 
-function widgetRow(li, wi) {
-  const l = model.layouts[li], w = l.widgets[wi];
-  const isSel = li === selected.layout && wi === selected.widget;
-  const kind = el("select", { class: "kind",
-    // Its look was the other kind's.
-    onchange: (e) => { w.kind = e.target.value; w.style = LOOK_NONE; changed(); } },
-    KINDS.map(([v, t]) => el("option", { value: v, selected: v === w.kind }, t)));
-  const gpu = w.kind === "gpu" ? el("select", { title: "Which GPU",
-    onchange: (e) => { w.gpu = Number(e.target.value); changed(); } },
-    gpuChoices(w.gpu).map(([n, t]) => el("option", { value: n, selected: n === w.gpu }, t))) : null;
-  const width = w.kind === "youtube" ? el("label",
-    { class: "xy", title: `Video width, ${YT_MIN} to ${YT_MAX}` }, el("span", {}, "video width"),
-    el("input", { type: "number", min: YT_MIN, max: YT_MAX, step: 10, value: w.width,
-      onchange: (e) => {
-        w.width = clamp(Math.round(Number(e.target.value)), YT_MIN, YT_MAX, YT_DEFAULT);
-        changed();
-      } })) : null;
-  const look = lookField(w);
-  const link = w.kind === "youtube" ? textField("Link to start with (optional)",
-    () => model.youtube.link, (v) => { model.youtube.link = v; },
-    "The first channel if left empty. The clipboard on the widget changes it any time.",
-    "https://www.youtube.com/watch?v=...") : null;
-  const anchors = el("div",
-    { class: "anchors", title: "Anchor: the corner or edge it sits against" },
-    ANCHORS.map((a) => el("button", { class: a === w.anchor ? "on" : "", title: a,
-      onclick: () => {
-        const [dx, dy] = defaultOffset(a);
-        const [oh, ov] = sides(w.anchor), [nh, nv] = sides(a);
-        if (oh !== nh) w.x = dx;
-        if (ov !== nv) w.y = dy;
-        w.anchor = a;
-        changed();
-      } })));
-  const xy = (axis) => el("label", { class: "xy" }, el("span", {}, axis),
-    el("input", { type: "number", step: 1, value: w[axis], "data-field": `${li}-${wi}-${axis}`,
-      onchange: (e) => { w[axis] = Number(e.target.value) || 0; changed(); } }));
-  return el("div", { class: "wrow" + (isSel ? " selected" : ""),
-    onpointerdown: () => { if (!isSel) select(li, wi); } },
-    el("div", { class: "top" }, kind, gpu,
-      el("button", { class: "icon", title: "Move up (drawn earlier)", disabled: wi === 0,
-        onclick: () => moveWidget(li, wi, -1) }, "↑"),
-      el("button", { class: "icon", title: "Move down (drawn later, on top)",
-        disabled: wi === l.widgets.length - 1,
-        onclick: () => moveWidget(li, wi, 1) }, "↓"),
-      el("button", { class: "icon", title: "Remove widget",
-        onclick: () => { l.widgets.splice(wi, 1); select(li, -1, false); changed(); } }, "✕")),
-    el("div", { class: "pos" },
-      anchors, el("span", { class: "note" }, w.anchor), xy("x"), xy("y")),
-    look && el("div", { class: "pos" }, look),
-    width && el("div", { class: "pos" }, width), link);
-}
+// ---- Channels tab ----
 
-function gpuChoices(current) {
-  const list = info.gpus.map((name, i) => [i + 1, `GPU ${i + 1}: ${name}`]);
-  if (!list.some(([n]) => n === current)) list.push([current, `GPU ${current} (not found)`]);
-  return list;
-}
-
-/** The other look of the widgets that open something. */
-const BOOKS = [{ name: "book", label: "Book for a desk or shelf" }];
-/** The widgets with looks: what a look is called, what having none is, the
- *  ones there are, and where the chosen one is kept. */
-const LOOKS = {
-  youtube: { label: "TV", none: "None (just the video)", folder: "TVs",
-    list: () => info.tvs, of: () => model.youtube, key: "tv" },
-  visualizer: { label: "look", none: "Plain bars", folder: "Players",
-    list: () => info.players, of: (w) => w, key: "style" },
-  panel: { label: "look", none: "Plain", folder: "Monitors",
-    list: () => info.panels, of: () => model.panel, key: "style" },
-  clock: { label: "look", none: "Walnut and brass (retro)",
-    list: () => info.clocks, of: (w) => w, key: "style" },
-  guides: { label: "look", none: "Line icon",
-    list: () => BOOKS, of: (w) => w, key: "style" },
-  settings: { label: "look", none: "Line icon (gear)",
-    list: () => BOOKS, of: (w) => w, key: "style" },
-};
-
-/** The choice of look for a widget: none, then each one, and the
- *  chosen one even if it's gone. */
-function lookField(w) {
-  const look = LOOKS[w.kind];
-  if (!look) return null;
-  const now = look.of(w)[look.key];
-  const list = [[LOOK_NONE, look.none], ...(look.list() || []).map((t) => [t.name, t.label])];
-  if (!list.some(([name]) => name === now)) list.push([now, `${now} (not found)`]);
-  return el("label",
-    { class: "xy", title: look.folder
-      ? `How it looks. Add your own to the ${look.folder} folder.` : "How it looks." },
-    el("span", {}, look.label),
-    el("select", { onchange: (e) => { look.of(w)[look.key] = e.target.value; changed(); } },
-      list.map(([v, t]) => el("option", { value: v, selected: v === now }, t))));
-}
-
-function addWidget(li) {
-  const sel = el("select", {}, KINDS.map(([v, t]) => el("option", { value: v }, t)));
-  return el("div", { class: "add" }, sel, el("button", { onclick: () => {
-    const l = model.layouts[li];
-    l.widgets.push({ kind: sel.value, anchor: "center", x: 0, y: 0, gpu: 1,
-      width: YT_DEFAULT, style: LOOK_NONE });
-    select(li, l.widgets.length - 1, false);
-    changed();
-  } }, "+ Add widget"));
-}
-
-function addLayout() {
-  const taken = new Set(model.layouts.map((l) => String(l.monitor).toLowerCase()));
-  const free = info.monitors.find((m) => !taken.has(m.name.toLowerCase()));
-  // A specific monitor's layout has to come before a "*" one to be used.
-  model.layouts.unshift({ monitor: free ? free.name : "*", size: 1, widgets: [],
-    background: null, imageMode: "inherit", image: "", image_fit: null,
-    image_zoom: null, image_offset: [0, 0] });
-  select(0, -1, false);
-  changed();
-}
-
-function moveLayout(li, by) {
-  const ls = model.layouts, to = li + by;
-  [ls[li], ls[to]] = [ls[to], ls[li]];
-  select(to, -1, false);
-  changed();
-}
-
-function moveWidget(li, wi, by) {
-  const ws = model.layouts[li].widgets, to = wi + by;
-  [ws[wi], ws[to]] = [ws[to], ws[wi]];
-  select(li, to, false);
-  changed();
-}
-
-function checkbox(label, help, get, set) {
-  return el("label", { class: "check" },
-    el("input", { type: "checkbox", checked: get(),
-      onchange: (e) => { set(e.target.checked); changed(); } }),
-    el("span", {}, label, help ? el("small", {}, help) : null));
-}
-
-function panePanel() {
-  const p = model.panel;
-  const out = [
-    el("h2", {}, "What the panel shows"),
-    el("p", {}, "Applies to the Panel widget, and the All GPUs and RAM and SSDs widgets. "
-      + "Hidden parts leave no gap."),
-  ];
-  const parts = [["cpu", "CPU threads"], ["network", "Network graph"],
-    ["ram", "RAM"], ["ssd", "SSD temperatures"]];
-  for (const [k, t] of parts) out.push(checkbox(t, null, () => p[k], (v) => { p[k] = v; }));
-  out.push(el("h2", {}, "GPUs"));
-  out.push(el("label", { class: "check" },
-    el("input", { type: "radio", name: "gpus", checked: p.gpus == null,
-      onchange: () => { p.gpus = null; changed(); } }),
-    el("span", {}, "Every GPU in this PC")));
-  out.push(el("label", { class: "check" },
-    el("input", { type: "radio", name: "gpus", checked: p.gpus != null,
-      onchange: () => {
-        p.gpus = info.gpus.length ? info.gpus.map((_, i) => i + 1) : [1];
-        changed();
-      } }),
-    el("span", {}, "Only these:")));
-  if (p.gpus != null) {
-    const n = Math.max(info.gpus.length, ...p.gpus);
-    for (let i = 1; i <= n; i++) {
-      const name = info.gpus[i - 1] || "not found";
-      out.push(el("label", { class: "check", style: "margin-left: 24px" },
-        el("input", { type: "checkbox", checked: p.gpus.includes(i),
-          onchange: (e) => {
-            p.gpus = e.target.checked
-              ? [...p.gpus, i].sort((a, b) => a - b)
-              : p.gpus.filter((g) => g !== i);
-            changed();
-          } }),
-        el("span", {}, `GPU ${i}: ${name}`)));
-    }
-  }
-  return out;
-}
-
-function paneNetwork() {
-  const n = model.network;
-  const secNum = el("input", { type: "number", min: NET_MIN, max: NET_MAX, value: n.seconds,
-    onchange: (e) => {
-      n.seconds = clamp(Math.round(Number(e.target.value)), NET_MIN, NET_MAX, NET_DEFAULT);
-      changed();
-    } });
-  const mbps = el("input", { type: "number", min: 1, step: 1, value: n.max_mbps ?? "",
-    disabled: n.max_mbps == null,
-    onchange: (e) => {
-      const v = Number(e.target.value);
-      n.max_mbps = v > 0 ? v : 100;
-      changed();
-    } });
-  return [
-    el("h2", {}, "History"),
-    el("p", {}, "How many seconds of download and upload the graph shows."),
-    el("div", { class: "range" },
-      el("input", { type: "range", min: NET_MIN, max: NET_MAX, step: 5, value: n.seconds,
-        oninput: (e) => {
-          n.seconds = Number(e.target.value);
-          secNum.value = n.seconds;
-          changed(false);
-        } }),
-      secNum, el("span", { class: "note" }, "seconds")),
-    el("h2", {}, "When the graph turns red"),
-    el("p", {}, "The graph goes from green to red as the download speed nears its limit."),
-    el("label", { class: "check" },
-      el("input", { type: "radio", name: "mbps", checked: n.max_mbps == null,
-        onchange: () => { n.max_mbps = null; changed(); } }),
-      el("span", {}, "At my network adapter's speed")),
-    el("label", { class: "check" },
-      el("input", { type: "radio", name: "mbps", checked: n.max_mbps != null,
-        onchange: () => { n.max_mbps = 500; changed(); } }),
-      el("span", {}, "At my internet plan's download speed:")),
-    el("div", { class: "row", style: "margin-left: 24px" },
-      mbps, el("span", { class: "note" }, "Mbit/s")),
-  ];
-}
-
-function secretField(label, get, set, help) {
-  const input = el("input", { type: showSecrets ? "text" : "password", value: get(),
-    autocomplete: "off",
-    spellcheck: false, oninput: (e) => { set(e.target.value); changed(false); } });
-  return el("div", { class: "field" }, el("label", {}, label), input,
-    help ? el("div", { class: "note" }, help) : null);
-}
-
-function textField(label, get, set, help, placeholder = "") {
-  return el("div", { class: "field" }, el("label", {}, label),
-    el("input", { type: "text", value: get(), placeholder, spellcheck: false,
-      oninput: (e) => { set(e.target.value); changed(false); } }),
-    help ? el("div", { class: "note" }, help) : null);
-}
-
-/** A note with an "Add one" button, if no layout has a widget of this kind. */
-function missingWidget(kind, what, anchor) {
-  if (model.layouts.some((l) => l.widgets.some((w) => w.kind === kind))) return [];
-  return [el("p", { class: "note warn" }, `No layout has ${what} yet. `,
-    el("button", { class: "link", onclick: () => {
-      if (!model.layouts.length) model.layouts.push({ monitor: "*", size: 1, widgets: [] });
-      const li = Math.min(selected.layout, model.layouts.length - 1);
-      model.layouts[li].widgets.push({ kind, anchor,
-        x: DEFAULT_OFFSET, y: DEFAULT_OFFSET, gpu: 1, width: YT_DEFAULT,
-        style: LOOK_NONE });
-      select(li, model.layouts[li].widgets.length - 1, false);
-      changed();
-    } }, "Add one"))];
+/** A note with an "Add one" button, if there's no widget of this kind. */
+function missingWidget(kind, what) {
+  if (countOf(kind)) return null;
+  return el("div", { class: "callout" }, `There's no ${what} on your desktop yet.`, el("br"),
+    el("button", { onclick: () => {
+      if (!model.layouts.length) model.layouts.push(newLayout());
+      putWidget(Math.max(selected.layout, 0), newWidget(kind));
+    } }, "Add one"));
 }
 
 /** Opens a channel's website in a window, to sign in or find a page. */
@@ -1679,34 +2088,44 @@ async function openSite(link) {
   }
 }
 
+function textField(label, get, set, help, placeholder = "") {
+  return el("div", { class: "field" }, el("label", {}, label),
+    el("input", { type: "text", value: get(), placeholder, spellcheck: false,
+      oninput: (e) => { set(e.target.value); changed(false); } }),
+    help ? el("div", { class: "note" }, help) : null);
+}
+
 function paneChannels() {
   const list = model.channels;
   const move = (i, by) => {
     list.splice(i + by, 0, ...list.splice(i, 1));
     changed();
   };
-  const field = (i, key, placeholder, more) => el("input", { type: "text",
+  const field = (i, key, placeholder, more) => el("input", { type: "text", class: "grow",
     value: list[i][key], placeholder, spellcheck: false, "data-channel": `${i}-${key}`,
     ...more, oninput: (e) => { list[i][key] = e.target.value; changed(false); } });
   return [
-    el("p", {}, "What the TV's channel dial goes through, in this order. Drag a dial round, "
-      + "click its right or left side, or turn the mouse wheel over it."),
-    ...missingWidget("youtube", "a TV", "bottom-left"),
-    ...list.map((ch, i) => el("div", { class: "wrow" },
-      el("div", { class: "top" },
-        el("span", { class: "note" }, `CH ${i + 1}`),
-        field(i, "name", "Name (optional)", { maxLength: CHANNEL_NAME_MAX, class: "grow" }),
-        el("button", { class: "icon", title: "Move up", disabled: i === 0,
+    missingWidget("youtube", "TV"),
+    el("h2", {}, "TV channels"),
+    el("p", {}, "The TV's channel dial goes through these, in this order."),
+    ...list.map((ch, i) => el("div", { class: "card" },
+      el("div", { class: "row" }, el("label", {}, `Channel ${i + 1}`),
+        field(i, "name", "Name (optional)", { maxLength: CHANNEL_NAME_MAX }),
+        el("button", { class: "icon", title: "Move up", ariaLabel: "Move up", disabled: i === 0,
           onclick: () => move(i, -1) }, "↑"),
-        el("button", { class: "icon", title: "Move down", disabled: i === list.length - 1,
-          onclick: () => move(i, 1) }, "↓"),
-        el("button", { class: "icon", title: "Remove channel",
-          onclick: () => { list.splice(i, 1); changed(); } }, "✕")),
-      el("div", { class: "top", style: "margin-top: 6px" },
-        field(i, "link", "https://...", { class: "grow" }),
+        el("button", { class: "icon", title: "Move down", ariaLabel: "Move down",
+          disabled: i === list.length - 1, onclick: () => move(i, 1) }, "↓"),
+        el("button", { class: "icon", title: "Remove", ariaLabel: "Remove", onclick: () => {
+          list.splice(i, 1);
+          changed();
+          toast("Channel removed.");
+        } }, "✕")),
+      el("div", { class: "row" },
+        field(i, "link", "https://...", { ariaLabel: `Channel ${i + 1}'s link` }),
         el("button", { title: "Opens it in a window, to sign in or to find a page",
           onclick: () => openSite(list[i].link) }, "Open / sign in")))),
-    el("div", { class: "add", style: "flex-wrap: wrap" },
+    el("h2", {}, "Add a channel"),
+    el("div", { class: "wrap" },
       CHANNEL_KINDS.map(([text, name, link]) => el("button", { onclick: () => {
         list.push({ name, link });
         changed();
@@ -1714,105 +2133,91 @@ function paneChannels() {
         input.focus();
         input.setSelectionRange(link.length, link.length);
       } }, text))),
-    el("h2", {}, "Which links work"),
-    el("p", {}, "YouTube itself (its front page, to pick a video), YouTube videos and playlists, "
-      + "Twitch and Kick channels, and the page of any other site that plays video, copied from the browser's address bar."),
-    el("p", {}, "Sites that need an account (YouTube TV, for one): press Open / sign in, sign "
-      + "in there once, and the TV is signed in too. That window can also find the page you "
-      + "want and copy its link."),
+    fold("links", "Which links work, and signing in", !list.length,
+      el("p", {}, "YouTube's front page (to pick a video on the TV), YouTube videos and "
+        + "playlists, Twitch and Kick channels, and the page of any other site that plays "
+        + "video, copied from your browser's address bar."),
+      el("p", {}, "For sites that need an account, such as YouTube TV, press Open / sign in "
+        + "and sign in there once; the TV is then signed in too. That window can also find "
+        + "the page you want and copy its link.")),
   ];
+}
+
+// ---- Discord tab ----
+
+function secretField(label, get, set, help) {
+  const input = el("input", { type: showSecrets ? "text" : "password", value: get(),
+    autocomplete: "off",
+    spellcheck: false, oninput: (e) => { set(e.target.value); changed(false); } });
+  return el("div", { class: "field" }, el("label", {}, label), input,
+    help ? el("div", { class: "note" }, help) : null);
 }
 
 function paneDiscord() {
   const d = model.discord;
-  const out = [
-    checkbox("Use Discord", "Shows your call, notifications, a server's channels and friends.",
-      () => model.discordOn, (v) => { model.discordOn = v; }),
-  ];
-  if (!model.discordOn) return out;
-  out.push(...missingWidget("discord", "a Discord widget", "top-right"));
-  out.push(
-    el("h2", {}, "Your Discord application"),
-    el("p", {}, "Make one at discord.com/developers. Its OAuth2 page has the client id and secret; "
-      + 'add the redirect "http://localhost" there too. Discord asks you to approve '
-      + "Wallflex the first time."),
-    textField("Client id", () => d.client_id, (v) => { d.client_id = v; },
-      null, "123456789012345678"),
-    secretField("Client secret", () => d.client_secret, (v) => { d.client_secret = v; }),
-    textField("Redirect", () => d.redirect_uri, (v) => { d.redirect_uri = v; },
-      "Leave empty for http://localhost.", "http://localhost"),
-    el("h2", {}, "Bot (optional)"),
-    el("p", {}, "For who's online and the FRIENDS page: the application's bot token, with the "
-      + "Presence and Server Members intents turned on."),
-    secretField("Bot token", () => d.bot_token, (v) => { d.bot_token = v; }),
-    el("div", { class: "field" }, el("label", {}, "Friends' user ids, one per line"),
-      el("textarea", { value: d.friends.join("\n"), spellcheck: false,
-        oninput: (e) => {
-          d.friends = e.target.value.split(/\s+/).filter(Boolean);
-          changed(false);
-        } })),
+  const use = checkbox("Use Discord",
+    "Shows your call, notifications, a server's channels and friends.",
+    () => model.discordOn, (v) => { model.discordOn = v; });
+  if (!model.discordOn) return [use];
+  return [
+    use,
+    missingWidget("discord", "Discord widget"),
+    el("h2", {}, "Connect it"),
+    el("ol", { class: "steps" },
+      el("li", {}, "Open ", el("a", { href: "https://discord.com/developers/applications",
+        target: "_blank", rel: "noreferrer" }, "Discord's developer page"),
+        " and make a New Application. Any name will do."),
+      el("li", {}, "On its OAuth2 page, add the redirect ", el("code", {}, "http://localhost"),
+        " and save."),
+      el("li", {}, "Copy the client id and secret from that page to here.",
+        textField("Client id", () => d.client_id, (v) => { d.client_id = v; },
+          null, "123456789012345678"),
+        secretField("Client secret", () => d.client_secret, (v) => { d.client_secret = v; })),
+      el("li", {}, "Save. Discord then asks you to approve Wallflex, once.")),
     el("label", { class: "check" },
       el("input", { type: "checkbox", checked: showSecrets,
         onchange: (e) => { showSecrets = e.target.checked; renderPane(); } }),
-      el("span", {}, "Show the secret and token")),
-  );
-  return out;
+      el("span", {}, "Show the secret", d.bot_token || folds.bot ? " and token" : "")),
+    fold("bot", "Friends and who's online (optional)", !!(d.bot_token || d.friends.length),
+      el("p", {}, "Needs a bot: on the application's Bot page, turn on the Presence and Server "
+        + "Members intents, then copy its token. The bot has to be in a server with them."),
+      secretField("Bot token", () => d.bot_token, (v) => { d.bot_token = v; }),
+      el("div", { class: "field" }, el("label", {}, "Friends' user ids, one per line"),
+        el("textarea", { value: d.friends.join("\n"), spellcheck: false,
+          oninput: (e) => {
+            d.friends = e.target.value.split(/\s+/).filter(Boolean);
+            changed(false);
+          } }))),
+    fold("redirect", "Different redirect", !!d.redirect_uri,
+      textField("Redirect", () => d.redirect_uri, (v) => { d.redirect_uri = v; },
+        "Leave empty for http://localhost.", "http://localhost")),
+  ];
 }
 
+// ---- General tab ----
+
 function paneGeneral() {
-  const hex = el("input", { type: "text", value: model.background, maxLength: 7,
-    style: "width: 90px",
-    onchange: (e) => {
-      const v = e.target.value.trim().toUpperCase();
-      if (/^#?[0-9A-F]{6}$/.test(v)) model.background = v.startsWith("#") ? v : "#" + v;
-      changed();
-    } });
-  const bg = (transparent, label, help) => el("label", { class: "check" },
-    el("input", { type: "radio", name: "bg", checked: model.transparent === transparent,
-      onchange: () => { model.transparent = transparent; changed(); } }),
-    el("span", {}, label, el("small", {}, help)));
-  const perf = (value, label, help) => el("label", { class: "check" },
-    el("input", { type: "radio", name: "perf", checked: model.performance === value,
-      onchange: () => { model.performance = value; changed(); } }),
-    el("span", {}, label, el("small", {}, help)));
+  const perf = (value, label, help) => radio("perf", model.performance === value,
+    () => { model.performance = value; }, label, help);
   return [
-    el("h2", {}, "Background"),
-    el("p", {}, "What's behind the widgets. Each layout can choose its own."),
-    bg(false, "A colour", "In place of the Windows wallpaper."),
-    el("div", { class: "row", style: "margin-left: 24px" },
-      el("input", { type: "color", value: model.background.toLowerCase(),
-        oninput: (e) => {
-          model.background = e.target.value.toUpperCase();
-          hex.value = model.background;
-          changed(false);
-        } }),
-      hex),
-    bg(true, "Transparent", "The Windows wallpaper shows through around the widgets."),
-    el("h2", {}, "Picture"),
-    el("p", {}, "Shown on every monitor, over the background, unless a layout picks "
-      + "its own or none. JPEG, PNG, BMP, GIF or TIFF. Browse… imports pictures into "
-      + "your library and picks from it."),
-    ...pictureFields("Picture file (empty for none)",
-      () => model.image, (v) => { model.image = v; },
-      () => model.image_fit, (v) => { model.image_fit = v; }, FITS),
-    el("h2", {}, "Performance"),
-    perf("smooth", "Smooth", "Glides and the visualizer at up to 60 frames a second until the "
-      + "PC's CPU or RAM is 90% used, then light."),
-    perf("light", "Light", "No glides, readings once a second, a slower visualizer: "
-      + "as light as it gets."),
-    el("p", {}, "Either way Wallflex keeps itself under 120 MB of memory."),
+    el("h2", {}, "Animation"),
+    perf("smooth", "Smooth", "Everything glides, up to 60 frames a second. It eases off by "
+      + "itself while the PC is very busy."),
+    perf("light", "Light", "No gliding, readings once a second and a slower visualizer, to use "
+      + "as little of the PC as possible."),
+    el("h2", {}, "Start again"),
+    el("p", {}, "Puts Wallflex's own settings here in place of yours. Nothing changes on the "
+      + "desktop until you save."),
+    el("button", { onclick: () => {
+      model = fromConfig(defaults);
+      selected.widget = -1;
+      changed();
+      toast("Settings reset, not saved yet.");
+    } }, "Reset to defaults"),
     el("h2", {}, "Settings file"),
     el("p", {}, el("code", {}, filePath)),
-    el("p", {}, "Saved changes show about a second later while Wallflex is running."),
-    el("button", { onclick: () => {
-      const ask = "Replace these settings with Wallflex's defaults? "
-        + "Nothing is saved until you press Save.";
-      if (confirm(ask)) {
-        model = fromConfig(defaults);
-        select(0, -1, false);
-        changed();
-      }
-    } }, "Reset to defaults"),
+    el("p", {}, "Saving shows on the desktop about a second later, and keeps the previous "
+      + "file as config.toml.bak."),
   ];
 }
 
@@ -1820,36 +2225,113 @@ function clamp(v, lo, hi, fallback) {
   return Number.isFinite(v) ? Math.min(Math.max(v, lo), hi) : fallback;
 }
 
-/** Updates the x/y boxes and anchor of a widget row during a drag. */
-function updateWidgetFields(li, wi) {
-  const w = model.layouts[li].widgets[wi];
-  for (const axis of ["x", "y"]) {
-    const input = document.querySelector(`[data-field="${li}-${wi}-${axis}"]`);
-    if (input) input.value = w[axis];
-  }
-}
-
 // ---- Selection, changes, saving ----
 
 let filePath = "";
 
+/** Selects a widget (or none, -1) of layout `li`, and a monitor using it. */
 function select(li, wi, rerender = true) {
   selected = { layout: li, widget: wi };
+  if (li >= 0 && (selMon < 0 || layoutOf(info.monitors[selMon]) !== li)) {
+    selMon = info.monitors.findIndex((m) => layoutOf(m) === li);
+  }
   if (rerender) render();
 }
 
+/** Shows monitor `mi` on the Widgets or Background tab. */
+function pickMonitor(mi) {
+  if (tab !== "background") tab = "widgets";
+  bgAll = false;
+  selMon = mi;
+  select(layoutOf(info.monitors[mi]), -1);
+}
+
+/** Keeps the selection on something that exists, after any change. */
+function settleSelection() {
+  if (selMon < 0 && selected.layout >= model.layouts.length) selMon = 0;
+  if (selMon < 0) {
+    selMon = info.monitors.findIndex((m) => layoutOf(m) === selected.layout);
+  }
+  if (selMon >= 0) {
+    const mon = info.monitors[selMon];
+    const li = mon ? layoutOf(mon) : Math.min(0, model.layouts.length - 1);
+    if (li !== selected.layout) selected = { layout: li, widget: -1 };
+  }
+  const widgets = model.layouts[selected.layout]?.widgets || [];
+  if (selected.widget >= widgets.length) selected.widget = -1;
+}
+
 function render() {
+  settleSelection();
   renderDesk();
   renderPane();
   updateStatus();
+}
+
+// ---- Undo ----
+
+/** Earlier and undone settings, as JSON, and the settings now. */
+let past = [], future = [], present = "";
+let recordTimer = 0;
+
+/** Starts the history again, from the settings just loaded. */
+function forgetHistory() {
+  clearTimeout(recordTimer);
+  past = [];
+  future = [];
+  present = JSON.stringify(model);
+}
+
+/** Notes the settings as they are now, if they changed. */
+function record() {
+  clearTimeout(recordTimer);
+  const now = JSON.stringify(model);
+  if (now === present) return;
+  past.push(present);
+  if (past.length > UNDO_MAX) past.shift();
+  future = [];
+  present = now;
+}
+
+/** Goes one change back, or forward again. */
+function step(back) {
+  if (!model) return;
+  record();
+  const from = back ? past : future, to = back ? future : past;
+  if (!from.length) return;
+  to.push(present);
+  present = from.pop();
+  model = JSON.parse(present);
+  hideToast();
+  changed();
+}
+
+let toastTimer = 0;
+
+/** Says what just happened, with a button to undo it. */
+function toast(text) {
+  $("toast").replaceChildren(text,
+    el("button", { class: "link", onclick: () => step(true) }, "Undo"));
+  $("toast").classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, TOAST_MS);
+}
+
+function hideToast() {
+  $("toast").classList.remove("show");
 }
 
 let checkTimer = 0, previewTimer = 0;
 
 /** Something changed: redraw, then check the result and refresh previews. */
 function changed(full = true) {
-  if (full) render();
-  else { renderDesk(); updateStatus(); }
+  if (full) { record(); render(); }
+  else {
+    clearTimeout(recordTimer);
+    recordTimer = setTimeout(() => { record(); updateStatus(); }, UNDO_PAUSE_MS);
+    renderDesk();
+    updateStatus();
+  }
   clearTimeout(checkTimer);
   checkTimer = setTimeout(check, CHECK_DELAY_MS);
   schedulePreview();
@@ -1864,15 +2346,19 @@ function updateStatus() {
   const dirty = isDirty();
   $("save").disabled = !dirty || saving;
   $("revert").disabled = !dirty || saving;
+  $("undo").disabled = !past.length && JSON.stringify(model) === present;
+  $("redo").disabled = !future.length;
   s.className = "status" + (problem ? " bad" : dirty ? " dirty" : "");
-  s.textContent = saving ? "Saving…" : problem ? "Wallflex won't accept this yet"
+  s.textContent = saving ? "Saving…" : problem ? "Something needs fixing"
     : dirty ? "Unsaved changes" : "Saved";
 }
 
-function banner(text, kind = "bad") {
+/** Shows a message under the header, with buttons: [text, what it does]. */
+function banner(text, kind = "bad", buttons = []) {
   const b = $("banner");
   b.className = text ? `show ${kind}` : "";
-  b.textContent = text || "";
+  b.replaceChildren(text || "",
+    ...buttons.map(([label, onclick]) => el("button", { onclick }, label)));
 }
 
 async function check() {
@@ -1895,7 +2381,7 @@ async function save() {
   updateStatus();
   const text = toToml(model);
   try {
-    // No stamp after a conflict: the next save replaces the file.
+    // No stamp after "Keep mine": this save replaces the file.
     const res = await api("/api/save", text,
       stamp == null ? {} : { "X-Wallflex-Stamp": stamp });
     const out = await res.json();
@@ -1905,9 +2391,10 @@ async function save() {
       problem = null;
       banner("");
     } else if (res.status === 409) {
-      banner(out.error + " Reload this window to see those changes (yours will be lost), "
-        + "or save again to replace them.", "warn");
-      stamp = null;
+      banner(out.error, "warn", [
+        ["Keep mine", () => { stamp = null; save(); }],
+        ["Load those (mine are lost)", () => load().catch((e) => banner(e.message))],
+      ]);
       problem = null;
     } else {
       problem = out.error;
@@ -1921,16 +2408,17 @@ async function save() {
 }
 
 async function revert() {
-  if (!confirm("Undo all changes since the last save?")) return;
+  if (!confirm("Go back to the last save? Your changes since then are lost.")) return;
   await load();
 }
 
 // ---- Previews ----
 
 function schedulePreview() {
-  const key = JSON.stringify([model.transparent || model.background, model.panel,
-    model.layouts.flatMap((l) => l.widgets).filter((w) => w.kind === "visualizer")
-      .map((w) => w.style), model.network.seconds]);
+  // Every look is drawn at once, so choosing another needs no new pictures.
+  const { style, ...parts } = model.panel;
+  const key = JSON.stringify([parts, model.network.seconds, model.channels,
+    model.youtube.link]);
   if (key === previewKey) return;
   clearTimeout(previewTimer);
   previewTimer = setTimeout(() => refreshPreviews(key), PREVIEW_DELAY_MS);
@@ -1942,12 +2430,13 @@ async function refreshPreviews(key) {
   if (previewRunning) { previewAgain = key; return; }
   previewRunning = true;
   previewKey = key;
-  $("pstatus").innerHTML = '<span class="spin">◌</span> Drawing previews with live readings…';
+  $("pstatus").innerHTML = '<span class="spin">◌</span> Drawing previews…';
   try {
     const res = await (await api("/api/preview", toToml(model))).json();
     if (res.ok) {
       const next = {};
-      await Promise.all(res.images.map(async (name) => {
+      // One that can't be shown (an odd file name, say) is left out.
+      await Promise.allSettled(res.images.map(async (name) => {
         const blob = await (await api(`/api/preview/${name}.bmp`)).blob();
         const url = URL.createObjectURL(blob);
         const img = new Image();
@@ -1970,6 +2459,7 @@ async function refreshPreviews(key) {
   }
   previewRunning = false;
   renderDesk();
+  showPreviews();
   if (previewAgain && previewAgain !== previewKey) {
     const again = previewAgain;
     previewAgain = null;
@@ -2010,22 +2500,35 @@ async function load() {
   }
   const primary = info.monitors.find((m) => m.primary) || info.monitors[0];
   const li = primary ? layoutOf(primary) : 0;
+  selMon = primary ? info.monitors.indexOf(primary) : -1;
   select(Math.max(li, 0), -1, false);
+  forgetHistory();
   render();
   previewKey = "";
   schedulePreview();
 }
 
 for (const b of $("tabs").children) {
-  b.addEventListener("click", () => { tab = b.dataset.tab; renderPane(); });
+  b.addEventListener("click", () => {
+    // Again on the tab you're on goes back to its start.
+    if (tab === b.dataset.tab) selected.widget = -1;
+    tab = b.dataset.tab;
+    $("pane").scrollTop = 0;
+    render();
+  });
 }
-$("library").addEventListener("click", (e) => {
-  // Only the backdrop is the dialog itself; its content fills it.
-  if (e.target === $("library")) $("library").close();
-});
+for (const dialog of [$("library"), $("adder")]) {
+  dialog.addEventListener("click", (e) => {
+    // Only the backdrop is the dialog itself; its content fills it.
+    if (e.target === dialog) dialog.close();
+  });
+}
+$("undo").addEventListener("click", () => step(true));
+$("redo").addEventListener("click", () => step(false));
 $("save").addEventListener("click", save);
 $("revert").addEventListener("click", revert);
-addEventListener("resize", () => { if (model) renderDesk(); });
+// The window's size changed, or a message came or went above.
+new ResizeObserver(() => { if (model) renderDesk(); }).observe($("desk-wrap"));
 $("realsize").addEventListener("change", () => { if (model) renderDesk(); });
 addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
@@ -2033,19 +2536,33 @@ addEventListener("keydown", (e) => {
     save();
     return;
   }
+  if (!model || $("library").open || $("adder").open) return;
+  const box = document.activeElement;
+  const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(box?.tagName);
+  // A text box undoes its own typing.
+  const writing = typing && !["checkbox", "radio", "range", "color"].includes(box.type)
+    && box.tagName !== "SELECT";
+  const key = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && (key === "z" || key === "y")) {
+    if (writing) return;
+    e.preventDefault();
+    step(key === "z" && !e.shiftKey);
+    return;
+  }
+  if (typing || tab !== "widgets" || selected.widget < 0) return;
+  if (e.key === "Escape") { select(selected.layout, -1); return; }
+  if (e.key === "Delete") { removeWidget(selected.layout, selected.widget); return; }
   const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   const dir = arrows[e.key];
-  const tag = document.activeElement?.tagName;
-  const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(tag);
-  if (!dir || !model || selected.widget < 0 || typing || $("library").open) return;
+  if (!dir) return;
   const w = model.layouts[selected.layout]?.widgets[selected.widget];
   if (!w) return;
   e.preventDefault();
-  const step = e.shiftKey ? 10 : 1;
+  const by = e.shiftKey ? 10 : 1;
   const [h, v] = sides(w.anchor);
   // x and y count inward from end edges, so moving right shrinks x there.
-  w.x += dir[0] * step * (h === "end" ? -1 : 1);
-  w.y += dir[1] * step * (v === "end" ? -1 : 1);
+  w.x += dir[0] * by * (h === "end" ? -1 : 1);
+  w.y += dir[1] * by * (v === "end" ? -1 : 1);
   changed();
 });
 addEventListener("beforeunload", (e) => {

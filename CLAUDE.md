@@ -95,7 +95,16 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   app. Saving checks first, refuses if the file's stamp changed since
   loading (409), keeps `config.toml.bak` and swaps the file in by
   rename. The page heartbeats; the app exits ~4 s after the window
-  closes (5 min of silence otherwise). `ui.html` mirrors
+  closes (5 min of silence otherwise). The page never says "layout" or
+  "unit": it's organised by monitor (`selMon`; `sharedNote` splits or
+  copies a setup, `spareLayouts` are ones no monitor uses), and a
+  widget's options, `[panel]` and `[network]` included, are in its own
+  editor (`widgetEditor`). Undo is JSON snapshots of `model`
+  (`record`, `step`), so everything edited must go through `changed()`.
+  `renderPane` rebuilds the whole tab but waits while the mouse is
+  down on it and keeps the focus. Previews are see-through and cover
+  every look (`visualizer-<style>`, `youtube-<tv>`, `panel-<style>`),
+  so choosing one draws nothing new. `ui.html` mirrors
   `Anchor::place` and monitor matching in JS; drags re-pick the anchor
   by which third the widget's centre is in. It writes TOML itself
   (the user's comments are not kept). `POST /api/picture` (body: the
@@ -565,8 +574,9 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   time.
 - `--preview <h> <file> --widget discord` (or `discord-inbox`) draws
   the Discord widget with sample data and real downloaded avatars.
-  `--widget all` treats `<file>` as a folder and saves every widget
-  (`panel.bmp`, ..., `gpu1.bmp`; Discord without avatars).
+  `--widget all` treats `<file>` as a folder and saves every widget and
+  look, see-through (BMPs with alpha: `panel.bmp`, ..., `gpu1.bmp`,
+  `youtube-vintage.bmp`; Discord without avatars).
 - Discord credentials and the bot token live in `[discord]` in the
   config; the OAuth token is `discord-token.json` next to it. Never
   print or commit them.
