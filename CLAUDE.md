@@ -386,7 +386,8 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   it's on top: `YoutubeMute` (`YoutubeUi::unmuted` keeps the volume while
   `volume` is 0) and `YoutubeGuide`, the channel guide.
   `src/widgets/youtube/guide.rs` lays it out and draws it (paper from
-  `assets/guide/paper.svg`, rendered with `render-tv.ps1 paper guide`, or
+  `assets/guide/paper.svg`, rendered with `render-tv.ps1 paper guide`;
+  `skin.svg` beside it says which pixels `[youtube] hand` recolours; or
   a `pane` for TVs with `glow` buttons), in units of which the video is
   960 wide; `win32/guide.rs` is its window, topmost and per-pixel alpha
   like `search.rs`'s box, so the player is never touched. A picked

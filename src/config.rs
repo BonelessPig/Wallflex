@@ -66,6 +66,9 @@ pub struct Settings {
     pub lineup: Lineup,
     /// The TV round the `YouTube` widget's video, if any.
     pub tv: Option<skin::Choice>,
+    /// The skin of the hand that holds the channel guide, unless it's as
+    /// drawn.
+    pub hand: Option<Rgb>,
     /// The record and tape players the visualizers are, in the order of
     /// [`Widget::Visualizer`]'s numbers, from 1.
     pub players: Vec<skin::Choice>,
@@ -425,6 +428,7 @@ impl Default for Settings {
             parts: Parts::default(),
             lineup: Lineup::default(),
             tv: Some(tv::default_choice()),
+            hand: None,
             players: Vec::new(),
             controls: Controls::default(),
             monitor: None,
@@ -506,6 +510,8 @@ struct RawYoutube {
     link: Option<String>,
     /// The TV round the video, or `"none"`.
     tv: Option<String>,
+    /// The skin colour of the hand with the channel guide.
+    hand: Option<String>,
 }
 
 /// `[panel]` as written: which parts show (all if left out).
@@ -709,6 +715,8 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
     };
     let (link, tv) = parse_youtube(raw.youtube.as_ref())
         .map_err(|e| ConfigError(format!("youtube: {e}")))?;
+    let hand = parse_hand(raw.youtube.as_ref())
+        .map_err(|e| ConfigError(format!("youtube: {e}")))?;
     let channels = (1_u32..)
         .zip(raw.channel)
         .map(|(number, channel)| {
@@ -728,6 +736,7 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
         parts,
         lineup: Lineup { link, channels },
         tv,
+        hand,
         players: looks.players,
         controls,
         monitor,
@@ -857,6 +866,16 @@ fn parse_youtube(
         }
     };
     Ok((link, tv))
+}
+
+/// Reads `[youtube] hand`, if given.
+fn parse_hand(raw: Option<&RawYoutube>) -> Result<Option<Rgb>, String> {
+    let Some(color) = raw.and_then(|r| r.hand.as_ref()) else {
+        return Ok(None);
+    };
+    Rgb::from_hex(color.trim())
+        .map(Some)
+        .ok_or_else(|| format!("hand: '{color}' isn't #RRGGBB"))
 }
 
 /// Default redirect URI, as `DiscordBridge`'s setup guide registers.
@@ -1550,6 +1569,16 @@ x = 5";
         assert_eq!(tv("[youtube]\ntv = \"vintage\""), Ok(Some(vintage)));
         assert_eq!(tv("[youtube]\ntv = \"none\""), Ok(None));
         assert!(tv("[youtube]\ntv = \"../x\"").is_err());
+    }
+
+    #[test]
+    fn reads_the_hands_color() {
+        let hand =
+            |text: &str| parse(&format!("[youtube]\n{text}")).map(|s| s.hand);
+        assert_eq!(hand(""), Ok(None));
+        let color = Rgb::from_hex("8D5A3B");
+        assert_eq!(hand("hand = \"#8D5A3B\""), Ok(color));
+        assert!(hand("hand = \"brown\"").is_err());
     }
 
     #[test]

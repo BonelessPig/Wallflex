@@ -39,7 +39,8 @@ pub enum Hold {
 }
 
 pub use youtube::guide::{
-    Guide, PAPER as GUIDE_PAPER, Spot as GuideSpot, VIDEO as VIDEO_UNITS,
+    Guide, PAPER as GUIDE_PAPER, SKIN as GUIDE_SKIN, Spot as GuideSpot,
+    VIDEO as VIDEO_UNITS, color_hand,
 };
 use youtube::power::{Power, draw_tube};
 pub use youtube::{

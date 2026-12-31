@@ -2286,7 +2286,8 @@ fn switch_guide(state: &mut State, tv: usize) {
         tv,
     };
     let slides = current_level_of(state.governor.as_ref()) != Level::Light;
-    if let Err(error) = guide::open(guide, video, notify, slides) {
+    let look = (slides, state.settings.hand);
+    if let Err(error) = guide::open(guide, video, notify, look) {
         log!("can't open the channel guide: {error}");
     }
 }

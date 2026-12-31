@@ -6,12 +6,21 @@
 use super::{CAP_HALF, Pen, YoutubeUi, draw_mark, fit, middle};
 use crate::canvas::{Area, Canvas, Paint};
 use crate::color::Rgb;
+use crate::image::Image;
 use crate::logo::Logo;
 use crate::tv::Buttons;
 use crate::widgets::{Align, INK, Label, pane};
 
 /// The paper and the hand holding it.
 pub const PAPER: &[u8] = include_bytes!("../../../assets/guide/paper.png");
+/// Which parts of that are skin: from black, none, to white, all.
+pub const SKIN: &[u8] = include_bytes!("../../../assets/guide/skin.png");
+/// The skin's colour as drawn, between its light and its shade.
+const DRAWN_SKIN: Rgb = Rgb {
+    r: 0xd9,
+    g: 0xa0,
+    b: 0x78,
+};
 /// How wide the video is in the guide's units.
 pub const VIDEO: f64 = 960.0;
 /// The paper's size with the hand, and the pane of glass's.
@@ -282,7 +291,7 @@ impl Guide {
         &self,
         canvas: &mut Canvas<'_>,
         scale: f64,
-        paper: Option<&crate::image::Image>,
+        paper: Option<&Image>,
     ) -> Vec<Label> {
         let mut pen = Pen {
             canvas,
@@ -429,6 +438,36 @@ impl Guide {
     }
 }
 
+/// Changes the colour of the hand on `paper` to `color`, where `skin`
+/// (the same size) says. Its light and shade stay in proportion.
+pub fn color_hand(paper: &mut Image, skin: &Image, color: Rgb) {
+    let whole = u32::from(u8::MAX);
+    let from = [DRAWN_SKIN.b, DRAWN_SKIN.g, DRAWN_SKIN.r].map(u32::from);
+    let to = [color.b, color.g, color.r].map(u32::from);
+    for (pixel, part) in paper.pixels.iter_mut().zip(&skin.pixels) {
+        let [part, ..] = part.to_le_bytes().map(u32::from);
+        if part == 0 {
+            continue;
+        }
+        let [blue, green, red, alpha] = pixel.to_le_bytes();
+        let mut channels = [blue, green, red];
+        let ends = from.into_iter().zip(to);
+        for (channel, (from, to)) in channels.iter_mut().zip(ends) {
+            // `part` of the way from 1 to `to / from`, times the channel.
+            let kept = from.saturating_mul(whole.saturating_sub(part));
+            let share = to.saturating_mul(part).saturating_add(kept);
+            let new = u32::from(*channel)
+                .saturating_mul(share)
+                .checked_div(from.saturating_mul(whole))
+                .unwrap_or(0);
+            // Premultiplied: no channel is above the alpha.
+            *channel = u8::try_from(new).unwrap_or(u8::MAX).min(alpha);
+        }
+        let [blue, green, red] = channels;
+        *pixel = u32::from_le_bytes([blue, green, red, alpha]);
+    }
+}
+
 /// Rings a row in red pen, as people did in their TV guides.
 fn draw_ring(pen: &mut Pen<'_, '_>, row: Area) {
     let (x, y) = middle(row);
@@ -451,13 +490,33 @@ fn draw_ring(pen: &mut Pen<'_, '_>, row: Area) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Guide, Logo, Look, Spot};
+    use super::{DRAWN_SKIN, Guide, Image, Logo, Look, Spot, color_hand};
     use crate::canvas::Canvas;
+    use crate::color::Rgb;
 
     /// A guide with this many channels.
     fn guide(look: Look, count: usize, on: Option<usize>) -> Guide {
         let channel = |at| (format!("CHANNEL {at}"), Logo::Letter('C'));
         Guide::new(look, (0..count).map(channel).collect(), on)
+    }
+
+    #[test]
+    fn colors_only_the_skin() {
+        let image = |pixels: [u32; 3]| Image {
+            width: 3,
+            height: 1,
+            pixels: pixels.to_vec(),
+        };
+        let drawn = image([0xFF_D9_A0_78, 0xFF_D9_A0_78, 0x80_80_70_50]);
+        let skin = image([0xFF_00_00_00, 0xFF_FF_FF_FF, 0xFF_FF_FF_FF]);
+        let mut same = drawn.clone();
+        color_hand(&mut same, &skin, DRAWN_SKIN);
+        assert_eq!(same.pixels, drawn.pixels);
+        let mut white = drawn.clone();
+        let (r, g, b) = (0xFF, 0xFF, 0xFF);
+        color_hand(&mut white, &skin, Rgb { r, g, b });
+        let expected = [0xFF_D9_A0_78, 0xFF_FF_FF_FF, 0x80_80_80_80];
+        assert_eq!(white.pixels, expected, "never past the alpha");
     }
 
     #[test]

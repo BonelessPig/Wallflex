@@ -28,7 +28,8 @@ patch number (0.x.**y**) for fixes only.
 - A channel guide: click the middle of the TV's channel dial and pick a
   channel from the list, while what's on plays on. On the vintage TV a
   hand holds up a printed guide with the current channel ringed in red;
-  on the hologram it's a see-through pane over the video.
+  on the hologram it's a see-through pane over the video. You can choose
+  the hand's skin colour in the settings (`[youtube] hand`).
 - Click the middle of the volume dial to mute the TV, and again to unmute
   it.
 - Mirror, a channel every TV gets when there's more than one: it shows

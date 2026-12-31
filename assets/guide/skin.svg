@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="810" height="1350"
+  viewBox="0 0 540 900">
+  <!-- Which parts of paper.svg are skin, for changing its colour: white is
+       all of it, grey partly (the nail), black none. Its shapes are the
+       same ones, so change both together. -->
+  <rect width="540" height="900" fill="#000"/>
+  <g transform="translate(-52 0)">
+    <path d="M318 610 C316 668 330 706 352 736 C364 754 370 768 374 792
+      L508 774 C506 742 516 716 522 690 C528 660 520 630 508 610 Z" fill="#fff"/>
+    <path d="M358 786 Q436 764 524 758 L532 784 Q440 790 362 814 Z" fill="#000"/>
+  </g>
+  <path d="M40 36 Q250 26 474 32 Q480 340 474 646 Q250 640 38 648
+    Q34 340 40 36 Z" fill="#000"/>
+  <g transform="translate(-52 0)">
+    <path d="M319 668 C318 640 326 622 334 600 C338 586 338 572 346 558
+    C354 543 376 538 390 548 C404 558 406 576 402 596
+    C397 622 404 648 418 676 C428 698 430 716 424 734
+    C396 748 362 742 344 724 C328 708 319 690 319 668 Z" fill="#fff"/>
+    <path d="M358 588 C354 570 360 553 374 552 C389 552 394 568 390 588
+    C382 596 366 596 358 588 Z" fill="#8c8c8c"/>
+  </g>
+</svg>

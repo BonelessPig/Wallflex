@@ -28,6 +28,7 @@ use windows::core::{PCWSTR, w};
 
 use super::paint::{Sheet, round_px};
 use super::{images, monitors, search, struct_size};
+use crate::color::Rgb;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::log;
@@ -91,7 +92,8 @@ thread_local! {
 }
 
 /// Opens `guide` over the TV whose video is at `video` (desktop pixels),
-/// instead of any open one. It `slides` in, or is there at once.
+/// instead of any open one. It `slides` in, or is there at once. `skin` is
+/// the colour of the hand holding it, unless it's as drawn.
 ///
 /// # Errors
 ///
@@ -100,7 +102,7 @@ pub fn open(
     guide: Guide,
     video: Rect,
     notify: Notify,
-    slides: bool,
+    (slides, skin): (bool, Option<Rgb>),
 ) -> Result<(), String> {
     if let Some(hwnd) = with_open(|open| open.hwnd) {
         destroy(hwnd);
@@ -109,10 +111,8 @@ pub fn open(
     let place = place(&guide, video, scale);
     let paper = if guide.is_paper() {
         let size = |pixels: i32| u32::try_from(pixels).unwrap_or(1);
-        Some(images::load_paper((
-            size(place.width()),
-            size(place.height()),
-        ))?)
+        let size = (size(place.width()), size(place.height()));
+        Some(images::load_paper(size, skin)?)
     } else {
         None
     };

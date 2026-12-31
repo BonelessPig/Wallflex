@@ -25,6 +25,7 @@ use windows::core::Interface;
 
 use super::http;
 use super::wallpaper::Com;
+use crate::color::Rgb;
 use crate::crt::{self, Monitor};
 use crate::deck::{self, Deck};
 use crate::discord::rpc::deadline;
@@ -32,6 +33,7 @@ use crate::image::Image;
 use crate::log;
 use crate::skin::Choice;
 use crate::tv::{self, Tv};
+use crate::widgets;
 
 /// Hosts images may come from, and the size theirs are decoded at.
 /// Discord serves 64 px avatars; `YouTube`'s 480x360 thumbnails have
@@ -265,13 +267,22 @@ pub fn load_monitor(
     Ok(Monitor { spec, images })
 }
 
-/// The channel guide's paper and the hand that holds it, `size` pixels.
+/// The channel guide's paper and the hand that holds it, `size` pixels,
+/// the hand in the colour `skin` unless it's as drawn.
 ///
 /// # Errors
 ///
 /// Why it can't be decoded.
-pub fn load_paper(size: (u32, u32)) -> Result<Image, String> {
-    decode_look(crate::widgets::GUIDE_PAPER, size)
+pub fn load_paper(
+    size: (u32, u32),
+    skin: Option<Rgb>,
+) -> Result<Image, String> {
+    let mut paper = decode_look(widgets::GUIDE_PAPER, size)?;
+    if let Some(color) = skin {
+        let skin = decode_look(widgets::GUIDE_SKIN, size)?;
+        widgets::color_hand(&mut paper, &skin, color);
+    }
+    Ok(paper)
 }
 
 /// Decodes a widget's look (`crate::skin`) at `size`.

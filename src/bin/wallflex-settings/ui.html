@@ -211,6 +211,9 @@ input[type=checkbox], input[type=radio], input[type=range] {
 .pic img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .item .pic { width: 60px; height: 44px; padding: 3px; }
 .item .pic img { height: 38px; }
+.tones { display: flex; gap: 8px; margin: 8px 0; }
+.tones button { width: 34px; height: 34px; padding: 0; border-radius: 50%; }
+.tones button.on { outline: 2px solid var(--accent); outline-offset: 2px; }
 .looks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .looks button {
   padding: 4px; display: flex; flex-direction: column; gap: 4px;
@@ -567,7 +570,8 @@ function fromConfig(c) {
     wind: c.visualizer?.wind ?? WIND_DEFAULT,
     stop: c.visualizer?.stop ?? STOP_DEFAULT,
     channels: (c.channel || []).map((ch) => ({ name: ch.name ?? "", link: ch.link ?? "" })),
-    youtube: { link: c.youtube?.link ?? "", tv: c.youtube?.tv ?? TV_DEFAULT },
+    youtube: { link: c.youtube?.link ?? "", tv: c.youtube?.tv ?? TV_DEFAULT,
+      hand: handColor(c.youtube?.hand) },
     discordOn: !!d,
     discord: {
       client_id: d?.client_id ?? "", client_secret: d?.client_secret ?? "",
@@ -637,6 +641,7 @@ function toToml(m) {
   const yt = [];
   if (m.youtube.link.trim()) yt.push(`link = ${str(m.youtube.link.trim())}`);
   if (m.youtube.tv !== TV_DEFAULT) yt.push(`tv = ${str(m.youtube.tv)}`);
+  if (m.youtube.hand !== HAND_DEFAULT) yt.push(`hand = ${str(m.youtube.hand)}`);
   if (yt.length) out.push("", "[youtube]", ...yt);
   for (const ch of m.channels) {
     out.push("", "[[channel]]");
@@ -1980,6 +1985,33 @@ function buttonFields(w) {
   ];
 }
 
+/** The skin of the hand that holds the channel guide: as drawn, and the
+ *  tones offered, light to dark. */
+const HAND_DEFAULT = "#D9A078";
+const HAND_TONES = [["Very light", "#F3CFB3"], ["Light", "#E6B591"], ["Medium", HAND_DEFAULT],
+  ["Tan", "#B97F57"], ["Brown", "#8D5A3B"], ["Dark brown", "#5B3826"]];
+
+/** A colour from the settings file as the page writes it. */
+function handColor(text) {
+  const hex = (text ?? "").trim().replace(/^#/, "").toUpperCase();
+  return /^[0-9A-F]{6}$/.test(hex) ? `#${hex}` : HAND_DEFAULT;
+}
+
+/** The hand's skin colour, for TVs whose guide a hand holds up. */
+function handFields() {
+  if (!(info.tvs || []).find((t) => t.name === model.youtube.tv)?.hand) return [];
+  const now = model.youtube.hand;
+  return [
+    el("h2", {}, "Hand holding the channel guide"),
+    el("p", {}, "Click the middle of the TV's channel dial to see it."),
+    el("div", { class: "tones" }, HAND_TONES.map(([name, color]) =>
+      el("button", { class: color === now ? "on" : "", title: name, ariaLabel: name,
+        ariaPressed: String(color === now), style: `background: ${color}`,
+        onclick: () => { model.youtube.hand = color; changed(); } }))),
+    colorField(() => model.youtube.hand, (v) => { model.youtube.hand = v; }),
+  ];
+}
+
 function tvFields(w) {
   const n = model.channels.length;
   return [
@@ -1993,7 +2025,8 @@ function tvFields(w) {
     textField("Start with this link instead of the first channel (optional)",
       () => model.youtube.link, (v) => { model.youtube.link = v; }, null,
       "https://www.youtube.com/watch?v=..."),
-  ];
+    handFields(),
+  ].flat();
 }
 
 function discordNote() {
@@ -2328,7 +2361,7 @@ const SCENE_NAME_MAX = 60;
 function sceneToml(m) {
   return toToml({ ...m, performance: "smooth", channels: [], discordOn: false,
     wind: WIND_DEFAULT, stop: STOP_DEFAULT,
-    youtube: { link: "", tv: m.youtube.tv },
+    youtube: { link: "", tv: m.youtube.tv, hand: HAND_DEFAULT },
     network: { seconds: m.network.seconds, max_mbps: null } });
 }
 
@@ -2338,7 +2371,7 @@ function withScene(m, scene) {
   return { ...look, performance: m.performance, channels: m.channels,
     discordOn: m.discordOn, discord: m.discord,
     wind: m.wind, stop: m.stop,
-    youtube: { link: m.youtube.link, tv: look.youtube.tv },
+    youtube: { link: m.youtube.link, tv: look.youtube.tv, hand: m.youtube.hand },
     network: { seconds: look.network.seconds, max_mbps: m.network.max_mbps } };
 }
 

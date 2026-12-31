@@ -243,6 +243,8 @@ fn info(options: &Options) -> serde_json::Value {
                 "label": spec.label,
                 "size": [width, height],
                 "row": spec.controls(1).is_none(),
+                "hand": spec.dials(1).0.is_some()
+                    && spec.buttons != tv::Buttons::Glow,
             })
         })
         .collect();

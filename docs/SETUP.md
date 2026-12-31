@@ -363,6 +363,10 @@ one, a glowing pane above a projector; the settings app has both under
 the TV's **Look**. To have just the video, without the TV, add `tv = "none"` to
 `[youtube]`, or pick **Just the video** there.
 
+The hand that holds up the vintage TV's channel guide can have your skin
+colour: pick a tone, or any colour, among the TV's options in the
+settings app, or add `hand = "#8D5A3B"` to `[youtube]`.
+
 Until you click play, the widget is only a picture. An open video uses
 about 300 MB of memory. Behind other windows it plays on, but only the
 sound, which takes less.
