@@ -353,6 +353,9 @@ With `style = "book"` (**look** in the settings app) it's a leather book
 instead, to put on the desk or shelf of a wallpaper. The reader opens on
 the side of the monitor the book is on.
 
+The reader covers any widgets under it, pinned or not; they stay where
+the settings app shows them.
+
 - The window opens in the corner nearest the icon and hides when you
   click somewhere else, press Esc or click the icon again.
 - The guide fills the window. Its buttons hide behind the faint dot in

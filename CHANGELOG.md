@@ -196,8 +196,9 @@ patch number (0.x.**y**) for fixes only.
 ### Fixed
 
 - Widgets move to stay clear when the work area changes, such as when
-  the guides reader is pinned to a side or the taskbar moves; before,
-  they stayed put until Wallflex restarted.
+  the taskbar moves; before, they stayed put until Wallflex restarted.
+  The pinned guides reader covers widgets instead of moving them, so
+  they're always where the settings app shows them.
 - The installer now closes a running guides reader before upgrading or
   uninstalling; before, it only quit Wallflex and the reader blocked
   the update. `wallflex-reader --quit` closes a running reader.

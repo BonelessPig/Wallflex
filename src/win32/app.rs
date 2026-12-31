@@ -99,6 +99,11 @@ const POWER_TIMER: usize = 7;
 /// Timer for the frames of the TV's dials gliding and a new channel's
 /// logo; runs only while one is.
 const TUNING_TIMER: usize = 8;
+/// The one-shot timer after a work area change.
+const WORK_AREA_TIMER: usize = 9;
+/// How long after one to look: the guides reader takes its strip just
+/// before moving there, and only then can it be told from other bars.
+const WORK_AREA_MS: u32 = 300;
 
 /// Health checks to skip after a failed attempt, so a desktop that won't
 /// split is asked again every 30 seconds rather than every 5.
@@ -566,7 +571,7 @@ unsafe extern "system" fn controller_proc(
         }
         WM_SETTINGCHANGE => {
             if u32::try_from(wparam.0) == Ok(SPI_SETWORKAREA.0) {
-                on_work_area_change(hwnd);
+                schedule_work_area_change(hwnd);
             }
             return LRESULT(0);
         }
@@ -691,6 +696,12 @@ fn on_timer(hwnd: HWND, timer: usize) {
         FRAME_TIMER => on_frame(hwnd),
         VISUALIZER_TIMER => on_visualizer_frame(hwnd),
         WAKE_TIMER => check_cover(hwnd),
+        WORK_AREA_TIMER => {
+            // SAFETY: our own timer; failure only means it was already
+            // gone.
+            let _ = unsafe { KillTimer(Some(hwnd), WORK_AREA_TIMER) };
+            on_work_area_change(hwnd);
+        }
         POWER_TIMER => on_power_frame(hwnd),
         TUNING_TIMER => on_tuning_frame(hwnd),
         _ => {}
@@ -708,8 +719,15 @@ fn schedule_rebuild(hwnd: HWND, delay_ms: u32) {
     }
 }
 
-/// A monitor's work area changed (an app bar such as the guides reader
-/// docked or left, or the taskbar moved): moves the widgets to fit,
+/// Has [`on_work_area_change`] called in a moment.
+fn schedule_work_area_change(hwnd: HWND) {
+    // SAFETY: our own window; a missed timer only leaves the widgets where
+    // they are until the next change.
+    unsafe { SetTimer(Some(hwnd), WORK_AREA_TIMER, WORK_AREA_MS, None) };
+}
+
+/// A monitor's work area changed (an app bar docked or left, or the
+/// taskbar moved): moves the widgets to fit,
 /// without a rebuild. If the monitors themselves changed, rebuilds.
 fn on_work_area_change(hwnd: HWND) {
     let monitors = monitors::list();

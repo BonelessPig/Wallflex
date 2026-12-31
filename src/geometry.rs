@@ -97,6 +97,26 @@ impl Rect {
         }
     }
 
+    /// This work area with the strip that `pane`, docked against one of
+    /// its sides, took from it given back. Unchanged if `pane` isn't
+    /// docked there.
+    pub fn with_strip_of(self, pane: Self) -> Self {
+        let beside = pane.top < self.bottom && pane.bottom > self.top;
+        if beside && pane.left == self.right {
+            Self {
+                right: pane.right,
+                ..self
+            }
+        } else if beside && pane.right == self.left {
+            Self {
+                left: pane.left,
+                ..self
+            }
+        } else {
+            self
+        }
+    }
+
     /// The smallest rectangle holding both.
     pub fn union(self, other: Self) -> Self {
         Self {
@@ -224,5 +244,26 @@ mod tests {
     #[test]
     fn finds_the_middle() {
         assert_eq!(UPPER.center(), Point { x: 1946, y: -720 });
+    }
+
+    #[test]
+    fn gives_back_a_docked_strip() {
+        let rect = |left, right| Rect {
+            left,
+            top: 0,
+            right,
+            bottom: 100,
+        };
+        let whole = rect(0, 400);
+        assert_eq!(rect(0, 300).with_strip_of(rect(300, 400)), whole);
+        assert_eq!(rect(100, 400).with_strip_of(rect(0, 100)), whole);
+        // Floating over it, or on a monitor below.
+        assert_eq!(whole.with_strip_of(rect(250, 390)), whole);
+        let below = Rect {
+            top: 100,
+            bottom: 200,
+            ..rect(400, 500)
+        };
+        assert_eq!(whole.with_strip_of(below), whole);
     }
 }

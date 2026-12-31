@@ -8,7 +8,9 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Registry::{
     HKEY_LOCAL_MACHINE, RRF_RT_REG_BINARY, RegGetValueW,
 };
-use windows::Win32::UI::WindowsAndMessaging::EDD_GET_DEVICE_INTERFACE_NAME;
+use windows::Win32::UI::WindowsAndMessaging::{
+    EDD_GET_DEVICE_INTERFACE_NAME, FindWindowW, GetWindowRect, IsWindowVisible,
+};
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
 use super::{struct_size, to_rect};
@@ -20,6 +22,8 @@ const MONITORINFOF_PRIMARY: u32 = 1;
 /// Screens to look through on one display (mirrored screens share
 /// one).
 const MAX_SCREENS_PER_DISPLAY: u32 = 8;
+/// The guides reader's window classes, installed and debug build.
+const READERS: [PCWSTR; 2] = [w!("WallflexReader"), w!("WallflexReaderDev")];
 /// Room for an EDID with all its extension blocks.
 const EDID_MAX: usize = 32 * 1024;
 
@@ -29,7 +33,8 @@ const EDID_MAX: usize = 32 * 1024;
 pub struct Monitor {
     /// The whole monitor.
     pub rect: Rect,
-    /// The part the taskbar and docked toolbars leave free.
+    /// The part the taskbar and docked toolbars leave free. The pinned
+    /// guides reader doesn't count: it covers widgets, not moves them.
     pub work: Rect,
     /// Windows name, e.g. `\\.\DISPLAY1`.
     pub name: String,
@@ -61,7 +66,31 @@ pub fn list() -> Vec<Monitor> {
     // `data` points to, outlives it. The result only says whether the
     // enumeration ran; an empty list covers the failure case.
     let _ = unsafe { EnumDisplayMonitors(None, None, Some(collect), data) };
+    for pane in READERS.into_iter().filter_map(reader) {
+        for monitor in &mut found {
+            // Docked on this monitor, not just beside it.
+            if monitor.rect.covers(pane) {
+                monitor.work = monitor.work.with_strip_of(pane);
+            }
+        }
+    }
     found
+}
+
+/// Where the guides reader with this window class is, if it's open.
+fn reader(class: PCWSTR) -> Option<Rect> {
+    // SAFETY: `class` is a null-terminated constant.
+    let hwnd = unsafe { FindWindowW(class, PCWSTR::null()) }.ok()?;
+    let mut rect = RECT::default();
+    // SAFETY: both only read the window's state, and fail if it has gone;
+    // `rect` outlives the call.
+    unsafe {
+        if !IsWindowVisible(hwnd).as_bool() {
+            return None;
+        }
+        GetWindowRect(hwnd, &raw mut rect).ok()?;
+    }
+    Some(to_rect(rect))
 }
 
 /// `EnumDisplayMonitors` callback: appends one monitor to the
