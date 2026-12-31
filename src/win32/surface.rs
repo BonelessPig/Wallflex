@@ -31,7 +31,7 @@ use crate::color::Rgb;
 use crate::config::Layout as ConfigLayout;
 use crate::geometry::{Point, Rect};
 use crate::log;
-use crate::widgets::{Action, Dashboard, GuidesLook, Knob, Widget};
+use crate::widgets::{Action, BookLook, Dashboard, Knob, Widget};
 
 /// Window class for surfaces.
 const SURFACE_CLASS: PCWSTR = w!("WallflexSurface");
@@ -248,8 +248,9 @@ impl Surface {
     /// [`Dashboard::set_hover`] changes.
     pub fn invalidate_hoverable(&self, dashboard: &Dashboard) {
         self.invalidate_widget(dashboard, Widget::Discord);
-        for look in [GuidesLook::Icon, GuidesLook::Book] {
+        for look in [BookLook::Icon, BookLook::Book] {
             self.invalidate_widget(dashboard, Widget::Guides(look));
+            self.invalidate_widget(dashboard, Widget::Settings(look));
         }
     }
 

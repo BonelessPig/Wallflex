@@ -338,6 +338,12 @@ the settings app) picks how:
 
 Digits count to 12 or 24 as Windows is set to.
 
+### Settings button
+
+A widget with `kind = "settings"` is a gear that opens the settings app
+(or brings it to the front). With `style = "book"` it's a green leather
+book that stacks with the guides one: place it 38 units lower.
+
 ### Guides
 
 Add a widget with `kind = "guides"` (bottom-right is a good spot) for

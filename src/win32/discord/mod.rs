@@ -3,7 +3,7 @@
 //! one channel, so the session thread sleeps until Discord or the UI has
 //! something for it (no polling).
 
-mod focus;
+pub mod focus;
 mod gateway;
 mod pipe;
 

@@ -6,18 +6,20 @@
 //! wallpaper's 0.1vh), which is also the line weight. Shapes go to a
 //! [`Canvas`]; text comes back as [`Label`]s for GDI to draw on top.
 
+mod book;
 mod clock;
 mod discord;
 mod guides;
 mod meter;
 mod motion;
+mod settings;
 mod turning;
 mod visualizer;
 mod youtube;
 
+pub use book::Look as BookLook;
 pub use clock::{Look as ClockLook, Time};
 pub use discord::{Action, Demo};
-pub use guides::Look as GuidesLook;
 pub use motion::{Ease, Glide};
 pub use youtube::{
     DEFAULT_WIDTH as YOUTUBE_DEFAULT_WIDTH, Knob, Turn,
@@ -264,7 +266,9 @@ pub enum Widget {
     /// first of the record and tape players in use, and so on.
     Visualizer(u8),
     /// A book that opens the guides reader.
-    Guides(GuidesLook),
+    Guides(BookLook),
+    /// A gear or a book that opens the settings app.
+    Settings(BookLook),
     /// A clock.
     Clock(ClockLook),
     /// A `YouTube` video this many units wide, and any TV round it.
@@ -378,8 +382,9 @@ pub struct Dashboard {
     /// Which groups moved on the last frame: CPU columns, graph, rings
     /// and RAM bar. Only they need repainting.
     stepped: (bool, bool, bool),
-    /// The pointer is over the guides icon.
-    guides_hover: bool,
+    /// The guides or settings widget the pointer is over, as what a click
+    /// on it would do.
+    pointed: Option<Action>,
     /// The time the clocks show.
     time: Time,
     /// The monitor the panel is shown on, if any.
@@ -817,6 +822,7 @@ impl Dashboard {
             | Widget::Discord
             | Widget::Visualizer(_)
             | Widget::Guides(_)
+            | Widget::Settings(_)
             | Widget::Clock(_)
             | Widget::Youtube(_) => Vec::new(),
         }
@@ -899,7 +905,7 @@ impl Dashboard {
             Widget::Info => (PANEL_W, INFO_H),
             Widget::Visualizer(look) => self.visualizer.size(look),
             Widget::Discord => self.discord.size(),
-            Widget::Guides(look) => guides::size(look),
+            Widget::Guides(look) | Widget::Settings(look) => book::size(look),
             Widget::Clock(look) => clock::size(look),
             Widget::Youtube(width) => self.youtube.size(width),
         }
@@ -944,7 +950,12 @@ impl Dashboard {
             Widget::Visualizer(look) => self.visualizer.draw(&mut pen, look),
             Widget::Discord => self.discord.draw(&mut pen),
             Widget::Guides(look) => {
-                guides::draw(&mut pen, look, self.guides_hover);
+                let hovered = self.pointed == Some(Action::OpenGuides);
+                guides::draw(&mut pen, look, hovered);
+            }
+            Widget::Settings(look) => {
+                let hovered = self.pointed == Some(Action::OpenSettings);
+                settings::draw(&mut pen, look, hovered);
             }
             Widget::Clock(look) => clock::draw(&mut pen, look, self.time),
             Widget::Youtube(width) => {
@@ -962,15 +973,17 @@ impl Dashboard {
         std::mem::replace(&mut self.time, time) != time
     }
 
-    /// Notes the control under the pointer, for the Discord and guides
-    /// widgets' highlights (the `YouTube` widget has its own). Returns
+    /// Notes the control under the pointer, for the Discord, guides
+    /// and settings widgets' highlights (the `YouTube` widget has its own). Returns
     /// whether they need repainting.
     pub fn set_hover(&mut self, hover: Option<Action>) -> bool {
-        let guides = hover == Some(Action::OpenGuides);
-        let guides_changed = guides != self.guides_hover;
-        self.guides_hover = guides;
+        let opens =
+            |a: &Action| matches!(a, Action::OpenGuides | Action::OpenSettings);
+        let pointed = hover.clone().filter(opens);
+        let opener_changed = pointed != self.pointed;
+        self.pointed = pointed;
         let discord_changed = self.discord.set_hover(hover);
-        guides_changed || discord_changed
+        opener_changed || discord_changed
     }
 
     /// Handles a click on a widget. Returns a command for the Discord

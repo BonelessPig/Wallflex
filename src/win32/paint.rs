@@ -220,6 +220,7 @@ impl Painter {
                 Widget::Youtube(_)
                     | Widget::Visualizer(_)
                     | Widget::Guides(_)
+                    | Widget::Settings(_)
                     | Widget::Clock(_)
             )
         })
@@ -316,7 +317,10 @@ impl Painter {
             .filter(|slot| {
                 matches!(
                     slot.placement.widget,
-                    Widget::Discord | Widget::Guides(_) | Widget::Youtube(_)
+                    Widget::Discord
+                        | Widget::Guides(_)
+                        | Widget::Settings(_)
+                        | Widget::Youtube(_)
                 )
             })
             .filter_map(|slot| slot.last)

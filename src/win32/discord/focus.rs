@@ -14,27 +14,41 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_MENU, keybd_event,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GetWindow, GetWindowTextLengthW,
+    EnumWindows, FindWindowW, GW_OWNER, GetWindow, GetWindowTextLengthW,
     GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SW_SHOW,
     SetForegroundWindow, ShowWindow,
 };
-use windows::core::{BOOL, PWSTR};
+use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
 /// Discord's executables (stable, PTB, Canary), lower case.
 const DISCORD_EXES: [&str; 3] =
     ["discord.exe", "discordptb.exe", "discordcanary.exe"];
+/// The settings app's window: Edge's class, and the page's title.
+const EDGE_CLASS: PCWSTR = w!("Chrome_WidgetWin_1");
+/// See [`EDGE_CLASS`].
+const SETTINGS_TITLE: PCWSTR = w!("Wallflex Settings");
 /// Longest process path read.
 const MAX_PATH_CHARS: usize = 1024;
 
 /// Restores and raises Discord's window. Returns whether it was found.
+pub fn focus_discord() -> bool {
+    find_discord_window().inspect(|&hwnd| raise(hwnd)).is_some()
+}
+
+/// Restores and raises the settings app's window. Returns whether it's
+/// open.
+pub fn focus_settings() -> bool {
+    // SAFETY: both are null-terminated constants.
+    let found = unsafe { FindWindowW(EDGE_CLASS, SETTINGS_TITLE) };
+    found.ok().inspect(|&hwnd| raise(hwnd)).is_some()
+}
+
+/// Restores `hwnd` and brings it to the front.
 ///
 /// Windows only lets the program that got the last input take the
 /// foreground; tapping Alt first (no character typed) lifts that lock,
 /// the usual workaround.
-pub fn focus_discord() -> bool {
-    let Some(hwnd) = find_discord_window() else {
-        return false;
-    };
+fn raise(hwnd: HWND) {
     // SAFETY: plain window calls on a window found just now. Their
     // results are informational: the window may refuse, and nothing more
     // can be done then.
@@ -49,7 +63,6 @@ pub fn focus_discord() -> bool {
         keybd_event(alt, 0, KEYEVENTF_KEYUP, 0);
         let _ = SetForegroundWindow(hwnd);
     }
-    true
 }
 
 /// Discord's main window: top-level, titled and unowned, in a Discord

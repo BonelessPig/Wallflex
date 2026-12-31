@@ -66,6 +66,9 @@ patch number (0.x.**y**) for fixes only.
   add your own (see "Your own players" in `SETUP.md`).
 - A `clock` widget, with a `style`: retro (`walnut`, `sunburst`, `flip`)
   or futuristic (`hologram`, `orbit`, `segments`).
+- A `settings` widget: a gear, or a leather book with `style = "book"`,
+  that opens the settings app. If it's already open, this and the tray
+  menu now bring it to the front.
 - The guides icon can be a leather book instead, `style = "book"`, to
   put on the desk or shelf of a wallpaper.
 - The panel can be shown on an old computer monitor, `style = "crt"` in

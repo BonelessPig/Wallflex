@@ -418,6 +418,9 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   a names / avatars-only toggle (icon at the end of the channel line).
   The widget is drawn `BLEED` units in from each side so rings and
   badges at its edges aren't cut off.
+- `src/widgets/book.rs`: what the guides and settings widgets share (the
+  leather book, the icon's hover). `src/widgets/settings.rs` opens the
+  settings app, or raises its window (`focus_settings`).
 - `src/widgets/clock.rs`: the clocks (`Look`; drawn in `clock/`, all
   vector). Each sensor tick sets the time
   (`win32/clock.rs`) and repaints only the clocks, when the second

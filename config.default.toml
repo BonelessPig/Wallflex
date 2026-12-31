@@ -56,6 +56,8 @@ size = 1.0
 #              HTML, PDF or text files in the Guides folder next to this
 #              file) in a borderless window. Add style = "book" for a
 #              leather book to put on a wallpaper's desk or shelf
+#   "settings" a gear: click it to open the settings app. Add
+#              style = "book" for a book that stacks with the guides one
 #   "clock"    the time. Add style = "walnut" (the default), "sunburst"
 #              or "flip" for a retro one, or "hologram", "orbit" or
 #              "segments" for a futuristic one

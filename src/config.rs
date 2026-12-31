@@ -16,7 +16,7 @@ use crate::skin;
 use crate::source::{Channel, Lineup, Source};
 use crate::tv;
 use crate::widgets::{
-    ClockLook, GuidesLook, Parts, Widget, YOUTUBE_DEFAULT_WIDTH,
+    BookLook, ClockLook, Parts, Widget, YOUTUBE_DEFAULT_WIDTH,
     YOUTUBE_WIDTH_RANGE,
 };
 
@@ -898,9 +898,9 @@ fn parse_widget(
         ("visualizer", None) => {
             Widget::Visualizer(looks.number(raw.style.as_deref())?)
         }
-        ("guides", None) => {
-            let look = GuidesLook::named(raw.style.as_deref());
-            Widget::Guides(look.ok_or("style isn't \"book\" or \"none\"")?)
+        ("guides", None) => Widget::Guides(book_look(raw.style.as_deref())?),
+        ("settings", None) => {
+            Widget::Settings(book_look(raw.style.as_deref())?)
         }
         ("youtube", None) => {
             let width = raw.width.unwrap_or(YOUTUBE_DEFAULT_WIDTH);
@@ -928,11 +928,15 @@ fn parse_widget(
     }
     let styled = matches!(
         widget,
-        Widget::Visualizer(_) | Widget::Guides(_) | Widget::Clock(_)
+        Widget::Visualizer(_)
+            | Widget::Guides(_)
+            | Widget::Settings(_)
+            | Widget::Clock(_)
     );
     if raw.style.is_some() && !styled {
         return Err(
-            "style = ... only goes with kind = \"visualizer\", \"clock\" or \
+            "style = ... only goes with kind = \"visualizer\", \"clock\", \
+                    \"settings\" or \
                     \"guides\""
                 .into(),
         );
@@ -949,6 +953,12 @@ fn parse_widget(
         anchor,
         offset: (x, y),
     })
+}
+
+/// The look a guides or settings widget's `style` asks for.
+fn book_look(style: Option<&str>) -> Result<BookLook, String> {
+    BookLook::named(style)
+        .ok_or_else(|| "style isn't \"book\" or \"none\"".to_owned())
 }
 
 /// The look a clock's `style` asks for.
@@ -1013,7 +1023,7 @@ mod tests {
     use crate::backdrop::{Background, Fit, Wallpaper};
     use crate::color::Rgb;
     use crate::geometry::Rect;
-    use crate::widgets::{ClockLook, GuidesLook, Widget};
+    use crate::widgets::{BookLook, ClockLook, Widget};
 
     const MONITOR: Rect = Rect {
         left: 0,
@@ -1336,16 +1346,22 @@ x = 5";
     }
 
     #[test]
-    fn guides_can_be_a_book() {
+    fn openers_can_be_books() {
+        let settings = "[[layout]]\n[[layout.widget]]\nkind = \"settings\"\n\
+                        style = \"book\"";
+        assert_eq!(
+            parse(settings).unwrap().layouts[0].widgets[0].widget,
+            Widget::Settings(BookLook::Book)
+        );
         let kind = |style: &str| {
             let text = "[[layout]]\n[[layout.widget]]\nkind = \"guides\"\n";
             let settings = parse(&(text.to_owned() + style))?;
             Ok::<_, super::ConfigError>(settings.layouts[0].widgets[0].widget)
         };
         let is = |style, look| kind(style) == Ok(Widget::Guides(look));
-        assert!(is("", GuidesLook::Icon));
-        assert!(is("style = \"none\"", GuidesLook::Icon));
-        assert!(is("style = \"book\"", GuidesLook::Book));
+        assert!(is("", BookLook::Icon));
+        assert!(is("style = \"none\"", BookLook::Icon));
+        assert!(is("style = \"book\"", BookLook::Book));
         assert!(kind("style = \"cassette\"").is_err());
     }
 

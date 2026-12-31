@@ -1542,7 +1542,12 @@ fn apply_discord_settings() {
         let clickable = wanted.is_some()
             || state.settings.layouts.iter().any(|layout| {
                 layout.widgets.iter().any(|p| {
-                    matches!(p.widget, Widget::Guides(_) | Widget::Youtube(_))
+                    matches!(
+                        p.widget,
+                        Widget::Guides(_)
+                            | Widget::Settings(_)
+                            | Widget::Youtube(_)
+                    )
                 })
             });
         if clickable && state.mouse_hook.is_none() {
@@ -1779,6 +1784,12 @@ fn on_desktop_click(point: POINT) {
         };
         if action == Action::OpenGuides {
             open_reader(config.as_ref().map(|c| c.path.as_path()), point);
+            return;
+        }
+        if action == Action::OpenSettings {
+            if let Some(config) = config {
+                open_settings(&config.path);
+            }
             return;
         }
         let command = dashboard.click(&action);
@@ -2531,10 +2542,8 @@ fn on_tray(hwnd: HWND, lparam: LPARAM) {
     });
     match choice {
         Choice::Settings => {
-            if let Some(path) = &config
-                && !open_settings_app(path)
-            {
-                open_file(path);
+            if let Some(path) = &config {
+                open_settings(path);
             }
         }
         Choice::Log => {
@@ -2555,6 +2564,14 @@ fn on_tray(hwnd: HWND, lparam: LPARAM) {
             }
         }
         Choice::Quit => post_to_controller(WM_CLOSE),
+    }
+}
+
+/// Opens the settings: raises the settings app's window if it's open, else
+/// starts it on `config`, else opens the file.
+fn open_settings(config: &std::path::Path) {
+    if !super::discord::focus::focus_settings() && !open_settings_app(config) {
+        open_file(config);
     }
 }
 

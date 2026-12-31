@@ -336,7 +336,7 @@ const GUESS = {
   panel: [433, 249], cpu: [195, 98], network: [195, 109],
   gpus: [433, 90], gpu: [195, 90], info: [433, 18],
   discord: [250, 244], visualizer: [481, 121], guides: [44, 44],
-  clock: [130, 134],
+  clock: [130, 134], settings: [44, 44],
   youtube: [400, 249],
 };
 const KINDS = [
@@ -349,9 +349,12 @@ const KINDS = [
   ["discord", "Discord"],
   ["visualizer", "Music visualizer"],
   ["guides", "Guides (book)"],
+  ["settings", "Open these settings"],
   ["clock", "Clock"],
   ["youtube", "TV (videos and channels)"],
 ];
+/** The kinds with a `style` of their own. */
+const STYLED = ["visualizer", "guides", "settings", "clock"];
 const FITS = [
   ["fill", "Fill (covers the monitor, cropping)"],
   ["fit", "Fit (whole picture, with bars)"],
@@ -501,7 +504,7 @@ function toToml(m) {
       out.push("", "[[layout.widget]]", `kind = ${str(w.kind)}`);
       if (w.kind === "gpu") out.push(`gpu = ${Math.max(1, Math.round(w.gpu))}`);
       if (w.kind === "youtube" && w.width !== YT_DEFAULT) out.push(`width = ${w.width}`);
-      if (["visualizer", "guides", "clock"].includes(w.kind) && w.style !== LOOK_NONE) out.push(`style = ${str(w.style)}`);
+      if (STYLED.includes(w.kind) && w.style !== LOOK_NONE) out.push(`style = ${str(w.style)}`);
       out.push(`anchor = ${str(w.anchor)}`, `x = ${num(w.x)}`, `y = ${num(w.y)}`);
     }
   }
@@ -571,7 +574,7 @@ function monitorScale(mon, layout) {
 }
 
 function imageName(w) {
-  if (["visualizer", "guides", "clock"].includes(w.kind) && w.style !== LOOK_NONE) {
+  if (STYLED.includes(w.kind) && w.style !== LOOK_NONE) {
     return `${w.kind}-${w.style}`;
   }
   return w.kind === "gpu" ? `gpu${Math.round(w.gpu)}` : w.kind;
@@ -1478,6 +1481,8 @@ function gpuChoices(current) {
   return list;
 }
 
+/** The other look of the widgets that open something. */
+const BOOKS = [{ name: "book", label: "Book for a desk or shelf" }];
 /** The widgets with looks: what a look is called, what having none is, the
  *  ones there are, and where the chosen one is kept. */
 const LOOKS = {
@@ -1490,7 +1495,9 @@ const LOOKS = {
   clock: { label: "look", none: "Walnut and brass (retro)",
     list: () => info.clocks, of: (w) => w, key: "style" },
   guides: { label: "look", none: "Line icon",
-    list: () => [{ name: "book", label: "Book for a desk or shelf" }], of: (w) => w, key: "style" },
+    list: () => BOOKS, of: (w) => w, key: "style" },
+  settings: { label: "look", none: "Line icon (gear)",
+    list: () => BOOKS, of: (w) => w, key: "style" },
 };
 
 /** The choice of look for a widget: none, then each one, and the

@@ -200,6 +200,8 @@ pub enum Action {
     /// The guides widget: open the reader. The app handles it; the
     /// Discord widget ignores it.
     OpenGuides,
+    /// The settings widget: open the settings app, likewise.
+    OpenSettings,
     /// The `YouTube` widget: play its video. The app handles this and
     /// the rest.
     YoutubePlay,
@@ -587,6 +589,7 @@ impl DiscordUi {
             }
             Action::CallView => self.call_view = self.call_view.other(),
             Action::OpenGuides
+            | Action::OpenSettings
             | Action::YoutubePlay
             | Action::YoutubePaste
             | Action::YoutubeSearch
