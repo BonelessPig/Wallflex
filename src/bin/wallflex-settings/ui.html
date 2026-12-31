@@ -428,7 +428,8 @@ const GUESS = {
   gpus: [433, 90], gpu: [195, 90], info: [433, 18],
   discord: [250, 244], visualizer: [481, 121], guides: [44, 44],
   clock: [130, 134], settings: [44, 44], camera: [92, 100],
-  youtube: [400, 249],
+  youtube: [400, 249], weather: [290, 376],
+  lamp: [300, 286], mug: [104, 140], books: [184, 180], phone: [244, 158],
 };
 /** Every widget: kind, name, what it's for and its group in the gallery. */
 const KINDS = [
@@ -444,13 +445,24 @@ const KINDS = [
   ["camera", "Security camera", "Click it to show the PC's camera on the TV; starts off",
     "Music and video"],
   ["clock", "Clock", "Wall clocks, a flip clock and futuristic ones", "Everyday"],
+  ["weather", "Weather", "Your area or a place you pick, in a newspaper or a hologram", "Everyday"],
   ["discord", "Discord", "Your call, a server, friends and notifications", "Everyday"],
   ["guides", "Guides", "Opens your notes and guides", "Everyday"],
   ["settings", "Settings button", "Opens this window", "Everyday"],
+  ["books", "Books with notes", "Click a book to write a note in it", "Desk and shelf"],
+  ["lamp", "Lamp", "Click it to switch it on or off", "Desk and shelf"],
+  ["mug", "Mug", "Click it to take a sip; an empty one is filled again", "Desk and shelf"],
+  ["phone", "Telephone", "Click it and it rings", "Desk and shelf"],
 ];
 /** The kinds with a `style` of their own. */
 const STYLED = ["visualizer", "guides", "settings", "clock", "camera",
-  "cpu", "network", "gpus", "gpu", "info", "discord"];
+  "cpu", "network", "gpus", "gpu", "info", "discord", "weather", "lamp", "mug", "books"];
+/** Where places are looked up: the weather service's own list. */
+const PLACES_URL = "https://geocoding-api.open-meteo.com/v1/search";
+/** How many places a search shows. */
+const PLACES_MAX = 6;
+/** Longest name kept for a place, as config.rs allows. */
+const PLACE_NAME_MAX = 40;
 const FITS = [
   ["fill", "Fill the monitor (edges may be cut off)"],
   ["fit", "Show the whole picture (may leave bars)"],
@@ -572,6 +584,8 @@ function fromConfig(c) {
     channels: (c.channel || []).map((ch) => ({ name: ch.name ?? "", link: ch.link ?? "" })),
     youtube: { link: c.youtube?.link ?? "", tv: c.youtube?.tv ?? TV_DEFAULT,
       hand: handColor(c.youtube?.hand) },
+    weather: { place: c.weather?.place ?? "", latitude: c.weather?.latitude ?? null,
+      longitude: c.weather?.longitude ?? null, units: c.weather?.units ?? "" },
     discordOn: !!d,
     discord: {
       client_id: d?.client_id ?? "", client_secret: d?.client_secret ?? "",
@@ -648,6 +662,13 @@ function toToml(m) {
     if (ch.name.trim()) out.push(`name = ${str(ch.name.trim())}`);
     out.push(`link = ${str(ch.link.trim())}`);
   }
+  const weather = [];
+  if (m.weather.place) {
+    weather.push(`place = ${str(m.weather.place)}`, `latitude = ${num(m.weather.latitude)}`,
+      `longitude = ${num(m.weather.longitude)}`);
+  }
+  if (m.weather.units) weather.push(`units = ${str(m.weather.units)}`);
+  if (weather.length) out.push("", "[weather]", ...weather);
   if (m.discordOn) {
     const d = m.discord;
     out.push("", "[discord]", `client_id = ${str(d.client_id.trim())}`,
@@ -1744,6 +1765,9 @@ function widgetEditor(li, wi) {
     youtube: tvFields,
     visualizer: buttonFields,
     discord: discordNote,
+    weather: weatherFields,
+    books: () => el("p", {}, "Click a book on the desktop to write in it. Each note is a "
+      + "text file in the Notes folder next to the settings file."),
   }[w.kind];
   return [
     el("button", { class: "link back", onclick: () => { selected.widget = -1; showTop(); } },
@@ -1843,6 +1867,17 @@ const LOOKS = {
   camera: { none: "Retro camera", list: () => PANES, of: (w) => w, key: "style" },
   guides: { none: "Line icon", list: () => OPENERS, of: (w) => w, key: "style" },
   settings: { none: "Line icon", list: () => OPENERS, of: (w) => w, key: "style" },
+  weather: { none: "Newspaper (retro)", list: () => PANES, of: (w) => w, key: "style" },
+  lamp: { none: "Banker's lamp (retro)", of: (w) => w, key: "style", list: () => [
+    { name: "ring", label: "Ring of light (futuristic)" },
+    { name: "tube", label: "Glass tube (futuristic)" },
+    { name: "terrarium", label: "Plant under a dome (futuristic)" }] },
+  mug: { none: "Coffee mug (retro)", of: (w) => w, key: "style",
+    list: () => [{ name: "hologram", label: "Glowing cup (futuristic)" }] },
+  books: { none: "Standing (retro)", of: (w) => w, key: "style", list: () => [
+    { name: "pile", label: "In a pile (retro)" },
+    { name: "crystals", label: "Crystals (futuristic)" }] },
+  phone: { none: "Rotary (retro)", of: (w) => w, key: "style", list: () => [] },
 };
 
 function lookOf(w) {
@@ -1907,7 +1942,67 @@ function partsNote(kinds) {
 
 function panelFields() {
   return [...partFields(["cpu", "network", "ram", "ssd"]), ...gpuFields(), ...networkFields(),
-    partsNote(["panel", "gpus", "network", "info"])];
+    partsNote(["panel", "gpus", "network", "info"]),
+    model.panel.style !== LOOK_NONE && fold("panel-weather", "Weather page", false,
+      el("p", {}, "The monitor's PAGE button turns it to the weather."), weatherFields())];
+}
+
+/** The place typed to look for, what was found, and what went wrong. */
+let placeSearch = { text: "", found: null, error: "" };
+
+/** Looks up the place typed. */
+async function findPlaces() {
+  const text = placeSearch.text.trim();
+  if (!text) return;
+  const query = new URLSearchParams({ name: text, count: PLACES_MAX, language: "en",
+    format: "json" });
+  try {
+    const res = await fetch(`${PLACES_URL}?${query}`);
+    if (!res.ok) throw new Error(`the weather service answered ${res.status}`);
+    placeSearch = { text, found: (await res.json()).results || [], error: "" };
+  } catch (e) {
+    placeSearch = { text, found: null, error: `Can't look that up: ${e.message}` };
+  }
+  renderPane();
+}
+
+/** Where the weather's for and in which units; every weather shows it. */
+function weatherFields() {
+  const w = model.weather, search = placeSearch;
+  const use = (place, latitude, longitude) => {
+    Object.assign(w, { place, latitude, longitude });
+    placeSearch = { text: "", found: null, error: "" };
+    changed();
+  };
+  const result = (p) => el("button", {
+    onclick: () => use(p.name.slice(0, PLACE_NAME_MAX), p.latitude, p.longitude) },
+    [p.name, p.admin1, p.country].filter(Boolean).join(", "));
+  return [
+    el("h2", {}, "Where"),
+    el("p", {}, w.place ? `The weather in ${w.place}.`
+      : "The weather where you are, by this PC's location. If Windows doesn't let apps "
+        + "use that, look for your town here instead."),
+    w.place && el("div", { class: "field" },
+      el("button", { onclick: () => use("", null, null) }, "Use my area")),
+    el("div", { class: "row" },
+      el("input", { type: "text", class: "grow", value: search.text, spellcheck: false,
+        placeholder: "Town or postcode", ariaLabel: "Town or postcode",
+        oninput: (e) => { placeSearch.text = e.target.value; },
+        onkeydown: (e) => { if (e.key === "Enter") findPlaces(); } }),
+      el("button", { onclick: findPlaces }, "Find")),
+    search.error && el("div", { class: "note warn" }, search.error),
+    search.found && (search.found.length
+      ? el("div", { class: "wrap places" }, search.found.map(result))
+      : el("div", { class: "note" }, "No place found by that name.")),
+    el("h2", {}, "Units"),
+    radio("units", !w.units, () => { w.units = ""; }, "As Windows is set"),
+    radio("units", w.units === "fahrenheit", () => { w.units = "fahrenheit"; },
+      "Fahrenheit and miles"),
+    radio("units", w.units === "celsius", () => { w.units = "celsius"; },
+      "Celsius and kilometres"),
+    el("p", {}, "Forecasts and places come from Open-Meteo.com, which gets the rounded "
+      + "position or the name you look for, and nothing else."),
+  ];
 }
 
 function partFields(parts) {
@@ -2242,6 +2337,8 @@ function paneChannels() {
         input.focus();
         input.setSelectionRange(link.length, link.length);
       } }, text))),
+    fold("tv-weather", "The weather channel", false,
+      el("p", {}, "Every TV also has a weather channel, after these."), weatherFields()),
     fold("links", "Which links work, and signing in", !list.length,
       el("p", {}, "YouTube's front page (to pick a video on the TV), YouTube videos and "
         + "playlists, Twitch and Kick channels, and the page of any other site that plays "
@@ -2362,6 +2459,7 @@ function sceneToml(m) {
   return toToml({ ...m, performance: "smooth", channels: [], discordOn: false,
     wind: WIND_DEFAULT, stop: STOP_DEFAULT,
     youtube: { link: "", tv: m.youtube.tv, hand: HAND_DEFAULT },
+    weather: { place: "", latitude: null, longitude: null, units: "" },
     network: { seconds: m.network.seconds, max_mbps: null } });
 }
 
@@ -2370,7 +2468,7 @@ function withScene(m, scene) {
   const look = JSON.parse(JSON.stringify(scene.model));
   return { ...look, performance: m.performance, channels: m.channels,
     discordOn: m.discordOn, discord: m.discord,
-    wind: m.wind, stop: m.stop,
+    wind: m.wind, stop: m.stop, weather: m.weather,
     youtube: { link: m.youtube.link, tv: look.youtube.tv, hand: m.youtube.hand },
     network: { seconds: look.network.seconds, max_mbps: m.network.max_mbps } };
 }

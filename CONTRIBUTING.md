@@ -23,6 +23,12 @@ agree on the approach. Wallflex has one rule above the others:
 0.5% CPU, with no GPU use between repaints, so a feature that costs
 much more than that probably won't be merged, however nice it looks.
 
+## Finding your way round
+
+[CLAUDE.md](CLAUDE.md) says where things are, and links to the details of
+each area. Read those before changing one: they say why things are as
+they are.
+
 ## Building and checking
 
 You need Rust (stable, 1.88 or later) with the MSVC toolchain, on
@@ -56,8 +62,8 @@ request.
 - Clippy runs with `pedantic` and extra safety lints: no `unwrap`,
   `expect` or `panic!`, no unchecked indexing, arithmetic overflow or
   `as` casts. Tests may unwrap, expect, panic and index.
-- `unsafe` is only allowed under `src/win32/`, and every `unsafe` block
-  needs a `// SAFETY:` comment saying why it's sound.
+- `unsafe` is only allowed in the `win32` folders (`src/win32/` and
+  those of the reader and the player), and every `unsafe` block needs a `// SAFETY:` comment saying why it's sound.
 - Every item, private ones too, has a doc comment.
 - Check every fallible result. Ignore one only with `let _ =` and a
   comment saying why that's fine.

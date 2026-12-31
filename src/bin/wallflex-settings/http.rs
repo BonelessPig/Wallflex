@@ -230,7 +230,9 @@ impl Response {
              Referrer-Policy: no-referrer\r\n\
              Content-Security-Policy: default-src 'self'; \
              script-src 'unsafe-inline'; style-src 'unsafe-inline'; \
-             img-src 'self' blob: data:; frame-ancestors 'none'\r\n\
+             img-src 'self' blob: data:; \
+             connect-src 'self' https://geocoding-api.open-meteo.com; \
+             frame-ancestors 'none'\r\n\
              Connection: close\r\n\r\n",
             self.status,
             reason(self.status),

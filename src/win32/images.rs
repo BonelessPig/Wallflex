@@ -33,7 +33,7 @@ use crate::image::Image;
 use crate::log;
 use crate::skin::Choice;
 use crate::tv::{self, Tv};
-use crate::widgets;
+use crate::widgets::{self, Prop};
 
 /// Hosts images may come from, and the size theirs are decoded at.
 /// Discord serves 64 px avatars; `YouTube`'s 480x360 thumbnails have
@@ -265,6 +265,33 @@ pub fn load_monitor(
         .map(|width| decode_look(&png, spec.decode_size(width)))
         .collect::<Result<_, _>>()?;
     Ok(Monitor { spec, images })
+}
+
+/// Decodes the pictures of these `props`, once for each of the widths in
+/// pixels they're shown at, `widths(prop, units wide)`. One that can't be
+/// read is logged and left out.
+pub fn load_props(
+    props: impl IntoIterator<Item = Prop>,
+    widths: impl Fn(Prop, f64) -> Vec<u32>,
+) -> Vec<(Prop, Vec<Image>)> {
+    let load = |prop: Prop| {
+        let art = prop.art()?;
+        let widths = widths(prop, art.area.x1 - art.area.x0);
+        let decode = |size, width| {
+            decode_look(art.png, crate::skin::decode_size(size, width))
+        };
+        let images = crate::skin::picture_size(art.png).and_then(|size| {
+            widths
+                .into_iter()
+                .map(|width| decode(size, width))
+                .collect()
+        });
+        let images: Vec<Image> = images
+            .inspect_err(|error| log!("{}: {error}", prop.kind()))
+            .ok()?;
+        (!images.is_empty()).then_some((prop, images))
+    };
+    props.into_iter().filter_map(load).collect()
 }
 
 /// The channel guide's paper and the hand that holds it, `size` pixels,

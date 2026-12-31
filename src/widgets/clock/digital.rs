@@ -3,7 +3,7 @@
 use super::{Time, dot, rgb};
 use crate::canvas::{Area, Paint, mix};
 use crate::color::Rgb;
-use crate::widgets::{Align, INK, Label, Pen};
+use crate::widgets::{Align, Face, INK, Label, Pen};
 
 /// How high a capital or digit is, as a share of the font size.
 const CAP_HEIGHT: f64 = 0.71;
@@ -156,6 +156,7 @@ fn split_text(
         size: size * pen.scale,
         color,
         alpha: 1.0,
+        face: Face::Plain,
         align: Align::Center,
         text: text.to_owned(),
         clip,

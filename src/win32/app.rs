@@ -38,6 +38,7 @@ use super::images::ImageFetcher;
 use super::layer;
 use super::media::MediaWatcher;
 use super::mouse::{self, Messages, MouseHook};
+use super::note::{self, Note};
 use super::player::{Player, open_window};
 use super::scratch::Scratch;
 use super::search;
@@ -46,6 +47,7 @@ use super::startup;
 use super::surface::{self, Surface};
 use super::tray::{self, Choice, Tray};
 use super::usage::{self, CpuMeter};
+use super::weather::Fetcher;
 use super::{class_name, clipboard, monitors, struct_size};
 use crate::args::Options;
 use crate::backdrop::{self, Backdrop, Background, Screen};
@@ -59,7 +61,11 @@ use crate::pace::{GLIDE_MS, Governor, Level};
 use crate::player::{self, Command, Report, Role};
 use crate::source::{self, Follow, Lineup, Place, Source};
 use crate::tv::Spec;
-use crate::widgets::{Action, Dashboard, Hold, Knob, Press, Turn, Widget};
+use crate::weather::{self, Weather};
+use crate::widgets::{
+    Action, Books, Dashboard, Hold, KeptProps, KeptScreens, Knob, Press, Prop,
+    Turn, Widget,
+};
 
 /// Window class of the hidden controller window. Also how `--quit` and
 /// the single-instance check find a running copy.
@@ -143,6 +149,10 @@ const WM_DIAL_RELEASE: u32 = WM_APP + 12;
 const WM_WINDOWS: u32 = WM_APP + 13;
 /// Posted when a channel is picked in the channel guide.
 const WM_GUIDE: u32 = WM_APP + 14;
+/// The forecast is here, or why not.
+const WM_WEATHER: u32 = WM_APP + 15;
+/// Posted when a note has been written.
+const WM_NOTE: u32 = WM_APP + 16;
 /// How long every widget is covered before Wallflex sleeps.
 const SLEEP_AFTER: Duration = Duration::from_secs(10);
 /// How long a program fills the screen before it counts as a game.
@@ -162,6 +172,8 @@ const DESKTOP_CLASSES: [&str; 2] = ["Progman", "WorkerW"];
 const DISCORD_TOKEN_FILE: &str = "discord-token.json";
 /// File the TV's link and volume are kept in, next to the config.
 const YOUTUBE_FILE: &str = "youtube.json";
+/// How the things on the desk and shelf were left, next to the config.
+const PROPS_FILE: &str = "props.json";
 /// Which panels' monitors are off, next to the config.
 const PANELS_FILE: &str = "panels.json";
 /// Shown when the clipboard doesn't hold a link to play.
@@ -231,6 +243,8 @@ struct State {
     audio: Option<AudioTap>,
     /// What's playing, watched while a layout has a visualizer.
     media: Option<MediaWatcher>,
+    /// Gets the forecast, while something shows it.
+    weather: Fetcher,
     /// When the last visualizer frame was (for a scrolling title).
     visualizer_frame: Option<Instant>,
     /// Reused buffer for the latest samples.
@@ -539,7 +553,7 @@ fn message_loop() -> Result<(), AppError> {
             0 => return Ok(()),
             -1 => return Err(windows::core::Error::from_thread().into()),
             // Enter or Esc in the search box.
-            _ if search::is_key(&msg) => {}
+            _ if search::is_key(&msg) || note::is_key(&msg) => {}
             _ => {
                 // SAFETY: `msg` was just filled by GetMessageW. Both
                 // results are informational, not errors.
@@ -599,6 +613,7 @@ unsafe extern "system" fn on_console_ctrl(_kind: u32) -> BOOL {
 
 /// Wallflex is closing: stops everything it runs.
 fn on_destroy() {
+    note::close();
     drop(take_surfaces());
     stop_discord();
     let threads = STATE.with(|state| {
@@ -648,73 +663,13 @@ unsafe extern "system" fn controller_proc(
             let _ = unsafe { DestroyWindow(hwnd) };
             return LRESULT(0);
         }
-        WM_DISCORD => {
-            on_discord_update();
-            return LRESULT(0);
-        }
-        WM_TRAY => {
-            on_tray(hwnd, lparam);
-            return LRESULT(0);
-        }
-        WM_IMAGES => {
-            on_images_ready();
-            return LRESULT(0);
-        }
-        WM_DESKTOP_CLICK => {
-            if let Some(point) = mouse::take_click() {
-                on_desktop_click(point);
-            }
-            return LRESULT(0);
-        }
-        WM_AUDIO => {
-            start_visualizer(hwnd);
-            return LRESULT(0);
-        }
-        WM_MEDIA => {
-            on_media_change();
-            return LRESULT(0);
-        }
-        WM_PLAYER => {
-            on_player_end(wparam.0);
-            return LRESULT(0);
-        }
-        WM_PLAYER_REPORT => {
-            on_player_report(wparam.0);
-            return LRESULT(0);
-        }
-        WM_WINDOWS => {
-            cover::seen();
-            check_cover(hwnd);
-            return LRESULT(0);
-        }
-        WM_SEARCH => {
-            on_search();
-            return LRESULT(0);
-        }
-        WM_GUIDE => {
-            on_guide(wparam.0, lparam.0.cast_unsigned());
-            return LRESULT(0);
-        }
-        WM_DESKTOP_HOVER => {
-            on_desktop_hover();
-            return LRESULT(0);
-        }
-        WM_DIAL_RELEASE => {
-            on_release();
-            return LRESULT(0);
-        }
-        WM_DESKTOP_WHEEL => {
-            if let Some((notches, point)) = mouse::take_wheel() {
-                on_desktop_wheel(notches, point);
-            }
-            return LRESULT(0);
-        }
         WM_DESTROY => {
             on_destroy();
             // SAFETY: plain value; ends the message loop.
             unsafe { PostQuitMessage(0) };
             return LRESULT(0);
         }
+        _ if on_own_message(hwnd, msg, wparam, lparam) => return LRESULT(0),
         _ => {}
     }
     let taskbar_created = TASKBAR_CREATED.load(Ordering::Relaxed);
@@ -724,6 +679,73 @@ unsafe extern "system" fn controller_proc(
     }
     // SAFETY: forwards the message unchanged, as Win32 requires.
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+/// Handles the messages Wallflex's own threads and windows post. False if
+/// `msg` isn't one of them.
+fn on_own_message(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> bool {
+    match msg {
+        WM_DISCORD => {
+            on_discord_update();
+        }
+        WM_TRAY => {
+            on_tray(hwnd, lparam);
+        }
+        WM_IMAGES => {
+            on_images_ready();
+        }
+        WM_DESKTOP_CLICK => {
+            if let Some(point) = mouse::take_click() {
+                on_desktop_click(point);
+            }
+        }
+        WM_AUDIO => {
+            start_visualizer(hwnd);
+        }
+        WM_MEDIA => {
+            on_media_change();
+        }
+        WM_WEATHER => {
+            on_weather();
+        }
+        WM_NOTE => {
+            on_note();
+        }
+        WM_PLAYER => {
+            on_player_end(wparam.0);
+        }
+        WM_PLAYER_REPORT => {
+            on_player_report(wparam.0);
+        }
+        WM_WINDOWS => {
+            cover::seen();
+            check_cover(hwnd);
+        }
+        WM_SEARCH => {
+            on_search();
+        }
+        WM_GUIDE => {
+            on_guide(wparam.0, lparam.0.cast_unsigned());
+        }
+        WM_DESKTOP_HOVER => {
+            on_desktop_hover();
+        }
+        WM_DIAL_RELEASE => {
+            on_release();
+        }
+        WM_DESKTOP_WHEEL => {
+            if let Some((notches, point)) = mouse::take_wheel() {
+                on_desktop_wheel(notches, point);
+            }
+        }
+        _ => return false,
+    }
+    true
 }
 
 /// Handles both timers.
@@ -911,6 +933,53 @@ fn set_audio(state: &mut State) {
     } else if state.media.is_none() {
         state.media = Some(MediaWatcher::start(notify, WM_MEDIA));
     }
+}
+
+/// Gets a new forecast if it's time for one, and the weather shows
+/// somewhere.
+fn refresh_weather(state: &mut State) {
+    let dashboard = &state.dashboard;
+    let mut widgets = state.surfaces.iter().flat_map(Surface::widgets);
+    if state.quiet.game || !widgets.any(|w| dashboard.shows_weather(w)) {
+        return;
+    }
+    let settings = &state.settings.weather;
+    let units = settings.units.unwrap_or_else(super::clock::units);
+    let controller = CONTROLLER.load(Ordering::Acquire);
+    let notify = HWND(std::ptr::with_exposed_provenance_mut(controller));
+    let changed = state
+        .weather
+        .keep_fresh((settings, units), (notify, WM_WEATHER));
+    if changed {
+        let place = match &settings.place {
+            weather::Place::Here => String::new(),
+            weather::Place::At(name, ..) => name.clone(),
+        };
+        state.dashboard.weather = Weather {
+            place,
+            units,
+            ..Weather::default()
+        };
+        repaint_weather(state);
+    }
+}
+
+/// The forecast is here, or it couldn't be had.
+fn on_weather() {
+    STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        if let Some(report) = state.weather.take() {
+            state.dashboard.weather.take(report);
+            repaint_weather(&state);
+        }
+    });
+}
+
+/// Repaints whatever shows the weather.
+fn repaint_weather(state: &State) {
+    repaint_all(state, |widget| state.dashboard.shows_weather(widget));
 }
 
 /// What's playing changed: shows it under the visualizer.
@@ -1374,13 +1443,13 @@ fn on_sensor_tick() -> (bool, bool) {
         if !full {
             return (false, false);
         }
-        match config.as_mut().and_then(ConfigFile::reload_if_changed) {
-            Some(new) => {
-                *settings = new;
-                (true, true)
-            }
-            None => (false, true),
+        let new = config.as_mut().and_then(ConfigFile::reload_if_changed);
+        let changed = new.is_some();
+        if let Some(new) = new {
+            *settings = new;
         }
+        refresh_weather(&mut state);
+        (changed, true)
     })
 }
 
@@ -1467,6 +1536,7 @@ fn rebuild() {
     apply_youtube_settings();
     apply_visualizer_settings();
     apply_panel_settings();
+    apply_prop_settings();
     STATE.with(|state| {
         if let Ok(mut state) = state.try_borrow_mut() {
             let kbps = state.settings.net_max_mbps.map(|mbps| mbps * 1_000.0);
@@ -1515,9 +1585,13 @@ fn rebuild() {
             state.host = Some(host);
             state.surfaces = surfaces;
             state.skip_ticks = 0;
-            let off = panels_off(&state);
-            state.dashboard.screens.set_off(off);
+            let kept = kept_panels(&state);
+            state.dashboard.screens.set_kept(kept);
             state.dashboard.screens.set_places(numbered.panels);
+            let kept = kept_props(&state);
+            state.dashboard.props.set_kept(kept);
+            state.dashboard.props.set_places(numbered.props);
+            read_notes(&mut state);
             let moved = state.dashboard.tvs.set_places(numbered.tvs);
             state.dashboard.set_player_widgets(&numbered.players);
             // After the TVs are known, as they may have bars.
@@ -1631,6 +1705,7 @@ fn set_mouse_hook(state: &mut State) {
                         | Widget::Settings(_)
                         | Widget::Youtube(..)
                         | Widget::Camera(_)
+                        | Widget::Prop(..)
                         | Widget::Visualizer(1..)
                 )
             })
@@ -1936,6 +2011,17 @@ fn on_desktop_click(point: POINT) {
             start_power_frames(&mut state);
             return;
         }
+        if let Some(Action::PanelPage(panel)) = action {
+            state.dashboard.screens.turn_page(panel);
+            remember_panels(&state);
+            refresh_weather(&mut state);
+            repaint_all(&state, |w| matches!(w, Widget::Panel(_)));
+            return;
+        }
+        if let Some(Action::Prop(prop, at, part)) = action {
+            on_prop_click(&mut state, (prop, at, part), point);
+            return;
+        }
         let State {
             surfaces,
             dashboard,
@@ -1968,6 +2054,101 @@ fn on_desktop_click(point: POINT) {
         fetch_wanted_images(dashboard, images.as_mut());
         for surface in surfaces.iter() {
             surface.invalidate_data(dashboard);
+        }
+    });
+}
+
+/// Handles a click at `point` on a part of something on the desk or shelf:
+/// what it is, its number, and the part.
+fn on_prop_click(
+    state: &mut State,
+    (prop, at, part): (Prop, u8, u8),
+    point: POINT,
+) {
+    if let Prop::Books(look) = prop {
+        if let Err(error) = open_note(state, (at, part), look, point) {
+            log!("no note: {error}");
+        }
+        return;
+    }
+    if state.dashboard.props.click(prop, at) {
+        let kept = state.dashboard.props.kept();
+        remember(state, PROPS_FILE, kept);
+    }
+    start_tuning_frames(state);
+}
+
+/// Opens the note in book `part` of the books numbered `at`, which look
+/// like `look`, by `point`.
+fn open_note(
+    state: &State,
+    (at, part): (u8, u8),
+    look: Books,
+    point: POINT,
+) -> Result<(), String> {
+    let place = state.dashboard.props.place(at).ok_or("no such books")?;
+    let path = note_path(state, place, part).ok_or("there's no config")?;
+    let at = (point.x, point.y);
+    let monitor = monitors::list().into_iter().find(|monitor| {
+        let Rect {
+            left,
+            top,
+            right,
+            bottom,
+        } = monitor.rect;
+        (left..right).contains(&at.0) && (top..bottom).contains(&at.1)
+    });
+    let monitor = monitor.ok_or("no monitor there")?;
+    let note = Note {
+        path,
+        heading: format!("Note {}", u16::from(part).saturating_add(1)),
+        glass: look == Books::Crystals,
+    };
+    let owner = CONTROLLER.load(Ordering::Acquire);
+    let owner = HWND(std::ptr::with_exposed_provenance_mut(owner));
+    let room = (monitor.work, monitor.rect.height());
+    note::open(note, at, room, (owner, WM_NOTE))
+}
+
+/// The file of the note in book `part` of the books at `place`.
+fn note_path(state: &State, place: &str, part: u8) -> Option<PathBuf> {
+    let dir = state.config.as_ref()?.path.parent()?;
+    Some(crate::notes::path(dir, place, part))
+}
+
+/// Reads the first line of every note in the books on the desktop.
+fn read_notes(state: &mut State) {
+    let widgets = state.surfaces.iter().flat_map(Surface::widgets);
+    let books: Vec<_> = widgets
+        .filter_map(|widget| match widget {
+            Widget::Prop(prop @ Prop::Books(_), at) => Some((at, prop)),
+            _ => None,
+        })
+        .collect();
+    for (at, prop) in books {
+        let Some(place) = state.dashboard.props.place(at) else {
+            continue;
+        };
+        let title = |part| {
+            let path = note_path(state, place, part)?;
+            let text = crate::notes::read(&path)
+                .inspect_err(|error| log!("{error}"))
+                .ok()?;
+            crate::notes::title(&text)
+        };
+        let titles = (0..prop.notes()).map(title).collect();
+        state.dashboard.props.set_notes(at, titles);
+    }
+}
+
+/// A note was written: shows its first line on its book.
+fn on_note() {
+    STATE.with(|state| {
+        if let Ok(mut state) = state.try_borrow_mut() {
+            read_notes(&mut state);
+            repaint_all(&state, |widget| {
+                matches!(widget, Widget::Prop(Prop::Books(_), _))
+            });
         }
     });
 }
@@ -2162,7 +2343,8 @@ fn after_turn(state: &mut State, tv: usize, knob: Knob) {
             guide::close();
             let tvs = &mut state.dashboard.tvs;
             let ui = tvs.at(tv);
-            if ui.is_playing() && !ui.is_mirror() {
+            let on = ui.is_playing() || (ui.is_waiting() && ui.is_ready());
+            if on && !ui.is_mirror() {
                 let card = ui.card();
                 if let Some(card) = card.filter(|_| !tvs.lacks_camera(tv)) {
                     tell_player(state, tv, &Command::Card(card));
@@ -2170,6 +2352,7 @@ fn after_turn(state: &mut State, tv: usize, knob: Knob) {
                 play_on(state, tv);
             }
             sync_players(state);
+            refresh_weather(state);
         }
     }
     remember_tuned(state);
@@ -2361,6 +2544,11 @@ fn play_on(state: &mut State, tv: usize) {
     };
     if note.is_some() {
         tvs.at_mut(tv).set_note(note);
+    } else if ui.is_weather() {
+        // Wallflex draws it, so the player goes; the next channel plays
+        // if this one was on.
+        state.players.retain(|p| p.spot() != on);
+        tvs.at_mut(on).play_later();
     } else if let Some(address) = ui.source().map(Source::play_url) {
         show_on(state, on, address);
     }
@@ -2375,7 +2563,7 @@ fn play_waiting(state: &mut State) {
         }
         play_on(state, tv);
         let ui = state.dashboard.tvs.at_mut(tv);
-        if ui.is_waiting() {
+        if ui.is_waiting() && !ui.is_weather() {
             // It couldn't.
             ui.set_playing(false);
         }
@@ -2818,21 +3006,35 @@ fn beside_config(state: &State, name: &str) -> Option<PathBuf> {
     config.path.parent().map(|dir| dir.join(name))
 }
 
-/// Where the panels whose monitors were left off are.
-fn panels_off(state: &State) -> BTreeSet<String> {
+/// How the panels' monitors were left.
+fn kept_panels(state: &State) -> KeptScreens {
     beside_config(state, PANELS_FILE)
         .and_then(|path| std::fs::read(path).ok())
-        .and_then(|text| serde_json::from_slice(&text).ok())
-        // There's no file until one is turned off.
+        // There's no file until one is turned off, or to the weather.
+        .map(|text| KeptScreens::read(&text))
         .unwrap_or_default()
 }
 
-/// Keeps which panels' monitors are off for next time.
+/// How the things on the desk and shelf were left.
+fn kept_props(state: &State) -> KeptProps {
+    // There's no file until one is used.
+    beside_config(state, PROPS_FILE)
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|text| serde_json::from_slice(&text).ok())
+        .unwrap_or_default()
+}
+
+/// Keeps how the panels' monitors are for next time.
 fn remember_panels(state: &State) {
-    let Some(path) = beside_config(state, PANELS_FILE) else {
+    remember(state, PANELS_FILE, state.dashboard.screens.kept());
+}
+
+/// Keeps `what` for next time, in the file called `name`.
+fn remember(state: &State, name: &str, what: &impl serde::Serialize) {
+    let Some(path) = beside_config(state, name) else {
         return;
     };
-    let saved = serde_json::to_vec(state.dashboard.screens.off())
+    let saved = serde_json::to_vec(what)
         .map_err(std::io::Error::from)
         .and_then(|text| std::fs::write(&path, text));
     if let Err(error) = saved {
@@ -2905,6 +3107,25 @@ fn apply_visualizer_settings() {
         });
         let players = players.collect();
         state.dashboard.set_players(players);
+    });
+}
+
+/// Loads the pictures of the things on the desk and shelf.
+fn apply_prop_settings() {
+    STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        let settings = &state.settings;
+        let props = Prop::ALL.into_iter().map(|(prop, ..)| prop);
+        // Those on no monitor have no widths, so nothing's decoded.
+        let art = super::images::load_props(props, |prop, wide| {
+            widths(settings, |widget| {
+                matches!(widget, Widget::Prop(p, _) if p == prop)
+                    .then_some(wide)
+            })
+        });
+        state.dashboard.props.set_art(art);
     });
 }
 

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="270" height="270" viewBox="-45 -68 90 90">
+<!-- A coffee mug, empty. Original artwork, same licence as the rest.
+     tools\render-tv.ps1 mug props turns it into mug.png. -->
+<defs></defs>
+<path d="M18 -38q20 0 18 14t-20 12" fill="none" stroke="#d8cdb2" stroke-width="6"/><rect x="-21.0" y="-46.0" width="42.0" height="46.0" fill="#e4dac0" rx="5"/><rect x="7.0" y="-46.0" width="14.0" height="46.0" fill="#000" rx="5" opacity=".16"/><rect x="-21.0" y="-34.0" width="42.0" height="5.0" fill="#33604a" />
+</svg>

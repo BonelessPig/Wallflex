@@ -124,7 +124,7 @@ pub fn request(
     unsafe {
         WinHttpSendRequest(request.0, headers, body_ptr, body_len, body_len, 0)
     }
-    .map_err(|e| format!("sending to Discord failed: {e}"))?;
+    .map_err(|e| format!("sending the request failed: {e}"))?;
     // SAFETY: the request was sent; the reserved argument must be null.
     unsafe { WinHttpReceiveResponse(request.0, std::ptr::null_mut()) }
         .map_err(|e| format!("no response: {e}"))?;

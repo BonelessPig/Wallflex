@@ -46,8 +46,10 @@ const KICK_PAGES: [&str; 8] = [
 /// Where `YouTube` sends links to other websites through.
 const REDIRECT: &str = "https://www.youtube.com/redirect?";
 
-/// How [`Source::Mirror`] and [`Source::Camera`] are written.
-const OWN: (&str, &str) = ("wallflex:mirror", "wallflex:camera");
+/// How [`Source::Mirror`], [`Source::Camera`] and [`Source::Weather`] are
+/// written.
+const OWN: (&str, &str, &str) =
+    ("wallflex:mirror", "wallflex:camera", "wallflex:weather");
 
 /// `YouTube`'s own website, whose front page the browse button opens.
 pub const YOUTUBE: &str = "https://www.youtube.com/";
@@ -135,6 +137,8 @@ pub enum Source {
     Mirror,
     /// The PC's camera, while the camera widget is on.
     Camera,
+    /// The forecast, which Wallflex draws itself: it needs no player.
+    Weather,
 }
 
 impl Source {
@@ -147,6 +151,9 @@ impl Source {
         }
         if text == OWN.1 {
             return Some(Self::Camera);
+        }
+        if text == OWN.2 {
+            return Some(Self::Weather);
         }
         if let Some(link) = Link::parse(text) {
             return Some(Self::Youtube(link));
@@ -189,6 +196,7 @@ impl Source {
             Self::Kick(_) => Logo::Kick,
             Self::Mirror => Logo::Mirror,
             Self::Camera => Logo::Camera,
+            Self::Weather => Logo::Weather,
             Self::Site(url) => {
                 let host = host(url);
                 let is = |site: &str| {
@@ -243,7 +251,7 @@ impl Source {
     }
 
     /// The address the player opens. A mirror has none of its own, only the
-    /// other TV's.
+    /// other TV's, and the weather needs none.
     pub fn play_url(&self) -> String {
         match self {
             Self::Youtube(link) => link.embed_url(),
@@ -254,7 +262,7 @@ impl Source {
             }
             Self::Site(url) => url.clone(),
             Self::Camera => player::CAMERA.to_owned(),
-            Self::Mirror => String::new(),
+            Self::Mirror | Self::Weather => String::new(),
         }
     }
 
@@ -269,7 +277,10 @@ impl Source {
     /// Whether signing in could matter. `YouTube`'s embedded player
     /// ignores it.
     pub fn has_sign_in(&self) -> bool {
-        !matches!(self, Self::Youtube(_) | Self::Mirror | Self::Camera)
+        !matches!(
+            self,
+            Self::Youtube(_) | Self::Mirror | Self::Camera | Self::Weather
+        )
     }
 
     /// What to call it when it has no name of its own.
@@ -280,6 +291,7 @@ impl Source {
             Self::TwitchVideo(_) => "Twitch video".to_owned(),
             Self::Mirror => "Mirror".to_owned(),
             Self::Camera => "Security camera".to_owned(),
+            Self::Weather => "Weather".to_owned(),
             Self::Site(_) if self.is_youtube() => "YouTube".to_owned(),
             Self::Site(url) => {
                 let host = host(url);
@@ -302,6 +314,7 @@ impl fmt::Display for Source {
             Self::Site(url) => f.write_str(url),
             Self::Mirror => f.write_str(OWN.0),
             Self::Camera => f.write_str(OWN.1),
+            Self::Weather => f.write_str(OWN.2),
         }
     }
 }

@@ -71,6 +71,14 @@ size = 1.0
 #   "camera"   a security camera, off until you click it: then the PC's
 #              webcam shows on the TV's "Security camera" channel. Add
 #              style = "hologram" for a futuristic one
+#   "weather"  the weather, as a newspaper; add style = "hologram" for a
+#              futuristic one. [weather] below says where
+#   "lamp"     a lamp to switch on and off by clicking it. Add
+#              style = "ring", "tube" or "terrarium" for a futuristic one
+#   "mug"      a mug to sip from; style = "hologram" for a futuristic one
+#   "books"    books that hold a note each: click one to write in it. Add
+#              style = "pile" for lying ones, or "crystals"
+#   "phone"    an old telephone, which rings when it's clicked
 # "anchor" is the corner or edge it sits against: top-left, top,
 # top-right, left, center, right, bottom-left, bottom or bottom-right.
 # Positions are measured from the edges of the area the taskbar leaves
@@ -170,6 +178,17 @@ y = 64
 # [network]
 # seconds = 30
 # max_mbps = 500
+
+# The weather is for where the PC is, as Windows knows it, unless you name
+# a place here (the settings app looks up its latitude and longitude).
+# units is "fahrenheit" or "celsius", or as Windows is set if left out.
+# Forecasts come from Open-Meteo.com, which gets the rounded position.
+#
+# [weather]
+# place = "Springfield"
+# latitude = 39.80
+# longitude = -89.64
+# units = "fahrenheit"
 
 # Channels for the "youtube" widget: its channel dial goes through them
 # in this order. A link can be YouTube's front page, a YouTube video or

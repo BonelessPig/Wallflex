@@ -246,6 +246,7 @@ impl Surface {
             self.invalidate_widget(dashboard, Widget::Camera(look));
         }
         self.invalidate_rects(&self.painter.panel_key_rects(dashboard));
+        self.invalidate_rects(&self.painter.prop_hover_rects());
     }
 
     /// Where the widgets with hover highlights are, in desktop pixels.

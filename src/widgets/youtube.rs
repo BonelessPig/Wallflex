@@ -24,6 +24,7 @@ pub(super) use self::tuning::Spin;
 use self::tuning::{CardTime, Drag};
 use super::meter::draw_bars;
 use super::visualizer::Running;
+use super::weather::board::draw_channel;
 use super::{Action, Align, HEAD_SIZE, INK, Pen, QUIET};
 use crate::canvas::{Area, Paint};
 use crate::color::Rgb;
@@ -34,6 +35,7 @@ use crate::player::{Command, Track, VOLUME_MAX};
 use crate::skin::Spot;
 use crate::source::{Channel, Place, Source, Tuned};
 use crate::tv::{Buttons, Tv};
+use crate::weather::Weather;
 
 /// The video's width, in units, unless the config says otherwise.
 pub const DEFAULT_WIDTH: u16 = 400;
@@ -443,6 +445,16 @@ impl YoutubeUi {
             Link::Follows(source) => source.as_ref(),
             _ => self.source.as_ref(),
         }
+    }
+
+    /// Whether it's set to the weather channel.
+    pub fn is_weather(&self) -> bool {
+        self.on_screen() == Some(&Source::Weather)
+    }
+
+    /// Whether the weather can be seen on it.
+    pub fn shows_weather(&self) -> bool {
+        self.is_weather() && !self.is_playing() && !self.is_off()
     }
 
     /// The address the TVs that mirror it are to show. While a video is
@@ -978,17 +990,21 @@ impl YoutubeUi {
     }
 
     /// Draws it, for a video `width` units wide. `levels` is how loud
-    /// each band of the sound is, for a TV with bars.
+    /// each band of the sound is, for a TV with bars; `weather` is the
+    /// weather, and whether times have AM and PM.
     pub(super) fn draw(
         &self,
         pen: &mut Pen<'_, '_>,
         width: u16,
         levels: &[f64],
+        weather: (&Weather, bool),
     ) {
         let frame = self.frame(width);
         let power = self.power();
         if let Some(tv) = &self.tv {
             self.draw_tv(pen, tv, &frame, power);
+        } else if self.is_weather() {
+            draw_channel(pen, frame.video, weather, false);
         } else {
             // An empty area shows as a faint box.
             let (color, alpha) = (INK, EMPTY);
@@ -998,6 +1014,14 @@ impl YoutubeUi {
             }
         }
         if power.is_ready() {
+            if let Some(tv) = self.tv.as_ref().filter(|_| self.is_weather()) {
+                let glows = tv.spec.backing < 1.0;
+                draw_channel(pen, frame.video, weather, glows);
+                // The screen's edges and glare are over it.
+                if !glows {
+                    pen.image_area(frame.set, &tv.image);
+                }
+            }
             self.draw_buttons(pen, &frame);
         }
         if let Some(tv) = &self.tv
@@ -1082,7 +1106,12 @@ impl YoutubeUi {
     fn draw_buttons(&self, pen: &mut Pen<'_, '_>, frame: &Frame) {
         let video = frame.video;
         let middle = middle(video);
-        if self.source.is_some() {
+        if self.is_weather() {
+            // There's nothing to start: it's on already.
+            if self.card.is_on() {
+                self.draw_logo(pen, video, self.card.alpha());
+            }
+        } else if self.source.is_some() {
             // A new channel's logo turns into the play button.
             let logo = self.card.alpha();
             let button = 1.0 - logo;
@@ -1122,7 +1151,7 @@ impl YoutubeUi {
         let Some(Card { logo, .. }) = self.card() else {
             return;
         };
-        if self.still().is_some() {
+        if self.still().is_some() || self.is_weather() {
             let (color, alpha) = (Rgb::BLACK, LOGO_BACKING * alpha);
             pen.fill(widescreen(video), Paint { color, alpha });
         }

@@ -37,6 +37,8 @@ Things that matter most here:
 - With Discord set up, it holds an OAuth token
   (`discord-token.json`) and optionally a bot token, talks to Discord's
   local pipe, and downloads avatars and album art over HTTPS.
+- With a weather widget, it asks Windows where the PC is (unless you
+  pick a place) and sends that, rounded, to Open-Meteo over HTTPS.
 - It decodes pictures from the network and from Windows' media
   sessions.
 

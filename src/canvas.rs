@@ -909,6 +909,28 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Draws a soft glow in an ellipse around (`cx`, `cy`), strongest in
+    /// the middle and gone at its edge.
+    pub fn glow(
+        &mut self,
+        (cx, cy): (f64, f64),
+        (across, down): (f64, f64),
+        paint: Paint,
+    ) {
+        if across <= 0.0 || down <= 0.0 || paint.alpha <= 0.0 {
+            return;
+        }
+        for y in self.span_y(cy - down, cy + down) {
+            let dy = (index_to_f64(y) + HALF - cy) / down;
+            let half = (1.0 - dy * dy).max(0.0).sqrt() * across;
+            for x in self.span_x(cx - half, cx + half) {
+                let dx = (index_to_f64(x) + HALF - cx) / across;
+                let near = unit(1.0 - dx * dx - dy * dy);
+                self.blend(x, y, paint, near * near);
+            }
+        }
+    }
+
     /// Lays a premultiplied (r, g, b, a) colour, each 0.0 to 1.0, over
     /// pixel (`x`, `y`) at `coverage`, if that pixel is inside the clip.
     pub fn cover(&mut self, x: usize, y: usize, rgba: [f64; 4], coverage: f64) {

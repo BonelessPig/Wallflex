@@ -1,6 +1,6 @@
 [package]
 name = "wallflex"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Lightweight desktop widgets drawn behind the icons"
@@ -22,6 +22,7 @@ latex2mathml = "0.2.3"
 version = "0.62.2"
 features = [
     "Wdk_Graphics_Direct3D",
+    "Devices_Geolocation",
     "Foundation",
     "Media_Control",
     "Storage_Streams",

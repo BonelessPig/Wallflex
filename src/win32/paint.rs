@@ -36,7 +36,8 @@ use crate::color::Rgb;
 use crate::config::{Layout, Placement};
 use crate::geometry::{Point, Rect, join_slices};
 use crate::widgets::{
-    Action, Align, Dashboard, Hit, Hold, Knob, Label, UNITS_PER_HEIGHT, Widget,
+    Action, Align, Dashboard, Face, Hit, Hold, Knob, Label, Prop,
+    UNITS_PER_HEIGHT, Widget,
 };
 
 /// Smallest pixels-per-unit, so text stays readable on small monitors
@@ -44,6 +45,8 @@ use crate::widgets::{
 const MIN_SCALE: f64 = 1.0;
 /// Normal font weight.
 const FONT_WEIGHT_NORMAL: i32 = 400;
+/// A bold font.
+const FONT_WEIGHT_BOLD: i32 = 700;
 /// Fonts kept per surface; sizes beyond this are recreated as needed.
 const MAX_FONTS: usize = 8;
 /// Bits per pixel of the widget buffers.
@@ -235,6 +238,8 @@ impl Painter {
                         | Widget::Settings(_)
                         | Widget::Camera(_)
                         | Widget::Clock(_)
+                        | Widget::Weather(_)
+                        | Widget::Prop(..)
                 )
         })
     }
@@ -322,11 +327,14 @@ impl Painter {
         })
     }
 
+    /// Where the books on the shelf are, in client pixels.
+    pub fn prop_hover_rects(&self) -> Vec<RECT> {
+        self.rects_of(Dashboard::prop_hover_areas)
+    }
+
     /// The panels' power buttons, in client pixels.
     pub fn panel_key_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
-        self.rects_of(|widget| {
-            dashboard.panel_key_area(widget).into_iter().collect()
-        })
+        self.rects_of(|widget| dashboard.panel_key_areas(widget))
     }
 
     /// The areas a quick reading (CPU and network) changes, in client
@@ -347,6 +355,7 @@ impl Painter {
                         | Widget::Guides(_)
                         | Widget::Settings(_)
                         | Widget::Camera(_)
+                        | Widget::Prop(Prop::Books(_), _)
                         | Widget::Youtube(..)
                 ) || matches!(slot.placement.widget, Widget::Panel(_))
                     && !slot.hits.is_empty()
@@ -1211,8 +1220,8 @@ fn rects_in(region: HRGN) -> Vec<Rect> {
 /// Fonts by pixel size, created on first use, and the scratch mask
 /// text is drawn into for see-through widgets.
 struct Fonts {
-    /// The fonts made so far, by em height in pixels.
-    list: Vec<(i32, Font)>,
+    /// The fonts made so far, by typeface and em height in pixels.
+    list: Vec<((Face, i32), Font)>,
     /// How glyph edges are smoothed: `ClearType` on a solid background,
     /// greyscale for see-through widgets (`ClearType`'s coloured edges
     /// only work over a known colour).
@@ -1229,8 +1238,8 @@ struct Fonts {
 struct DrawnText {
     /// The text.
     text: String,
-    /// The font's em height in pixels.
-    pixels: i32,
+    /// The font: its typeface, and em height in pixels.
+    font: (Face, i32),
     /// The size of the box it's in, which has [`Self::pad`] all round.
     width: i32,
     /// See `width`.
@@ -1292,11 +1301,11 @@ impl Fonts {
 
     /// `label`'s text, drawn now unless it was lately.
     fn drawn(&mut self, hdc: HDC, label: &Label) -> Option<&DrawnText> {
-        let pixels = round_px(label.size);
+        let wanted = (label.face, round_px(label.size));
         let known = self
             .drawn
             .iter()
-            .position(|d| d.pixels == pixels && d.text == label.text);
+            .position(|d| d.font == wanted && d.text == label.text);
         let text = match known {
             Some(index) => self.drawn.remove(index),
             None => self.rasterize(hdc, label)?,
@@ -1312,8 +1321,8 @@ impl Fonts {
     /// Draws `label`'s text white on black into the mask (its top-left
     /// corner), and copies how much of each pixel that covers.
     fn rasterize(&mut self, hdc: HDC, label: &Label) -> Option<DrawnText> {
-        let pixels = round_px(label.size);
-        let font = self.get(pixels)?;
+        let wanted = (label.face, round_px(label.size));
+        let font = self.get(wanted)?;
         if self.mask.is_none() {
             self.mask = DibBuffer::new(hdc, MASK_MIN.0, MASK_MIN.1);
         }
@@ -1340,7 +1349,7 @@ impl Fonts {
         }
         Some(DrawnText {
             text: label.text.clone(),
-            pixels,
+            font: wanted,
             width,
             height,
             pad,
@@ -1373,7 +1382,7 @@ impl Fonts {
 
     /// Draws one label.
     fn draw_label(&mut self, dc: HDC, label: &Label) {
-        let Some(font) = self.get(round_px(label.size)) else {
+        let Some(font) = self.get((label.face, round_px(label.size))) else {
             return;
         };
         let align = match label.align {
@@ -1394,10 +1403,10 @@ impl Fonts {
         }
     }
 
-    /// The font at `pixels` (em height).
-    fn get(&mut self, pixels: i32) -> Option<HFONT> {
+    /// The font with this typeface and em height in pixels.
+    fn get(&mut self, wanted: (Face, i32)) -> Option<HFONT> {
         if let Some((_, font)) =
-            self.list.iter().find(|(size, _)| *size == pixels)
+            self.list.iter().find(|(made, _)| *made == wanted)
         {
             return Some(font.0);
         }
@@ -1405,7 +1414,13 @@ impl Fonts {
             self.list.clear();
         }
         // Negative height asks for the character (em) height, like CSS.
+        let (face, pixels) = wanted;
         let height = pixels.checked_neg()?;
+        let (name, weight) = match face {
+            Face::Plain => (w!("Bahnschrift"), FONT_WEIGHT_NORMAL),
+            Face::Serif => (w!("Georgia"), FONT_WEIGHT_NORMAL),
+            Face::SerifBold => (w!("Georgia"), FONT_WEIGHT_BOLD),
+        };
         // SAFETY: plain values and a constant face name.
         let handle = unsafe {
             CreateFontW(
@@ -1413,7 +1428,7 @@ impl Fonts {
                 0,
                 0,
                 0,
-                FONT_WEIGHT_NORMAL,
+                weight,
                 0,
                 0,
                 0,
@@ -1422,13 +1437,13 @@ impl Fonts {
                 CLIP_DEFAULT_PRECIS,
                 self.quality,
                 0,
-                w!("Bahnschrift"),
+                name,
             )
         };
         if handle.is_invalid() {
             return None;
         }
-        self.list.push((pixels, Font(handle)));
+        self.list.push((wanted, Font(handle)));
         Some(handle)
     }
 }

@@ -16,9 +16,10 @@ use crate::pace::Mode;
 use crate::skin;
 use crate::source::{Channel, Lineup, Source};
 use crate::tv;
+use crate::weather::{self, Units};
 use crate::widgets::{
-    BookLook, CameraLook, ClockLook, Content, PANE_NAMES, Parts, Widget,
-    YOUTUBE_DEFAULT_WIDTH, YOUTUBE_WIDTH_RANGE,
+    BookLook, CameraLook, ClockLook, Content, PANE_NAMES, Parts, Prop,
+    WeatherLook, Widget, YOUTUBE_DEFAULT_WIDTH, YOUTUBE_WIDTH_RANGE,
 };
 
 /// The commented default config, written on first run.
@@ -76,6 +77,8 @@ pub struct Settings {
     pub controls: Controls,
     /// The computer monitor the panel is shown on, if any.
     pub monitor: Option<skin::Choice>,
+    /// Where the weather is for, and its units.
+    pub weather: weather::Settings,
 }
 
 /// The `[discord]` section: your Discord application's details.
@@ -148,6 +151,9 @@ pub struct Numbered {
     pub tvs: Vec<String>,
     /// Where each panel is, likewise.
     pub panels: Vec<String>,
+    /// Where each thing on the desk or shelf is: its monitor's name, its
+    /// kind, and a number if there are more. Its state is kept by this.
+    pub props: Vec<String>,
     /// Which of [`Settings::players`] each record or tape player is, from
     /// 1, and the number of the first TV on its monitor.
     pub players: Vec<(u8, Option<usize>)>,
@@ -167,6 +173,21 @@ impl Numbered {
                 let before = self.panels.len().saturating_sub(first_panel);
                 *at = u8::try_from(self.panels.len()).unwrap_or(u8::MAX);
                 self.panels.push(place(before));
+            }
+        }
+        let mut kinds: Vec<&str> = Vec::new();
+        for placement in &mut layout.widgets {
+            if let Widget::Prop(prop, at) = &mut placement.widget {
+                let kind = prop.kind();
+                let before = kinds.iter().filter(|k| **k == kind).count();
+                kinds.push(kind);
+                *at = u8::try_from(self.props.len()).unwrap_or(u8::MAX);
+                self.props.push(match before {
+                    0 => format!("{monitor} {kind}"),
+                    more => {
+                        format!("{monitor} {kind} {}", more.saturating_add(1))
+                    }
+                });
             }
         }
         let first = self.tvs.len();
@@ -432,6 +453,7 @@ impl Default for Settings {
             players: Vec::new(),
             controls: Controls::default(),
             monitor: None,
+            weather: weather::Settings::default(),
         }
     }
 }
@@ -476,6 +498,22 @@ struct RawConfig {
     youtube: Option<RawYoutube>,
     /// `[visualizer]` table.
     visualizer: Option<RawVisualizer>,
+    /// `[weather]` table.
+    weather: Option<RawWeather>,
+}
+
+/// `[weather]` as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawWeather {
+    /// The chosen place's name; without one, it's where the PC is.
+    place: Option<String>,
+    /// Its latitude.
+    latitude: Option<f64>,
+    /// Its longitude.
+    longitude: Option<f64>,
+    /// `"fahrenheit"` or `"celsius"`.
+    units: Option<String>,
 }
 
 /// `[visualizer]` as written.
@@ -672,13 +710,7 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
             .map_err(|e| ConfigError(format!("visualizer: style: {e}")))?,
         players: Vec::new(),
     };
-    let layouts = (1_u32..)
-        .zip(raw.layout)
-        .map(|(number, layout)| {
-            parse_layout(layout, &mut looks)
-                .map_err(|e| ConfigError(format!("layout {number}: {e}")))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let layouts = parse_layouts(raw.layout, &mut looks)?;
     let discord = raw
         .discord
         .map(parse_discord)
@@ -717,6 +749,8 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
         .map_err(|e| ConfigError(format!("youtube: {e}")))?;
     let hand = parse_hand(raw.youtube.as_ref())
         .map_err(|e| ConfigError(format!("youtube: {e}")))?;
+    let weather = parse_weather(raw.weather.as_ref())
+        .map_err(|e| ConfigError(format!("weather: {e}")))?;
     let channels = (1_u32..)
         .zip(raw.channel)
         .map(|(number, channel)| {
@@ -740,7 +774,22 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
         players: looks.players,
         controls,
         monitor,
+        weather,
     })
+}
+
+/// Validates the layouts, collecting the visualizers' `looks`.
+fn parse_layouts(
+    raw: Vec<RawLayout>,
+    looks: &mut Looks,
+) -> Result<Vec<Layout>, ConfigError> {
+    (1_u32..)
+        .zip(raw)
+        .map(|(number, layout)| {
+            parse_layout(layout, looks)
+                .map_err(|e| ConfigError(format!("layout {number}: {e}")))
+        })
+        .collect()
 }
 
 /// Validates the name of a widget's look: `None` for none.
@@ -876,6 +925,45 @@ fn parse_hand(raw: Option<&RawYoutube>) -> Result<Option<Rgb>, String> {
     Rgb::from_hex(color.trim())
         .map(Some)
         .ok_or_else(|| format!("hand: '{color}' isn't #RRGGBB"))
+}
+
+/// Validates the `[weather]` section.
+fn parse_weather(
+    raw: Option<&RawWeather>,
+) -> Result<weather::Settings, String> {
+    let Some(raw) = raw else {
+        return Ok(weather::Settings::default());
+    };
+    let units = match raw.units.as_deref() {
+        None => None,
+        Some("fahrenheit") => Some(Units::Fahrenheit),
+        Some("celsius") => Some(Units::Celsius),
+        Some(other) => {
+            return Err(format!(
+                "units: '{other}' isn't \"fahrenheit\" or \"celsius\""
+            ));
+        }
+    };
+    let place = match (&raw.place, raw.latitude, raw.longitude) {
+        (None, None, None) => weather::Place::Here,
+        (Some(name), Some(latitude), Some(longitude)) => {
+            let fits = (-90.0..=90.0).contains(&latitude)
+                && (-180.0..=180.0).contains(&longitude);
+            if !fits {
+                return Err("latitude must be -90 to 90, and longitude -180 \
+                            to 180"
+                    .to_owned());
+            }
+            let name = weather::check_name(name)?;
+            weather::Place::At(name, latitude, longitude)
+        }
+        _ => {
+            return Err("place, latitude and longitude go together (the \
+                        settings app finds them)"
+                .to_owned());
+        }
+    };
+    Ok(weather::Settings { place, units })
 }
 
 /// Default redirect URI, as `DiscordBridge`'s setup guide registers.
@@ -1023,6 +1111,11 @@ fn parse_widget(
                 || "style isn't \"hologram\" or \"none\"".to_owned(),
             )?)
         }
+        ("weather", None) => Widget::Weather(
+            WeatherLook::named(raw.style.as_deref()).ok_or_else(|| {
+                "style isn't \"newspaper\" or \"hologram\"".to_owned()
+            })?,
+        ),
         ("youtube", None) => {
             let width = raw.width.unwrap_or(YOUTUBE_DEFAULT_WIDTH);
             if !YOUTUBE_WIDTH_RANGE.contains(&width) {
@@ -1043,7 +1136,11 @@ fn parse_widget(
         (_, Some(_)) => {
             return Err("gpu = ... only goes with kind = \"gpu\"".into());
         }
-        (other, None) => return Err(format!("unknown kind '{other}'")),
+        (other, None) => match Prop::named(other, raw.style.as_deref()) {
+            // Which it is depends on the monitors, as for a TV.
+            Some(prop) => Widget::Prop(prop?, 0),
+            None => return Err(format!("unknown kind '{other}'")),
+        },
     };
     if raw.width.is_some() && !matches!(widget, Widget::Youtube(..)) {
         return Err("width = ... only goes with kind = \"youtube\"".into());
@@ -1157,7 +1254,9 @@ mod tests {
     use crate::backdrop::{Background, Fit, Wallpaper};
     use crate::color::Rgb;
     use crate::geometry::Rect;
-    use crate::widgets::{BookLook, CameraLook, ClockLook, Content, Widget};
+    use crate::widgets::{
+        BookLook, CameraLook, ClockLook, Content, WeatherLook, Widget,
+    };
 
     const MONITOR: Rect = Rect {
         left: 0,
@@ -1617,6 +1716,33 @@ x = 5";
     }
 
     #[test]
+    fn reads_the_weather() {
+        use crate::weather::{Place, Units};
+        let settings = parse(
+            "[weather]\nplace = \"Leeds\"\nlatitude = 53.8\n\
+             longitude = -1.55\nunits = \"celsius\"\n\
+             [[layout]]\n[[layout.widget]]\nkind = \"weather\"\n\
+             style = \"hologram\"",
+        )
+        .unwrap();
+        let place = Place::At("Leeds".to_owned(), 53.8, -1.55);
+        assert_eq!(settings.weather.place, place);
+        assert_eq!(settings.weather.units, Some(Units::Celsius));
+        let widget = settings.layouts[0].widgets[0].widget;
+        assert_eq!(widget, Widget::Weather(WeatherLook::Hologram));
+        for bad in [
+            "place = \"Leeds\"",
+            "latitude = 53.8\nlongitude = -1.55",
+            "place = \"\"\nlatitude = 1.0\nlongitude = 1.0",
+            "place = \"X\"\nlatitude = 91.0\nlongitude = 1.0",
+            "place = \"X\"\nlatitude = nan\nlongitude = 1.0",
+            "units = \"kelvin\"",
+        ] {
+            assert!(parse(&format!("[weather]\n{bad}")).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn reads_the_youtube_widget() {
         let widget = |extra: &str| {
             parse(&format!(
@@ -1663,5 +1789,25 @@ x = 5";
         let long =
             format!("[[channel]]\nname = \"{long}\"\nlink = \"kick.com/a\"");
         assert!(names(&long).is_err());
+    }
+
+    #[test]
+    fn numbers_the_things_on_the_desk_by_monitor() {
+        let text = "[[layout]]\nmonitor = \"*\"\n\
+            [[layout.widget]]\nkind = \"lamp\"\n\
+            [[layout.widget]]\nkind = \"books\"\nstyle = \"pile\"\n\
+            [[layout.widget]]\nkind = \"lamp\"\nstyle = \"ring\"\n";
+        let settings = parse(text).unwrap();
+        let mut numbered = super::Numbered::default();
+        for monitor in ["A", "B"] {
+            let mut layout = settings.layouts[0].clone();
+            numbered.number(&mut layout, monitor);
+        }
+        let places = [
+            "A lamp", "A books", "A lamp 2", "B lamp", "B books", "B lamp 2",
+        ];
+        assert_eq!(numbered.props, places);
+        let wrong = text.replace("ring", "lava");
+        assert!(parse(&wrong).unwrap_err().0.contains("terrarium"));
     }
 }

@@ -439,6 +439,55 @@ the settings app) picks how:
 
 Digits count to 12 or 24 as Windows is set to.
 
+### Weather
+
+A widget with `kind = "weather"` shows the weather now and for the next
+five days: as a newspaper, or with `style = "hologram"` on a futuristic
+pane. It's also:
+
+- a channel, **Weather**, on every TV, after your own channels;
+- the other page of the panel's computer monitors: click **PAGE** on the
+  monitor to turn to it, and again to go back.
+
+It's for where the PC is, which Windows works out: that has to be allowed
+under Windows' Settings > Privacy & security > Location, for desktop
+apps too. To pick a place instead, look it up under **Where** in the
+widget's options in the settings app (also in the **Channels** tab), or
+write it in the config:
+
+```toml
+[weather]
+place = "Springfield"
+latitude = 39.80
+longitude = -89.64
+units = "celsius"     # or "fahrenheit"; as Windows is set if left out
+```
+
+Forecasts come from [Open-Meteo.com](https://open-meteo.com/), every half
+hour while one shows. It gets the position, rounded to about a kilometre,
+and the settings app sends it the name you look for. Nothing's fetched
+if you don't show the weather.
+
+### Lamps, books, a mug and a telephone
+
+These are for a wallpaper with a desk or a shelf. In the settings app
+they're under **Desk and shelf**. Each remembers how you left it.
+
+- `kind = "lamp"`: click it to switch it on or off. A banker's lamp, or
+  with `style` a `"ring"` of light, a glass `"tube"` or a plant in a
+  `"terrarium"`.
+- `kind = "mug"`: click it to take a sip. When it's empty, a click fills
+  it. `style = "hologram"` is a glowing cup.
+- `kind = "books"`: each book holds a note. Click one to write in it;
+  click anywhere else (or press Esc) and it's saved. A slip of paper
+  marks the books with a note, and pointing at one shows its first line.
+  They stand in a row, or with `style` lie in a `"pile"`, or are
+  `"crystals"`, which glow when they hold a note. The notes are text
+  files in the `Notes` folder next to `config.toml`, named after the
+  monitor and the book, so they stay when you change the look or the
+  scene.
+- `kind = "phone"`: click it and it rattles as it rings.
+
 ### Settings button
 
 A widget with `kind = "settings"` is a gear that opens the settings app
@@ -544,13 +593,15 @@ screen = [130, 122, 1080, 304]  # where the panel goes: left, top,
                                 # width, height
 grows = [230, 290]              # rows of the screen, from and to
 power = [1100, 526, 150, 40]    # optional: the power button
+page = [880, 526, 150, 40]      # optional: a button that turns it to
+                                # the weather and back
 lamp = [1068, 546, 6]           # optional: a lamp, drawn unlit in the
                                 # PNG; its middle and radius
 ```
 
 The panel is taller or shorter depending on the PC's parts, so the rows
 in `grows` are repeated or left out to fit it. Nothing in them should
-change from top to bottom, or the joins show. `power` and `lamp` must be
+change from top to bottom, or the joins show. `power`, `page` and `lamp` must be
 below them. If something's wrong with
 a monitor, the panel shows without one and `wallflex.log` says why.
 
@@ -597,7 +648,8 @@ and its sign-in token in `discord-token.json` beside it.
 
 If you used the setup: **Settings > Apps > Installed apps > Wallflex >
 Uninstall**. It closes Wallflex, stops it starting with Windows, and
-asks whether to delete your settings (and imported pictures) too.
+asks whether to delete your settings (and imported pictures and notes)
+too.
 
 If you unzipped it:
 

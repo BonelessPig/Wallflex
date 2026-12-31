@@ -225,6 +225,11 @@ pub enum Action {
     Camera,
     /// Turn the computer monitor that shows this panel on or off.
     PanelPower(u8),
+    /// Turn the monitor of the panel with this number to its other page.
+    PanelPage(u8),
+    /// Something on the desk or shelf: which, its number, and the part of
+    /// it, such as one of the books.
+    Prop(super::Prop, u8, u8),
     /// The `YouTube` widget: open the channel's website in a window.
     YoutubeSignIn,
     /// The `YouTube` widget: turn a dial, up or down.
@@ -616,6 +621,8 @@ impl DiscordUi {
             | Action::YoutubeGuide
             | Action::YoutubeMute
             | Action::PanelPower(_)
+            | Action::PanelPage(_)
+            | Action::Prop(..)
             | Action::Camera
             | Action::YoutubePower
             | Action::PlayerButton(..)

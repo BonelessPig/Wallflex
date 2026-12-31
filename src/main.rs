@@ -25,6 +25,7 @@ mod image;
 mod log;
 mod logo;
 mod media;
+mod notes;
 mod pace;
 mod player;
 mod scratch;
@@ -33,6 +34,7 @@ mod skin;
 mod source;
 mod text;
 mod tv;
+mod weather;
 mod widgets;
 mod win32;
 mod youtube;
@@ -316,6 +318,16 @@ fn preview_monitor(
     })
 }
 
+/// Loads the pictures of the things for the desk and shelf, likewise.
+fn preview_props(dashboard: &mut widgets::Dashboard, height: u32) {
+    let height = i32::try_from(height).unwrap_or(i32::MAX);
+    let props = widgets::Prop::ALL.into_iter().map(|(prop, ..)| prop);
+    let art = win32::images::load_props(props, |_, wide| {
+        vec![win32::paint::pixels(wide, height)]
+    });
+    dashboard.props.set_art(art);
+}
+
 /// Gives the visualizers the `players` as their looks, likewise.
 fn preview_players(
     dashboard: &mut widgets::Dashboard,
@@ -354,7 +366,7 @@ fn preview_looks(
 /// background apply.
 fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
     use args::PreviewWidget;
-    use widgets::{BookLook, CameraLook, ClockLook, Widget};
+    use widgets::{BookLook, CameraLook, ClockLook, WeatherLook, Widget};
     let settings = match options.config.as_ref().map(|_| load_settings(options))
     {
         Some(Ok(settings)) => Some(settings),
@@ -408,6 +420,14 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
         PreviewWidget::Settings => Widget::Settings(BookLook::Icon),
         PreviewWidget::Camera => Widget::Camera(CameraLook::Wall),
         PreviewWidget::Clock => Widget::Clock(ClockLook::default()),
+        PreviewWidget::Prop(prop) => {
+            preview_props(&mut dashboard, height);
+            Widget::Prop(prop, 0)
+        }
+        PreviewWidget::Weather => {
+            dashboard.weather = weather::Weather::sample();
+            Widget::Weather(WeatherLook::Paper)
+        }
         PreviewWidget::Youtube => {
             dashboard.show_visualizer_demo();
             Widget::Youtube(widgets::YOUTUBE_DEFAULT_WIDTH, 0)
@@ -449,6 +469,18 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
 /// Most single GPUs `--widget all` saves (`gpu1.bmp` and up).
 const PREVIEW_MAX_GPUS: usize = 8;
 
+/// The ones of `widgets` that can be on a pane, on one, with their names.
+fn on_panes(
+    widgets: &[(String, widgets::Widget)],
+) -> Vec<(String, widgets::Widget)> {
+    let on_pane = |(name, widget): &(String, widgets::Widget)| {
+        let content = widgets::Content::of(*widget)?;
+        let name = format!("{name}-{}", widgets::PANE_NAMES.0);
+        Some((name, widgets::Widget::Pane(content)))
+    };
+    widgets.iter().filter_map(on_pane).collect()
+}
+
 /// `--widget all`: saves every widget into the folder `dir`, as
 /// `panel.bmp`, `cpu.bmp`, ..., `gpu1.bmp` for each GPU, see-through
 /// around their shapes, with the visualizer and Discord showing sample
@@ -462,7 +494,7 @@ fn preview_all(
     height: u32,
     dir: &str,
 ) -> ExitCode {
-    use widgets::{BookLook, CameraLook, ClockLook, Widget};
+    use widgets::{BookLook, CameraLook, ClockLook, WeatherLook, Widget};
     if let Err(error) = std::fs::create_dir_all(dir) {
         eprintln!("wallflex: can't make {dir}: {error}");
         return ExitCode::FAILURE;
@@ -481,6 +513,7 @@ fn preview_all(
     preview_players(dashboard, &players, height);
     dashboard.show_visualizer_demo();
     dashboard.show_discord_demo(widgets::Demo::Names);
+    dashboard.weather = weather::Weather::sample();
     dashboard.set_monitor(None);
     dashboard.tvs.set_tv(None);
     let youtube = Widget::Youtube(widgets::YOUTUBE_DEFAULT_WIDTH, 0);
@@ -511,18 +544,20 @@ fn preview_all(
         ("settings-hologram", Widget::Settings(BookLook::Hologram)),
         ("camera", Widget::Camera(CameraLook::Wall)),
         ("camera-hologram", Widget::Camera(CameraLook::Hologram)),
+        ("weather", Widget::Weather(WeatherLook::Paper)),
+        ("weather-hologram", Widget::Weather(WeatherLook::Hologram)),
     ] {
         all.push((opener.to_owned(), widget));
     }
-    let panes: Vec<_> = all
-        .iter()
-        .filter_map(|(name, widget)| {
-            let content = widgets::Content::of(*widget)?;
-            let name = format!("{name}-{}", widgets::PANE_NAMES.0);
-            Some((name, Widget::Pane(content)))
-        })
-        .collect();
-    all.extend(panes);
+    preview_props(dashboard, height);
+    all.extend(widgets::Prop::ALL.map(|(prop, kind, style)| {
+        let name = match style {
+            skin::NONE => kind.to_owned(),
+            style => format!("{kind}-{style}"),
+        };
+        (name, Widget::Prop(prop, 0))
+    }));
+    all.extend(on_panes(&all));
     for look in ClockLook::ALL {
         all.push((format!("clock-{}", look.names().0), Widget::Clock(look)));
     }

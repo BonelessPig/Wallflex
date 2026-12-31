@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="456" viewBox="-60 -138 120 152">
+<!-- A glass tube, its light off. Original artwork, same licence as the rest.
+     tools\render-tv.ps1 core props turns it into core.png. -->
+<defs><linearGradient id="pod" x2="1"><stop stop-color="#0d1219"/><stop offset=".3" stop-color="#6b7b94"/><stop offset=".6" stop-color="#2a3446"/><stop offset="1" stop-color="#0d1219"/></linearGradient><filter id="b2" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="2.4"/></filter></defs>
+<ellipse cx="0" cy="2" rx="40" ry="8" fill="#000" opacity=".6" filter="url(#b2)"/><rect x="-34.0" y="-16.0" width="68.0" height="18.0" fill="url(#pod)" rx="4"/><rect x="-28.0" y="-122.0" width="56.0" height="108.0" fill="#c77dff" opacity=".16"/><ellipse cx="0" cy="-96" rx="22" ry="5" fill="none" stroke="#e6feff" stroke-width="1.5" opacity=".7"/><ellipse cx="0" cy="-68" rx="22" ry="5" fill="none" stroke="#e6feff" stroke-width="1.5" opacity=".7"/><ellipse cx="0" cy="-40" rx="22" ry="5" fill="none" stroke="#e6feff" stroke-width="1.5" opacity=".7"/><rect x="-28.0" y="-122.0" width="6.0" height="108.0" fill="#fff" opacity=".28"/><rect x="-28.0" y="-122.0" width="56.0" height="108.0" fill="none" stroke="#e6feff" stroke-width="1.2" opacity=".5"/><rect x="-34.0" y="-134.0" width="68.0" height="13.0" fill="url(#pod)" rx="4"/>
+</svg>

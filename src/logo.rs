@@ -17,6 +17,8 @@ const KICK_GREEN: Color = (0x53, 0xfc, 0x18);
 const BADGE: Color = (0x3a, 0x4a, 0x66);
 /// The security camera's green.
 const CAMERA_GREEN: Color = (0x4a, 0xde, 0x80);
+/// The sun on the weather channel.
+const SUN_YELLOW: Color = (0xff, 0xcb, 0x2e);
 /// Plain white.
 const WHITE: Color = (0xff, 0xff, 0xff);
 /// Half the size of `YouTube`'s box, and how round its corners are.
@@ -61,6 +63,8 @@ pub enum Logo {
     Camera,
     /// The mirror channel: two screens.
     Mirror,
+    /// The weather channel: the sun behind a cloud.
+    Weather,
     /// Any other site: the first letter of the channel's name.
     Letter(char),
 }
@@ -155,6 +159,13 @@ impl Logo {
                 part(WHITE, square(0.1, -0.1, 1.0, 0.6)),
                 part(BADGE, square(0.2, 0.0, 0.9, 0.5)),
             ],
+            Self::Weather => vec![
+                part(SUN_YELLOW, round((0.32, -0.28), 0.5)),
+                part(WHITE, round((-0.5, 0.3), 0.32)),
+                part(WHITE, round((-0.1, 0.06), 0.44)),
+                part(WHITE, round((0.44, 0.24), 0.38)),
+                part(WHITE, square(-0.5, 0.2, 0.44, 0.62)),
+            ],
             Self::Letter(_) => vec![part(BADGE, rounded(BADGE_BOX))],
         }
     }
@@ -166,6 +177,18 @@ impl Logo {
             _ => None,
         }
     }
+}
+
+/// A disc round `middle`.
+fn round(middle: (f64, f64), radius: f64) -> Points {
+    let steps = CORNER_STEPS.saturating_mul(4);
+    (0..steps)
+        .map(|step| {
+            let turn = f64::from(step) / f64::from(steps);
+            let (sin, cos) = (turn * std::f64::consts::TAU).sin_cos();
+            (middle.0 + sin * radius, middle.1 - cos * radius)
+        })
+        .collect()
 }
 
 /// A box between these sides: left, top, right and bottom.
@@ -216,6 +239,7 @@ impl fmt::Display for Logo {
             Self::Kick => f.write_str("kick"),
             Self::Camera => f.write_str("camera"),
             Self::Mirror => f.write_str("mirror"),
+            Self::Weather => f.write_str("weather"),
             Self::Letter(letter) => write!(f, "{LETTER}{letter}"),
         }
     }
@@ -232,6 +256,7 @@ impl FromStr for Logo {
             "kick" => Ok(Self::Kick),
             "camera" => Ok(Self::Camera),
             "mirror" => Ok(Self::Mirror),
+            "weather" => Ok(Self::Weather),
             _ => {
                 let mut rest = word.strip_prefix(LETTER).ok_or(())?.chars();
                 match (rest.next(), rest.next()) {

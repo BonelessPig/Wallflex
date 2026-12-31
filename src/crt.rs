@@ -61,6 +61,8 @@ pub struct Spec {
     power: Option<Area>,
     /// The lamp that's lit while it's on, likewise.
     lamp: Option<Spot>,
+    /// The button that turns to the next page, likewise.
+    page: Option<Area>,
 }
 
 /// A monitor ready to draw.
@@ -98,6 +100,11 @@ impl Spec {
         (wide, (around + height).max(shortest))
     }
 
+    /// Whether it has another page to turn to.
+    pub fn has_page(&self) -> bool {
+        self.page.is_some()
+    }
+
     /// Whether it can be turned off.
     pub fn has_power(&self) -> bool {
         self.power.is_some()
@@ -111,8 +118,18 @@ impl Spec {
 
     /// Where the power button is round a panel `height` tall.
     pub fn power(&self, height: f64) -> Option<Area> {
+        self.lowered(self.power, height)
+    }
+
+    /// Where the page button is round a panel `height` tall.
+    pub fn page(&self, height: f64) -> Option<Area> {
+        self.lowered(self.page, height)
+    }
+
+    /// Where a button is round a panel `height` tall.
+    fn lowered(&self, key: Option<Area>, height: f64) -> Option<Area> {
         let drop = self.drop(height);
-        self.power.map(|key| Area {
+        key.map(|key| Area {
             y0: key.y0 + drop,
             y1: key.y1 + drop,
             ..key
@@ -175,6 +192,8 @@ struct RawMonitor {
     /// The lamp that's lit while it's on, under the screen: its middle
     /// and radius.
     lamp: Option<[u32; 3]>,
+    /// The button that turns to the weather and back, likewise as `power`.
+    page: Option<[u32; 4]>,
 }
 
 /// Checks a description against its picture.
@@ -194,11 +213,14 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
         .lamp
         .map(|lamp| spot("lamp", lamp, pixels))
         .transpose()?;
+    let page = raw.page.map(|key| area("page", key, pixels)).transpose()?;
     // They move down as the screen grows.
-    if power.is_some_and(|key| key.y0 < to)
+    if [power, page].into_iter().flatten().any(|key| key.y0 < to)
         || lamp.is_some_and(|lamp| lamp.centre.1 - lamp.radius < to)
     {
-        return Err("power and lamp must be below the rows in grows".to_owned());
+        return Err(
+            "power, lamp and page must be below the rows in grows".to_owned()
+        );
     }
     // The screen is as wide as the panel.
     let scale = crate::widgets::PANEL_W / (screen.x1 - screen.x0);
@@ -211,6 +233,7 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
         grows: (from / tall, to / tall),
         power: power.map(|key| scaled(key, scale)),
         lamp: lamp.map(|lamp| lamp.scaled(scale)),
+        page: page.map(|key| scaled(key, scale)),
     })
 }
 

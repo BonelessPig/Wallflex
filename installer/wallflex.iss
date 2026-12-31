@@ -214,7 +214,7 @@ begin
   begin
     Exit;
   end;
-  if MsgBox('Also delete your Wallflex settings, imported pictures, ' +
+  if MsgBox('Also delete your Wallflex settings, imported pictures, notes, ' +
     'Discord sign-in and log?' + #13#10#13#10 + Settings, mbConfirmation,
     MB_YESNO or MB_DEFBUTTON2) = IDYES then
   begin

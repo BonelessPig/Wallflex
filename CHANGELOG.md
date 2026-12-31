@@ -8,7 +8,23 @@ patch number (0.x.**y**) for fixes only.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-30
+
 ### Added
+
+- Weather, for where you are or a place you pick: now and the next five
+  days. It's a widget (`kind = "weather"`), a newspaper or a hologram; a
+  **Weather** channel on every TV; and a page of the panel's computer
+  monitors, behind their new **PAGE** button. Forecasts come from
+  Open-Meteo.com, and only while one shows.
+- Things for the wallpaper's desk and shelf that you can use: lamps to
+  switch on and off (a banker's lamp, a ring of light, a glass tube and a
+  plant under a dome), a mug to sip from until it's empty, and a
+  telephone that rings (`kind = "lamp"`, `"mug"` and `"phone"`).
+- Books that hold notes (`kind = "books"`: standing, in a pile, or as
+  crystals). Click one to write in it, like a sticky note; a slip of
+  paper marks the ones with a note, and pointing at one shows its first
+  line. Notes are text files in a `Notes` folder next to the config.
 
 - The music players' buttons work the TV, and go in when you click them.
   Play on the cassette deck and the pocket player plays what the TV is
@@ -433,7 +449,8 @@ The first release.
 - Tray menu (settings, log, start with Windows, quit), `--preview` to
   render widgets to a BMP, and a setup guide for friends.
 
-[Unreleased]: https://github.com/BonelessPig/Wallflex/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/BonelessPig/Wallflex/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/BonelessPig/Wallflex/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/BonelessPig/Wallflex/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/BonelessPig/Wallflex/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/BonelessPig/Wallflex/compare/v0.5.0...v0.6.0

@@ -3,3 +3,4 @@
 name = "Hologram (futuristic)"
 screen = [80, 72, 1080, 316]
 grows = [200, 260]
+page = [560, 567, 120, 30]

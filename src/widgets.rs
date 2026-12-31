@@ -16,11 +16,13 @@ mod meter;
 mod motion;
 mod pane;
 mod projector;
+mod props;
 mod screens;
 mod settings;
 mod turning;
 mod tvs;
 mod visualizer;
+mod weather;
 mod youtube;
 
 pub use book::Look as BookLook;
@@ -29,6 +31,9 @@ pub use clock::{Look as ClockLook, Time};
 pub use discord::{Action, Demo};
 pub use motion::{Ease, Glide};
 pub use pane::{Content, NAMES as PANE_NAMES};
+pub use props::{Books, Kept as KeptProps, Prop};
+pub use screens::Kept as KeptScreens;
+pub use weather::Look as WeatherLook;
 /// Something that can be held with the mouse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hold {
@@ -257,6 +262,8 @@ pub struct Label {
     pub color: Rgb,
     /// Opacity, 0.0 to 1.0.
     pub alpha: f64,
+    /// The typeface.
+    pub face: Face,
     /// Alignment.
     pub align: Align,
     /// The text.
@@ -264,6 +271,18 @@ pub struct Label {
     /// Only draw inside this area (pixels), if set: for text that
     /// scrolls through a box.
     pub clip: Option<Area>,
+}
+
+/// What a label is set in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Face {
+    /// Bahnschrift, as most widgets are.
+    #[default]
+    Plain,
+    /// Georgia, for the newspaper.
+    Serif,
+    /// Georgia in bold.
+    SerifBold,
 }
 
 /// A widget that can be placed on its own.
@@ -299,6 +318,11 @@ pub enum Widget {
     Camera(CameraLook),
     /// A clock.
     Clock(ClockLook),
+    /// The weather.
+    Weather(WeatherLook),
+    /// Something for the desk or shelf. The number tells the ones on the
+    /// desktop apart, from 0.
+    Prop(Prop, u8),
     /// A `YouTube` video this many units wide, and any TV round it. The
     /// second number tells the TVs on the desktop apart, from 0.
     Youtube(u16, u8),
@@ -339,6 +363,16 @@ const KEY_SHADES: (f64, f64) = (0.3, 0.2);
 /// The button's edge, which stays as it is, in units.
 const KEY_EDGE: f64 = 1.2;
 
+/// All of a widget of this size.
+fn whole((width, height): (f64, f64)) -> Area {
+    Area {
+        x0: 0.0,
+        y0: 0.0,
+        x1: width,
+        y1: height,
+    }
+}
+
 /// Where the panel's picture is on a monitor round one `height` tall.
 fn panel_screen(spec: &crate::crt::Spec, height: f64) -> Area {
     let (x0, y0) = spec.spot();
@@ -376,14 +410,19 @@ fn draw_power(
     if let Some(key) = spec.power(height)
         && let Some((color, alpha)) = shade
     {
-        let face = Area {
-            x0: key.x0 + KEY_EDGE,
-            y0: key.y0 + KEY_EDGE,
-            x1: key.x1 - KEY_EDGE,
-            y1: key.y1 - KEY_EDGE,
-        };
-        pen.fill(face, Paint { color, alpha });
+        shade_key(pen, key, (color, alpha));
     }
+}
+
+/// Lightens or darkens a monitor's `key`, inside its edge.
+fn shade_key(pen: &mut Pen<'_, '_>, key: Area, (color, alpha): (Rgb, f64)) {
+    let face = Area {
+        x0: key.x0 + KEY_EDGE,
+        y0: key.y0 + KEY_EDGE,
+        x1: key.x1 - KEY_EDGE,
+        y1: key.y1 - KEY_EDGE,
+    };
+    pen.fill(face, Paint { color, alpha });
 }
 
 /// The graph's scale counts as settled within this share of the peak.
@@ -500,6 +539,10 @@ pub struct Dashboard {
     time: Time,
     /// The time the clocks showed before.
     time_before: Time,
+    /// The things on the desk and shelf.
+    pub props: props::Props,
+    /// The weather, for its widget, the TVs and the panel.
+    pub weather: crate::weather::Weather,
     /// The monitor the panel is shown on, if any.
     monitor: Option<crate::crt::Monitor>,
     /// Whether the monitor round each panel is on.
@@ -883,18 +926,42 @@ impl Dashboard {
     /// off, or on its way on or off.
     pub fn shows_data(&self, widget: Widget) -> bool {
         match widget {
-            Widget::Panel(at) => self.panel_power(at).is_ready(),
+            Widget::Panel(at) => {
+                self.panel_power(at).is_ready() && !self.page_is_weather(at)
+            }
             _ => true,
         }
     }
 
-    /// The button of `widget`'s monitor, if it has one, which changes with
-    /// the pointer.
-    pub fn panel_key_area(&self, widget: Widget) -> Option<Area> {
+    /// Whether the monitor round panel number `at` shows the weather; one
+    /// without a button for it can't.
+    fn page_is_weather(&self, at: u8) -> bool {
+        let button = self.monitor.as_ref().is_some_and(|m| m.spec.has_page());
+        button && self.screens.shows_weather(at)
+    }
+
+    /// Whether the weather shows on `widget`, so it's needed.
+    pub fn shows_weather(&self, widget: Widget) -> bool {
+        match widget {
+            Widget::Weather(_) => true,
+            Widget::Youtube(_, tv) => self.tvs.at(tv.into()).shows_weather(),
+            Widget::Panel(at) => {
+                self.page_is_weather(at) && !self.panel_power(at).is_off()
+            }
+            _ => false,
+        }
+    }
+
+    /// The buttons of `widget`'s monitor, which change with the pointer.
+    pub fn panel_key_areas(&self, widget: Widget) -> Vec<Area> {
         let height = self.panel_layout().height;
-        let monitor = self.monitor.as_ref().filter(|_| height > 0.0)?;
-        matches!(widget, Widget::Panel(_))
-            .then(|| monitor.spec.power(height))?
+        let monitor = self.monitor.as_ref().filter(|_| height > 0.0);
+        let Some(spec) = monitor.map(|monitor| &monitor.spec) else {
+            return Vec::new();
+        };
+        let keys = matches!(widget, Widget::Panel(_))
+            .then(|| [spec.power(height), spec.page(height)]);
+        keys.into_iter().flatten().flatten().collect()
     }
 
     /// What changes while `widget`'s monitor turns on or off.
@@ -1030,12 +1097,14 @@ impl Dashboard {
     /// tape or record is moving.
     pub fn is_tuning(&self) -> bool {
         self.tvs.is_tuning()
+            || self.props.is_moving()
             || self.visualizer.is_handled(|look| self.running(look))
     }
 
     /// Moves them along by `elapsed`; without `glides` the dials jump.
     pub fn advance_tuning(&mut self, elapsed: Duration, glides: bool) {
         self.tvs.advance_tuning(elapsed, glides);
+        self.props.advance(elapsed, glides);
         let count = u8::try_from(self.pairs.len()).unwrap_or(u8::MAX);
         let running: Vec<_> = (0..=count).map(|n| self.running(n)).collect();
         let idle = visualizer::Running::default();
@@ -1047,12 +1116,24 @@ impl Dashboard {
     /// The parts of `widget` that move meanwhile, in its units.
     pub fn tuning_areas(&self, widget: Widget) -> Vec<Area> {
         match widget {
+            Widget::Prop(prop, at) if self.props.is_moving_at(at) => {
+                vec![whole(prop.size())]
+            }
             Widget::Youtube(width, tv) => {
                 self.tvs.at(tv.into()).tuning_areas(width)
             }
             Widget::Visualizer(look) => {
                 self.visualizer.handled_areas(look, self.running(look))
             }
+            _ => Vec::new(),
+        }
+    }
+
+    /// What of the things on the shelf changes with the pointer: the books,
+    /// one of which comes out and shows its note's first line.
+    pub fn prop_hover_areas(widget: Widget) -> Vec<Area> {
+        match widget {
+            Widget::Prop(prop @ Prop::Books(_), _) => vec![whole(prop.size())],
             _ => Vec::new(),
         }
     }
@@ -1127,6 +1208,8 @@ impl Dashboard {
             | Widget::Settings(_)
             | Widget::Camera(_)
             | Widget::Clock(_)
+            | Widget::Weather(_)
+            | Widget::Prop(..)
             | Widget::Youtube(..) => Vec::new(),
         }
     }
@@ -1215,6 +1298,8 @@ impl Dashboard {
             Widget::Discord => self.discord.size(),
             Widget::Guides(look) | Widget::Settings(look) => book::size(look),
             Widget::Clock(look) => clock::size(look),
+            Widget::Weather(look) => weather::size(look),
+            Widget::Prop(prop, _) => prop.size(),
             Widget::Camera(look) => camera::size(look),
             Widget::Youtube(width, tv) => self.tvs.at(tv.into()).size(width),
         }
@@ -1277,11 +1362,23 @@ impl Dashboard {
                 settings::draw(&mut pen, look, hovered);
             }
             Widget::Clock(look) => clock::draw(&mut pen, look, self.time),
+            Widget::Weather(look) => {
+                let twelve = self.time.twelve;
+                weather::draw(&mut pen, look, &self.weather, twelve);
+            }
+            Widget::Prop(prop, at) => {
+                let pointed = match self.pointed {
+                    Some(Action::Prop(_, on, part)) if on == at => Some(part),
+                    _ => None,
+                };
+                self.props.draw(&mut pen, prop, at, pointed);
+            }
             Widget::Youtube(width, set) => {
                 self.tvs.at(set.into()).draw(
                     &mut pen,
                     width,
                     self.visualizer.levels(),
+                    (&self.weather, self.time.twelve),
                 );
             }
         }
@@ -1320,6 +1417,8 @@ impl Dashboard {
                     | Action::OpenSettings
                     | Action::Camera
                     | Action::PanelPower(_)
+                    | Action::PanelPage(_)
+                    | Action::Prop(Prop::Books(_), ..)
             )
         };
         let pointed = hover.clone().filter(opens);
@@ -1408,9 +1507,25 @@ impl Dashboard {
                 if let Some(key) = monitor.spec.power(layout.height) {
                     pen.hit(key, Action::PanelPower(at));
                 }
+                if let Some(key) = monitor.spec.page(layout.height) {
+                    let page = Action::PanelPage(at);
+                    if self.pointed.as_ref() == Some(&page) {
+                        shade_key(pen, key, (INK, KEY_SHADES.1));
+                    }
+                    if power.is_ready() {
+                        pen.hit(key, page);
+                    }
+                }
                 if !power.is_ready() {
                     let screen = panel_screen(&monitor.spec, layout.height);
                     draw_tube(pen, screen, None, power.gone());
+                    return;
+                }
+                if self.page_is_weather(at) {
+                    let screen = panel_screen(&monitor.spec, layout.height);
+                    let weather = (&self.weather, self.time.twelve);
+                    let style = &weather::board::PAGE;
+                    weather::board::draw(pen, screen, weather, style);
                     return;
                 }
                 monitor.spec.spot()
@@ -2462,6 +2577,18 @@ impl Pen<'_, '_> {
             .image_turned(centre, radius * self.scale, angle, image);
     }
 
+    /// A soft glow in an ellipse with these radii.
+    fn glow(
+        &mut self,
+        centre: (f64, f64),
+        (across, down): (f64, f64),
+        paint: Paint,
+    ) {
+        let centre = self.point(centre);
+        let s = self.scale;
+        self.canvas.glow(centre, (across * s, down * s), paint);
+    }
+
     /// An image stretched over an area.
     fn image_area(&mut self, area: Area, image: &crate::image::Image) {
         let area = snap_area(self.px(area));
@@ -2607,10 +2734,27 @@ impl Pen<'_, '_> {
             size: size * self.scale,
             color: mix(color, self.background, alpha),
             alpha,
+            face: Face::Plain,
             align,
             text: text.to_owned(),
             clip: None,
         });
+    }
+
+    /// Text in a typeface and colour.
+    fn text_face(
+        &mut self,
+        (face, color): (Face, Rgb),
+        at: (f64, f64),
+        size: f64,
+        align: Align,
+        text: &str,
+    ) {
+        self.text_in(color, at, size, 1.0, align, text);
+        if let Some(label) = self.labels.last_mut().filter(|_| !text.is_empty())
+        {
+            label.face = face;
+        }
     }
 
     /// Left-aligned text in `color` at `alpha`, shown only inside `clip`
@@ -2634,6 +2778,7 @@ impl Pen<'_, '_> {
             size: size * self.scale,
             color: mix(color, self.background, alpha),
             alpha,
+            face: Face::Plain,
             align: Align::Left,
             text: text.to_owned(),
             clip: Some(clip),
@@ -2659,6 +2804,7 @@ impl Pen<'_, '_> {
             size: size * self.scale,
             color: mix(INK, self.background, alpha),
             alpha,
+            face: Face::Plain,
             align,
             text: text.to_owned(),
             clip: None,
@@ -2948,6 +3094,36 @@ mod tests {
         // A look without a button is always on.
         dashboard.set_monitor(None);
         assert!(dashboard.shows_data(Widget::Panel(1)));
+    }
+
+    #[test]
+    fn the_weather_shows_on_the_panel_and_the_tv() {
+        let mut dashboard = Dashboard {
+            weather: crate::weather::Weather::sample(),
+            ..Dashboard::default()
+        };
+        dashboard.update(busy(1));
+        let choice = crate::skin::Choice::named("crt");
+        let spec = crate::crt::load(&choice).unwrap().spec;
+        let images = Vec::new();
+        let monitor = crate::crt::Monitor { spec, images };
+        dashboard.set_monitor(Some(monitor));
+        dashboard.screens.set_places(vec!["A".to_owned()]);
+        let says = |dashboard: &Dashboard, widget: Widget| {
+            let mut pixels = vec![0; 900 * 900];
+            let mut canvas = Canvas::new(900, 900, &mut pixels).unwrap();
+            let drawing = dashboard.draw(widget, &mut canvas, 1.0, Rgb::BLACK);
+            drawing.labels.iter().any(|l| l.text == "SPRINGFIELD")
+        };
+        let (panel, tv) = (Widget::Panel(0), Widget::Youtube(400, 0));
+        assert!(!dashboard.shows_weather(panel) && !says(&dashboard, panel));
+        dashboard.screens.turn_page(0);
+        assert!(dashboard.shows_weather(panel) && says(&dashboard, panel));
+        assert!(!dashboard.shows_data(panel), "readings change nothing");
+        assert!(!dashboard.shows_weather(tv) && !says(&dashboard, tv));
+        let weather = crate::source::Source::Weather;
+        dashboard.tvs.at_mut(0).set_source(Some(weather));
+        assert!(dashboard.shows_weather(tv) && says(&dashboard, tv));
     }
 
     #[test]

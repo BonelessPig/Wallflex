@@ -270,7 +270,7 @@ fn create(
 
 /// The widgets' font, `height` pixels tall. Null (the system's own) if
 /// it can't be made.
-fn font(height: i32) -> HFONT {
+pub(super) fn font(height: i32) -> HFONT {
     // SAFETY: plain values and a constant face name.
     unsafe {
         CreateFontW(
@@ -362,7 +362,7 @@ fn submit() {
 }
 
 /// A colour as GDI wants it.
-fn colorref(color: Rgb) -> COLORREF {
+pub(super) fn colorref(color: Rgb) -> COLORREF {
     COLORREF(color.to_colorref())
 }
 

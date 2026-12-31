@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="270" height="270" viewBox="-45 -68 90 90">
+<!-- A cup of the future. Original artwork, same licence as the rest.
+     tools\render-tv.ps1 cup props turns it into cup.png. -->
+<defs><linearGradient id="pod" x2="1"><stop stop-color="#0d1219"/><stop offset=".3" stop-color="#6b7b94"/><stop offset=".6" stop-color="#2a3446"/><stop offset="1" stop-color="#0d1219"/></linearGradient></defs>
+<path d="M-20 -46h40l-5 46h-30Z" fill="url(#pod)" /><path d="M-18 -30h36" fill="none" stroke="#5ff4ff" stroke-width="4"/>
+</svg>

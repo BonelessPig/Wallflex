@@ -139,11 +139,12 @@ impl Tvs {
         self.offer_channels();
     }
 
-    /// Gives each TV its channels: the config's, then the camera, and the
-    /// mirror if there's more than one TV.
+    /// Gives each TV its channels: the config's, then the weather, the
+    /// camera, and the mirror if there's more than one TV.
     fn offer_channels(&mut self) {
         let mut channels = self.channels.clone();
         let own = [
+            (Source::Weather, true),
             (Source::Camera, self.camera != Camera::Absent),
             (Source::Mirror, self.list.len() > 1),
         ];

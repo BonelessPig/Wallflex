@@ -18,6 +18,7 @@ mod layer;
 mod media;
 pub mod monitors;
 mod mouse;
+mod note;
 pub mod paint;
 pub mod player;
 mod scratch;
@@ -28,6 +29,7 @@ mod surface;
 mod tray;
 mod usage;
 mod wallpaper;
+mod weather;
 
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;

@@ -10,7 +10,9 @@ No Wallpaper Engine, no browser engine, no admin rights. It keeps itself
 under 120 MB of memory (typically 20 to 40 MB) and eases off when your
 PC is nearly full.
 
-![The performance panel, the Discord widget and the music visualizer](docs/screenshot.png)
+![An office wallpaper with Wallflex's widgets on it: a computer monitor with
+the PC's readings, a Discord call on a chalkboard, music players, clocks, a
+lamp, books, a mug and a TV](docs/screenshot.png)
 
 **[Download the latest release](https://github.com/BonelessPig/Wallflex/releases/latest)**
 and see [docs/SETUP.md](docs/SETUP.md) to get started.
@@ -26,18 +28,29 @@ wallpaper shows through), with widgets placed by a layout per monitor:
   connection's speed.
 - **GPU rings:** per GPU, load, VRAM, temperature, power and fan.
 - **RAM and SSDs:** RAM use with a bar per memory stick, SSD
-  temperatures. The whole panel can sit on an old CRT computer monitor.
+  temperatures. The whole panel can sit on an old CRT computer monitor,
+  whose PAGE button turns it to the weather.
 - **Discord** (optional): your call (who's talking, muted, deafened, on
   camera, sharing), recent notifications (click one to open it), a
   server's voice channels, and which friends are online.
 - **Music visualizer** (optional): 32 bands from 20 Hz to 20 kHz for
   whatever your speakers play, with the song's art, title and artist.
   Plain, or as a record player, pocket cassette player, cassette deck or
-  8-track player.
+  8-track player, whose buttons work the TV.
 - **TV** (optional): YouTube, Twitch, Kick and other sites, playing
   behind your icons on a vintage TV (or your own, or none) whose dials
   change the channel and the volume. The player is a separate program that uses
   Windows' own WebView2 (about 300 MB), only while a video is open.
+- **Weather:** your area or a place you pick, as a newspaper, a hologram
+  or a TV channel.
+- **Clocks:** wall clocks, a flip clock and futuristic ones.
+- **Guides** (optional): a book that opens your notes, PDFs and web pages
+  in a reader beside your work.
+- **For the desk and shelf:** lamps that switch on and off, a mug to sip
+  from, a telephone, and books that each hold a note.
+
+Most have a retro and a futuristic look, and **scenes** switch between
+whole setups in a click.
 
 Everything glides smoothly while your PC has room and eases off when
 it's busy (or set `performance = "light"`). Sizes follow the monitor's
@@ -91,6 +104,10 @@ The file sets:
   as `3440x1440`, or a name such as `DISPLAY2`);
 - each widget's corner or edge and its distance from it, measured from
   the area the taskbar leaves free, plus an overall size per layout.
+
+Wallflex goes online only for what you add: Discord, the TV, pictures for
+them, and the weather (from [Open-Meteo](https://open-meteo.com/), which
+gets a position rounded to about a kilometre).
 
 `performance = "smooth"` (the default) animates at about 30 frames a
 second until the PC's CPU or RAM is 90% used, then drops to light;
@@ -165,6 +182,13 @@ changed settings and the patch number for fixes. Changes are listed in
 `Cargo.toml`, move the changelog's Unreleased notes under it, commit and
 push, then run `tools\release.ps1` (it packages, tags and publishes the
 GitHub release with the installer and the zip).
+
+## Finding your way round the code
+
+[CLAUDE.md](CLAUDE.md) has the map; each area's details are in a
+`CLAUDE.md` next to its code and in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and what was measured is in
+[docs/MEASUREMENTS.md](docs/MEASUREMENTS.md).
 
 ## License
 

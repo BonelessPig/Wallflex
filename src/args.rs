@@ -20,10 +20,11 @@ Options:
                     save the widgets as a BMP, as they'd look on a
                     monitor HEIGHT pixels tall, then exit
   --widget <KIND>   the widget --preview draws: panel (default), cpu,
-                    network, gpus, info, guides, settings, clock, youtube,
-                    discord, discord-avatars, discord-inbox or visualizer (the
-                    last four with sample data); or all, with FILE a
-                    folder to save each widget in as <kind>.bmp
+                    network, gpus, info, guides, settings, clock, camera,
+                    lamp, mug, books, phone, youtube, or with sample data
+                    weather, visualizer, discord, discord-avatars or
+                    discord-inbox; or all, with FILE a folder to save
+                    each widget in as <kind>.bmp
   --check           check the settings file, print what's wrong, exit
   --info            print the monitors, GPUs and TVs as JSON, then exit
   --open-site <LINK>
@@ -106,6 +107,10 @@ pub enum PreviewWidget {
     Settings,
     /// The security camera.
     Camera,
+    /// Something for the desk or shelf, as it comes without a style.
+    Prop(crate::widgets::Prop),
+    /// The newspaper with the weather, with sample weather.
+    Weather,
     /// The `YouTube` widget, not playing.
     Youtube,
     /// Every widget, each to its own file in a folder.
@@ -220,16 +225,20 @@ where
                     "visualizer" => PreviewWidget::Visualizer,
                     "guides" => PreviewWidget::Guides,
                     "camera" => PreviewWidget::Camera,
+                    "weather" => PreviewWidget::Weather,
                     "clock" => PreviewWidget::Clock,
                     "settings" => PreviewWidget::Settings,
                     "youtube" => PreviewWidget::Youtube,
                     "all" => PreviewWidget::All,
-                    _ => {
-                        return Err(ArgError::BadValue {
-                            option: "--widget",
-                            value,
-                        });
-                    }
+                    kind => match crate::widgets::Prop::named(kind, None) {
+                        Some(Ok(prop)) => PreviewWidget::Prop(prop),
+                        _ => {
+                            return Err(ArgError::BadValue {
+                                option: "--widget",
+                                value,
+                            });
+                        }
+                    },
                 };
             }
             "--open-site" => {
