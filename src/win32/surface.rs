@@ -48,24 +48,10 @@ pub struct Surface {
     picture: Option<PictureWindow>,
     /// The monitor it covers, in desktop pixels.
     monitor: crate::geometry::Rect,
-    /// Hidden behind a full-screen window: its buffers are freed and it
-    /// ignores repaints until [`Surface::wake`].
-    resting: bool,
 }
-
 impl Surface {
-    /// Whether a full-screen window covering `window` (desktop pixels)
-    /// hides something on this monitor that moves with the sound.
-    pub fn sound_hidden_by(
-        &self,
-        dashboard: &Dashboard,
-        window: crate::geometry::Rect,
-    ) -> bool {
-        self.shows_sound(dashboard) && window.covers(self.monitor)
-    }
-
     /// Whether this monitor shows anything that moves with the sound:
-    /// the visualizer or a TV with bars.
+    /// the visualizer or a TV with bars, that can be seen.
     pub fn shows_sound(&self, dashboard: &Dashboard) -> bool {
         self.painter.shows_sound(dashboard)
     }
@@ -80,22 +66,25 @@ impl Surface {
         self.painter.has_widgets()
     }
 
-    /// Whether it's resting behind a full-screen window.
-    pub fn is_resting(&self) -> bool {
-        self.resting
+    /// Whether it has widgets and other windows cover them all.
+    pub fn all_hidden(&self) -> bool {
+        self.painter.all_hidden()
     }
 
-    /// Stops painting and frees the widget buffers, while a full-screen
-    /// window hides the monitor. What's on screen stays as it was.
-    pub fn rest(&mut self) {
-        self.resting = true;
-        self.painter.release_buffers();
-    }
-
-    /// Starts painting again and redraws everything.
-    pub fn wake(&mut self) {
-        self.resting = false;
-        self.invalidate();
+    /// Stops drawing the widgets `is_covered` (given where each is, in
+    /// desktop pixels) says can't be seen, and draws those that can again.
+    pub fn hide_covered(
+        &mut self,
+        dashboard: &Dashboard,
+        is_covered: impl Fn(Rect) -> bool,
+    ) {
+        let corner = Point {
+            x: self.monitor.left,
+            y: self.monitor.top,
+        };
+        let covered = |rect: Rect| is_covered(rect.moved_by(corner));
+        let shown = self.painter.hide_covered(dashboard, covered);
+        self.invalidate_rects(&shown);
     }
 
     /// The surface's window.
@@ -162,7 +151,6 @@ impl Surface {
 
     /// Moves the widgets into the monitor's new work area (`work`, in
     /// desktop pixels), repainting where they were and where they go.
-    /// A resting surface repaints all of it when it wakes.
     pub fn set_work_area(&mut self, work: Rect, dashboard: &Dashboard) {
         let corner = Point {
             x: self.monitor.left,
@@ -176,18 +164,12 @@ impl Surface {
 
     /// Asks Windows to repaint the whole window.
     pub fn invalidate(&self) {
-        if self.resting {
-            return;
-        }
         // SAFETY: plain handle; failure only skips one repaint.
         let _ = unsafe { InvalidateRect(Some(self.hwnd), None, false) };
     }
 
     /// Asks Windows to repaint just the widgets.
     pub fn invalidate_widgets(&self, dashboard: &Dashboard) {
-        if self.resting {
-            return;
-        }
         for rect in self.painter.dirty_rects(dashboard) {
             // SAFETY: plain handle and rectangle; failure only skips one
             // repaint.
@@ -304,9 +286,6 @@ impl Surface {
 
     /// Asks Windows to repaint `rects` (client pixels).
     fn invalidate_rects(&self, rects: &[RECT]) {
-        if self.resting {
-            return;
-        }
         for rect in rects {
             // SAFETY: plain handle and rectangle; failure only skips one
             // frame.
@@ -326,14 +305,9 @@ impl Surface {
         self.painter.hit_test((point.x, point.y))
     }
 
-    /// Handles `WM_PAINT`. Returns whether it painted: a resting
-    /// surface doesn't, and leaves the message to the default handler.
-    pub fn paint(&mut self, dashboard: &Dashboard) -> bool {
-        if self.resting {
-            return false;
-        }
+    /// Handles `WM_PAINT`.
+    pub fn paint(&mut self, dashboard: &Dashboard) {
         self.painter.paint(self.hwnd, dashboard);
-        true
     }
 }
 
@@ -441,7 +415,6 @@ pub fn create(
         painter,
         picture: None,
         monitor: monitor.rect,
-        resting: false,
     };
 
     if layered {

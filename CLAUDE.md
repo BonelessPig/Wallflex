@@ -67,8 +67,11 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   curves), draws shapes to a `Canvas` and returns text as `Label`s.
 - `src/pace.rs`: performance. The config's `performance` ("smooth"
   default, or "light") caps a `Level` (Smooth: 0.4 s glides and
-  visualizer at ~64 fps; Normal: 0.3 s / ~32 fps; Light: no glides,
-  sensors once a second, visualizer ~16 fps). The `Governor`
+  visualizer at ~32 fps; Normal: 0.3 s / ~32 fps; Light: no glides,
+  sensors once a second, visualizer ~16 fps; only the TV's dials and
+  power use 64 fps, `frame_ms`). Each frame also makes Windows compose
+  the desktop again on the GPU. `is_game` (by exe name, `NOT_GAMES`) and
+  `set_game` hold it at Light during a game. The `Governor`
   throttles nothing until the PC's CPU or RAM is 90% used, then drops
   straight to Light, and climbs back one level per 10 calm seconds.
   Wallflex's own CPU (`win32/usage.rs`, by cycle count, not the
@@ -527,17 +530,24 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
     `CreateStreamOverRandomAccessStream`, cropped square). It posts
     `WM_MEDIA`; the visualizer shows art left of the bars and the title
     (scrolling in a clipped box when long) and artist underneath.
-  - Sleep (`check_cover` in `app.rs`): in Light, a monitor whose
-    middle shows an app window covering all of it (`WindowFromPoint`)
-    rests: `Surface::rest` frees its widget buffers and fonts, and it
-    ignores repaints, keeping what's on screen. It wakes once
-    uncovered, at any level. While every monitor with widgets rests,
-    the app sleeps: sensor, frame and visualizer timers stop, the audio
-    and media threads end, pictures are dropped, the working set is
-    trimmed, and a 1 s wake timer checks for a widget to show again.
-  - The visualizer rests only while the foreground window covers a
-    monitor showing it (`Surface::visualizer_hidden_by`), so full-screen
-    video on another monitor doesn't stop it.
+  - Covered widgets (`cover.rs`, `check_cover` in `app.rs`): at any
+    level, a widget whose middle shows an app window covering all of it
+    (`WindowFromPoint`; layered windows don't count) isn't drawn and its
+    buffers are freed (`Painter::hide_covered`), until it shows again.
+    Checked with each full reading and when a window event arrives
+    (`Watch`, `WM_WINDOWS`). A covered TV gets `Command::Hide`: the
+    browser is made invisible, with a low memory target, and the sound
+    plays on. With every widget covered for 10 s (at once in a game) the
+    app sleeps: sensor, frame and visualizer timers stop, the audio and
+    media threads end, the working set is trimmed, and a 1 s wake timer
+    checks for a widget to show again.
+  - Games (`check_game`): a window in front filling its monitor for
+    1.5 s that isn't a known viewer means Light, no audio or media
+    threads, no mouse hook, and `usage::give_way` (lower priority, power
+    throttling), until it's left.
+  - The visualizer rests while nothing that moves with the sound can be
+    seen (`Surface::shows_sound`), or in a game.
+  - `paint.rs` keeps drawn text (`DrawnText`), so a frame only blends it.
   - `[panel]` (`Parts`): which parts the panel, `gpus` and `info` widgets
     show; `Dashboard::panel_layout` reflows them. `[network] max_mbps`
     plus the adapter's link speed set where the graph's colours (the
@@ -752,3 +762,14 @@ and each group repaints at its own rate (`Pace`: columns ~64 fps,
 graph ~32, rings/RAM ~16) and only while it moves. Result: 1.02% CPU
 over 75 s with a full graph, no step-downs. Profile repaints by timing
 `render` per part when this needs revisiting.
+
+Lighter (30 Dec 2026, release build): the user's neon setup (two
+monitors, visualizer player, hologram TV) used 23% of one core. The cost
+was blending pixels in `canvas.rs`, not the number of paints: `f64`
+rounding, `hypot`, bilinear sampling in floats, and `opt-level = "s"`.
+With integer sampling, solid spans filled directly, text kept between
+frames and `opt-level = 3`, a sound frame went from 4.2 to 1.4 ms, and
+from 64 to 32 a second. Measure with `WALLFLEX_BENCH=<config.toml> cargo
+test --release --bin wallflex bench_setup -- --ignored --nocapture`. The
+player, hidden: GPU 1.5% to 0, private memory 547 to 436 MB, CPU 14.6%
+to 10.9% of a core, still playing.

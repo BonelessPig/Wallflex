@@ -13,8 +13,10 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::{
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
     COREWEBVIEW2_PERMISSION_STATE_DENY, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
-    CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2,
+    CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2_19,
     ICoreWebView2Controller, ICoreWebView2Controller3,
     ICoreWebView2Environment, ICoreWebView2EnvironmentOptions,
     ICoreWebView2NavigationStartingEventHandler,
@@ -416,11 +418,25 @@ impl WebView {
             unsafe { self.webview.ExecuteScript(&HSTRING::from(script), None) };
     }
 
-    /// Shows the browser, once its window shows.
-    pub fn show(&self) {
-        // SAFETY: COM call on a live interface. If it fails, the next
-        // time the window is placed tries again.
-        let _ = unsafe { self.controller.SetIsVisible(true) };
+    /// Shows the browser, once its window shows, or has it draw nothing,
+    /// decode no pictures and give back memory while it can't be seen.
+    /// The sound plays on.
+    pub fn set_visible(&self, visible: bool) {
+        let level = if visible {
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+        } else {
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+        };
+        // SAFETY: COM calls on live interfaces. If showing fails, the
+        // next time the window is placed tries again; an old browser
+        // without memory levels just keeps its memory.
+        let _ = unsafe {
+            let _ = self
+                .webview
+                .cast::<ICoreWebView2_19>()
+                .and_then(|webview| webview.SetMemoryUsageTargetLevel(level));
+            self.controller.SetIsVisible(visible)
+        };
     }
 
     /// Fits the control to the window's client area.

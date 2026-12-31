@@ -34,7 +34,7 @@ use crate::backdrop::{Backdrop, Background};
 use crate::canvas::{Area, Canvas};
 use crate::color::Rgb;
 use crate::config::{Layout, Placement};
-use crate::geometry::{Point, Rect};
+use crate::geometry::{Point, Rect, join_slices};
 use crate::widgets::{
     Action, Align, Dashboard, Hit, Knob, Label, UNITS_PER_HEIGHT, Widget,
 };
@@ -52,6 +52,9 @@ const BITS_PER_PIXEL: u16 = 32;
 /// shares of its size: enough to tell whether it touches a repainted
 /// area.
 const LABEL_REACH: (f64, f64) = (1.0, 0.4);
+/// Drawn texts kept per surface: a panel's labels and a few titles, a few
+/// kilobytes each.
+const MAX_DRAWN: usize = 48;
 /// `SaveDC`'s "most recent" index for `RestoreDC`.
 const LAST_SAVED_DC: i32 = -1;
 /// White, for text drawn into a mask.
@@ -120,6 +123,8 @@ struct Slot {
     hits: Vec<Hit>,
     /// Its own window, when the widgets are layered.
     layer: Option<LayerWindow>,
+    /// Another program's window covers all of it, so it isn't drawn.
+    hidden: bool,
 }
 
 impl Painter {
@@ -157,6 +162,7 @@ impl Painter {
                 last: None,
                 hits: Vec::new(),
                 layer: None,
+                hidden: false,
             })
             .collect();
         let quality = if layered {
@@ -231,9 +237,9 @@ impl Painter {
         })
     }
 
-    /// The same as [`Self::dirty_rects`], for just the clocks.
+    /// What the latest second changed on the clocks.
     pub fn clock_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
-        self.changed_rects(dashboard, |w| matches!(w, Widget::Clock(_)))
+        self.rects_of(|widget| dashboard.clock_areas(widget))
     }
 
     /// The same as [`Self::dirty_rects`], for just the `widget`s, on a
@@ -254,7 +260,8 @@ impl Painter {
         wanted: impl Fn(Widget) -> bool,
     ) -> Vec<RECT> {
         let mut rects = Vec::new();
-        for slot in self.slots.iter().filter(|s| wanted(s.placement.widget)) {
+        let shown = self.slots.iter().filter(|slot| !slot.hidden);
+        for slot in shown.filter(|s| wanted(s.placement.widget)) {
             let now = self.slot_rect(slot.placement, dashboard);
             rects.extend(now.map(to_win32_rect));
             if slot.last != now {
@@ -275,10 +282,11 @@ impl Painter {
         self.rects_of(|widget| dashboard.visualizer_areas(widget))
     }
 
-    /// Whether this monitor shows anything that moves with the sound.
+    /// Whether anything that moves with the sound can be seen here.
     pub fn shows_sound(&self, dashboard: &Dashboard) -> bool {
         self.slots
             .iter()
+            .filter(|slot| !slot.hidden)
             .any(|s| !dashboard.visualizer_areas(s.placement.widget).is_empty())
     }
 
@@ -390,7 +398,7 @@ impl Painter {
     /// widget was last drawn.
     fn rects_of(&self, areas_of: impl Fn(Widget) -> Vec<Area>) -> Vec<RECT> {
         let mut rects = Vec::new();
-        for slot in &self.slots {
+        for slot in self.slots.iter().filter(|slot| !slot.hidden) {
             let Some(rect) = slot.last else {
                 continue;
             };
@@ -438,6 +446,9 @@ impl Painter {
                 update
             };
             for (slot, rect) in self.slots.iter_mut().zip(&rects) {
+                if slot.hidden {
+                    continue;
+                }
                 if let Some(rect) = *rect {
                     let parts: Vec<Rect> = if slot.last == Some(rect) {
                         changed
@@ -518,6 +529,9 @@ impl Painter {
                 update
             };
             for (slot, rect) in self.slots.iter_mut().zip(rects) {
+                if slot.hidden {
+                    continue;
+                }
                 let job = WidgetJob {
                     widget: slot.placement.widget,
                     scale: self.scale * slot.placement.size,
@@ -555,13 +569,43 @@ impl Painter {
         !self.slots.is_empty()
     }
 
-    /// Frees the widget buffers and fonts. The next paint makes them
-    /// again (and redraws each widget whole).
-    pub fn release_buffers(&mut self) {
-        for slot in &mut self.slots {
-            slot.buffer = None;
+    /// Notes which widgets `is_covered` (given where each is, in client
+    /// pixels) says can't be seen. Those aren't drawn and their buffers
+    /// are freed. Returns what to repaint: the ones that show again.
+    pub fn hide_covered(
+        &mut self,
+        dashboard: &Dashboard,
+        is_covered: impl Fn(Rect) -> bool,
+    ) -> Vec<RECT> {
+        let mut shown = Vec::new();
+        for index in 0..self.slots.len() {
+            let Some(slot) = self.slots.get_mut(index) else {
+                continue;
+            };
+            let hidden = slot.last.is_some_and(&is_covered);
+            if hidden == slot.hidden {
+                continue;
+            }
+            slot.hidden = hidden;
+            if hidden {
+                slot.buffer = None;
+                continue;
+            }
+            // Its size may have changed meanwhile.
+            let (last, placement) = (slot.last, slot.placement);
+            shown.extend(last.map(to_win32_rect));
+            let now = self.slot_rect(placement, dashboard);
+            shown.extend(now.map(to_win32_rect));
         }
-        self.fonts = Fonts::new(self.fonts.quality);
+        if self.all_hidden() {
+            self.fonts = Fonts::new(self.fonts.quality);
+        }
+        shown
+    }
+
+    /// Whether there are widgets and none of them can be seen.
+    pub fn all_hidden(&self) -> bool {
+        self.has_widgets() && self.slots.iter().all(|slot| slot.hidden)
     }
 
     /// What a click at `point` (client pixels) would do, if anything.
@@ -961,20 +1005,17 @@ fn draw_labels_layered(
         let Some(clip) = clip else {
             continue;
         };
-        let Some(spot) = fonts.rasterize(hdc, label) else {
-            continue;
-        };
-        if let Some(mask) = fonts.mask.as_mut() {
-            blend_mask(buffer, mask, (spot, clip), label);
+        if let Some(text) = fonts.drawn(hdc, label) {
+            blend_mask(buffer, text, (text.spot(label), clip), label);
         }
     }
 }
 
-/// Blends `label`'s colour into `buffer` wherever `mask` (placed at
+/// Blends `label`'s colour into `buffer` wherever `text` (placed at
 /// `spot`, widget pixels) has text, inside `clip`.
 fn blend_mask(
     buffer: &mut DibBuffer,
-    mask: &mut DibBuffer,
+    text: &DrawnText,
     (spot, clip): (Rect, Rect),
     label: &Label,
 ) {
@@ -984,11 +1025,10 @@ fn blend_mask(
     let (Ok(width), Ok(height), Ok(mask_width)) = (
         usize::try_from(buffer.width),
         usize::try_from(buffer.height),
-        usize::try_from(mask.width),
+        usize::try_from(text.width),
     ) else {
         return;
     };
-    let coverage = mask.pixels();
     let Some(mut canvas) = Canvas::new(width, height, buffer.pixels()) else {
         return;
     };
@@ -1007,15 +1047,13 @@ fn blend_mask(
             let at = index(x.saturating_sub(spot.left))
                 .zip(start)
                 .and_then(|(col, start)| start.checked_add(col));
-            let (Some(column), Some(&pixel)) =
-                (index(x), at.and_then(|i| coverage.get(i)))
+            let (Some(column), Some(&cover)) =
+                (index(x), at.and_then(|i| text.coverage.get(i)))
             else {
                 continue;
             };
-            let [blue, green, red, _] = pixel.to_le_bytes();
-            let cover = channel(red.max(green).max(blue));
-            if cover > 0.0 {
-                canvas.cover(column, row, ink, cover);
+            if cover > 0 {
+                canvas.cover(column, row, ink, channel(cover));
             }
         }
     }
@@ -1029,7 +1067,7 @@ fn update_rects(hwnd: HWND) -> Vec<Rect> {
     if region.is_invalid() {
         return Vec::new();
     }
-    let rects = region_rects(hwnd, region);
+    let rects = join_slices(region_rects(hwnd, region));
     // SAFETY: created above and not selected anywhere.
     let _ = unsafe { DeleteObject(region.into()) };
     rects
@@ -1043,6 +1081,12 @@ fn region_rects(hwnd: HWND, region: HRGN) -> Vec<Rect> {
     if kind == NULLREGION || kind == RGN_ERROR {
         return Vec::new();
     }
+    rects_in(region)
+}
+
+/// The rectangles `region` is made of, as Windows keeps them: in rows,
+/// top to bottom.
+fn rects_in(region: HRGN) -> Vec<Rect> {
     // SAFETY: no buffer, so it only returns the size needed.
     let size = unsafe { GetRegionData(region, 0, None) };
     let Ok(len) = usize::try_from(size) else {
@@ -1098,6 +1142,52 @@ struct Fonts {
     /// Where one label at a time is drawn white on black, made on first
     /// use and grown for longer text.
     mask: Option<DibBuffer>,
+    /// Text drawn lately, the latest last: a scrolling title is the same
+    /// every frame, and most of a panel's labels every reading.
+    drawn: Vec<DrawnText>,
+}
+
+/// Text as drawn by GDI: how much of each pixel its glyphs cover.
+struct DrawnText {
+    /// The text.
+    text: String,
+    /// The font's em height in pixels.
+    pixels: i32,
+    /// The size of the box it's in, which has [`Self::pad`] all round.
+    width: i32,
+    /// See `width`.
+    height: i32,
+    /// Room round the text.
+    pad: i32,
+    /// How far the text advances, for aligning it.
+    advance: i32,
+    /// From the box's top, inside the room, to the baseline.
+    ascent: i32,
+    /// Row by row, 0 (none of the pixel) to 255 (all of it).
+    coverage: Vec<u8>,
+}
+
+impl DrawnText {
+    /// Where its box goes on the widget for `label`.
+    fn spot(&self, label: &Label) -> Rect {
+        let shift = match label.align {
+            Align::Left => 0,
+            Align::Right => self.advance,
+            Align::Center => self.advance / 2,
+        };
+        let left = round_px(label.x)
+            .saturating_sub(shift)
+            .saturating_sub(self.pad);
+        let top = round_px(label.y)
+            .saturating_sub(self.ascent)
+            .saturating_sub(self.pad);
+        Rect {
+            left,
+            top,
+            right: left.saturating_add(self.width),
+            bottom: top.saturating_add(self.height),
+        }
+    }
 }
 
 /// A GDI font, deleted on drop.
@@ -1118,14 +1208,34 @@ impl Fonts {
             list: Vec::new(),
             quality,
             mask: None,
+            drawn: Vec::new(),
         }
     }
 
+    /// `label`'s text, drawn now unless it was lately.
+    fn drawn(&mut self, hdc: HDC, label: &Label) -> Option<&DrawnText> {
+        let pixels = round_px(label.size);
+        let known = self
+            .drawn
+            .iter()
+            .position(|d| d.pixels == pixels && d.text == label.text);
+        let text = match known {
+            Some(index) => self.drawn.remove(index),
+            None => self.rasterize(hdc, label)?,
+        };
+        if self.drawn.len() >= MAX_DRAWN {
+            // The one not used for longest.
+            let _ = self.drawn.remove(0);
+        }
+        self.drawn.push(text);
+        self.drawn.last()
+    }
+
     /// Draws `label`'s text white on black into the mask (its top-left
-    /// corner), and says where that corner of the mask belongs on the
-    /// widget, and how much of the mask the text uses.
-    fn rasterize(&mut self, hdc: HDC, label: &Label) -> Option<Rect> {
-        let font = self.get(round_px(label.size))?;
+    /// corner), and copies how much of each pixel that covers.
+    fn rasterize(&mut self, hdc: HDC, label: &Label) -> Option<DrawnText> {
+        let pixels = round_px(label.size);
+        let font = self.get(pixels)?;
         if self.mask.is_none() {
             self.mask = DibBuffer::new(hdc, MASK_MIN.0, MASK_MIN.1);
         }
@@ -1150,20 +1260,15 @@ impl Fonts {
             let _ = TextOutW(mask.dc, pad, baseline, &wide);
             let _ = SelectObject(mask.dc, old);
         }
-        let shift = match label.align {
-            Align::Left => 0,
-            Align::Right => extent.cx,
-            Align::Center => extent.cx / 2,
-        };
-        let left = round_px(label.x).saturating_sub(shift).saturating_sub(pad);
-        let top = round_px(label.y)
-            .saturating_sub(metrics.tmAscent)
-            .saturating_sub(pad);
-        Some(Rect {
-            left,
-            top,
-            right: left.saturating_add(width),
-            bottom: top.saturating_add(height),
+        Some(DrawnText {
+            text: label.text.clone(),
+            pixels,
+            width,
+            height,
+            pad,
+            advance: extent.cx,
+            ascent: metrics.tmAscent,
+            coverage: mask.coverage(width, height),
         })
     }
 
@@ -1357,6 +1462,23 @@ impl DibBuffer {
 }
 
 impl DibBuffer {
+    /// How bright each of the top-left `width` x `height` pixels is, row
+    /// by row.
+    fn coverage(&mut self, width: i32, height: i32) -> Vec<u8> {
+        let stride = usize::try_from(self.width).unwrap_or(0).max(1);
+        let cols = usize::try_from(width).unwrap_or(0);
+        let rows = usize::try_from(height).unwrap_or(0);
+        self.pixels()
+            .chunks_exact(stride)
+            .take(rows)
+            .flat_map(|row| row.iter().take(cols))
+            .map(|pixel| {
+                let [blue, green, red, _] = pixel.to_le_bytes();
+                red.max(green).max(blue)
+            })
+            .collect()
+    }
+
     /// Blackens the top-left `width` x `height` pixels.
     fn clear(&mut self, width: i32, height: i32) {
         let stride = usize::try_from(self.width).unwrap_or(0);
@@ -1398,4 +1520,227 @@ fn round_px(value: f64) -> i32 {
     value
         .round()
         .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use windows::Win32::Graphics::Gdi::{
+        CombineRgn, CreateRectRgn, DeleteObject, GetDC, HDC, RGN_OR, ReleaseDC,
+    };
+
+    use super::super::{images, monitors, sensors::Sensors, to_rect};
+    use super::{Painter, Place, WidgetJob, rects_in, render, round_px};
+    use crate::color::Rgb;
+    use crate::config::{MonitorInfo, Settings};
+    use crate::geometry::{Point, Rect, join_slices};
+    use crate::pace::Level;
+    use crate::widgets::{Dashboard, Widget};
+
+    /// `rects` as Windows hands them back for a repaint.
+    fn sliced(rects: &[Rect]) -> Vec<Rect> {
+        // SAFETY: regions made and deleted here.
+        unsafe {
+            let all = CreateRectRgn(0, 0, 0, 0);
+            for r in rects {
+                let one = CreateRectRgn(r.left, r.top, r.right, r.bottom);
+                let _ = CombineRgn(Some(all), Some(all), Some(one), RGN_OR);
+                let _ = DeleteObject(one.into());
+            }
+            let found = rects_in(all);
+            let _ = DeleteObject(all.into());
+            found
+        }
+    }
+
+    /// Draws the parts of `painter`'s widgets that `changed` touches.
+    /// Returns how many there were.
+    fn draw(
+        painter: &mut Painter,
+        hdc: HDC,
+        changed: &[Rect],
+        dashboard: &Dashboard,
+    ) -> usize {
+        let mut count = 0_usize;
+        for slot in &mut painter.slots {
+            let Some(rect) = slot.last else { continue };
+            let corner = Point {
+                x: rect.left,
+                y: rect.top,
+            };
+            let parts: Vec<Rect> = changed
+                .iter()
+                .filter_map(|c| c.intersection(rect))
+                .map(|part| part.relative_to(corner))
+                .collect();
+            if parts.is_empty() {
+                continue;
+            }
+            count = count.saturating_add(parts.len());
+            let job = WidgetJob {
+                widget: slot.placement.widget,
+                scale: painter.scale * slot.placement.size,
+                background: Rgb::BLACK,
+                layered: true,
+            };
+            let size = (rect.width(), rect.height());
+            let fonts = &mut painter.fonts;
+            let buffer = &mut slot.buffer;
+            render(hdc, size, &parts, buffer, fonts, job, dashboard).unwrap();
+        }
+        count
+    }
+
+    /// A dashboard with real readings and the looks `settings` ask for,
+    /// and a painter for each of this PC's monitors.
+    fn real(settings: &Settings) -> (Dashboard, Vec<Painter>) {
+        let mut dashboard = Dashboard::default();
+        dashboard.set_pace(Level::Smooth.pace());
+        let mut sensors = Sensors::new();
+        dashboard.update(sensors.sample());
+        let mut painters = Vec::new();
+        let mut widths: Vec<(Widget, f64)> = Vec::new();
+        for monitor in monitors::list() {
+            let info = MonitorInfo {
+                name: &monitor.name,
+                width: monitor.rect.width(),
+                height: monitor.rect.height(),
+                primary: monitor.primary,
+            };
+            let layout = settings.layout_for(&info);
+            let backdrop = settings.backdrop_for(layout);
+            let corner = Point {
+                x: monitor.rect.left,
+                y: monitor.rect.top,
+            };
+            let place = Place {
+                bounds: monitor.rect.relative_to(corner),
+                work: monitor.work.relative_to(corner),
+                origin: Point { x: 0, y: 0 },
+            };
+            let painter = Painter::new(&backdrop, place, layout).unwrap();
+            for slot in &painter.slots {
+                let scale = painter.scale_of(slot.placement);
+                widths.push((slot.placement.widget, scale));
+            }
+            painters.push(painter);
+        }
+        let shown = |wanted: Widget, units: f64| -> Vec<u32> {
+            let pixels = widths.iter().filter(|(w, _)| *w == wanted);
+            pixels
+                .map(|(_, scale)| {
+                    u32::try_from(round_px((units * scale).ceil())).unwrap()
+                })
+                .collect()
+        };
+        let players = (1_u8..).zip(&settings.players).map(|(n, choice)| {
+            let widget = Widget::Visualizer(n);
+            images::load_deck(choice, |s| shown(widget, s.size.0)).ok()
+        });
+        dashboard.set_players(players.collect());
+        if let Some(choice) = &settings.monitor {
+            let widths = |s: &crate::crt::Spec| shown(Widget::Panel, s.width());
+            dashboard.set_monitor(images::load_monitor(choice, widths).ok());
+        }
+        if let Some(choice) = &settings.tv {
+            let widest = |spec: &crate::tv::Spec| {
+                let all = widths.iter().filter_map(|(w, scale)| match w {
+                    Widget::Youtube(width) => {
+                        let units = spec.units(*width).0;
+                        u32::try_from(round_px((units * scale).ceil())).ok()
+                    }
+                    _ => None,
+                });
+                all.max().unwrap_or(0)
+            };
+            dashboard
+                .youtube
+                .set_tv(images::load_tv(choice, widest).ok());
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        dashboard.update(sensors.sample());
+        (dashboard, painters)
+    }
+
+    /// Times a second of animation of a real setup on this PC's
+    /// monitors, drawn off-screen, with the changed areas as Windows
+    /// slices them and joined again. Run with
+    /// `WALLFLEX_BENCH=<config.toml> cargo test --release bench_setup --
+    /// --ignored --nocapture`.
+    #[test]
+    #[ignore = "a benchmark, not a check"]
+    fn bench_setup() {
+        const FRAMES: u32 = 32;
+        let path = std::env::var("WALLFLEX_BENCH").unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let dir = std::path::Path::new(&path).parent().unwrap();
+        let settings = crate::config::parse(&text).unwrap().with_base_dir(dir);
+        let (mut dashboard, mut painters) = real(&settings);
+        dashboard.show_visualizer_demo();
+        let mut sensors = Sensors::new();
+        // SAFETY: a DC for the whole screen, released below.
+        let hdc = unsafe { GetDC(None) };
+        for painter in &mut painters {
+            for index in 0..painter.slots.len() {
+                let placement = painter.slots[index].placement;
+                painter.slots[index].last =
+                    painter.slot_rect(placement, &dashboard);
+            }
+            let whole = [painter.bounds];
+            draw(painter, hdc, &whole, &dashboard);
+        }
+        let frame = Duration::from_micros(31_250);
+        for (name, joined) in [("sliced", false), ("joined", true)] {
+            for (kind, sound) in [("sound", true), ("glide", false)] {
+                let mut spent = Duration::ZERO;
+                let (mut wanted, mut drawn) = (0_usize, 0_usize);
+                for step in 0..FRAMES {
+                    // A new reading, as four times a second.
+                    if step.is_multiple_of(8) {
+                        dashboard.update(sensors.sample());
+                    }
+                    if sound {
+                        let samples: Vec<f32> = (0_u16..4096)
+                            .map(|i| {
+                                let t = f32::from(i) / 48_000.0;
+                                let hz = 80.0
+                                    + 40.0
+                                        * f32::from(
+                                            u8::try_from(step).unwrap(),
+                                        );
+                                (t * hz * std::f32::consts::TAU).sin() * 0.4
+                            })
+                            .collect();
+                        dashboard.feed_audio(&samples, 48_000, frame);
+                    } else {
+                        let _ = dashboard.advance(frame);
+                    }
+                    for painter in &mut painters {
+                        let rects = if sound {
+                            painter.visualizer_rects(&dashboard)
+                        } else {
+                            painter.moving_rects(&dashboard)
+                        };
+                        let rects: Vec<Rect> =
+                            rects.into_iter().map(to_rect).collect();
+                        wanted += rects.len();
+                        let start = Instant::now();
+                        let mut changed = sliced(&rects);
+                        if joined {
+                            changed = join_slices(changed);
+                        }
+                        drawn += draw(painter, hdc, &changed, &dashboard);
+                        spent += start.elapsed();
+                    }
+                }
+                println!(
+                    "{name} {kind}: {:?} a frame, {wanted} areas -> {drawn} drawn",
+                    spent / FRAMES
+                );
+            }
+        }
+        // SAFETY: pairs the GetDC above.
+        let _ = unsafe { ReleaseDC(None, hdc) };
+    }
 }

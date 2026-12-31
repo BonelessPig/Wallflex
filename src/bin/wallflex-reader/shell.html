@@ -2190,12 +2190,19 @@ function claudeStyle() {
     "--text-400": hslTriple(mixHex(bg, ink, 0.62)),
     "--text-500": hslTriple(mixHex(bg, ink, 0.62)),
   };
+  // Its sidebar always has our own background, so its text is always
+  // ours too, whatever mode Claude marks a part of it with: chats' titles
+  // came out in the page's colour. (#wallflex-none only adds weight.)
+  const sidebar = Object.keys(flipped)
+    .map((name) => `  ${name}: ${vars[name]} !important;`);
+  const inSidebar = ".dframe-sidebar:not(#wallflex-none)";
   const other = dark ? "light" : "dark";
   const flippedLines = Object.entries(flipped)
     .map(([name, value]) => `  ${name}: ${value} !important;`);
   let css = "html, html * {\n" + lines.join("\n") + "\n}\n"
     + `[data-mode="${other}"], [data-mode="${other}"] * {\n`
     + flippedLines.join("\n") + "\n}\n"
+    + `${inSidebar}, ${inSidebar} * {\n${sidebar.join("\n")}\n}\n`
     + `html { font-size: ${root}px !important; }\n`
     + `html, body { background: ${bg} !important; }\n`
     + `${code} { font-size: ${codeSize}px !important;`

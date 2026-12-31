@@ -7,7 +7,7 @@ mod glow;
 mod walnut;
 
 use super::Pen;
-use crate::canvas::Paint;
+use crate::canvas::{Area, Paint};
 use crate::color::Rgb;
 
 /// Hours in a turn of the hour hand.
@@ -134,6 +134,28 @@ pub fn size(look: Look) -> (f64, f64) {
     }
 }
 
+/// What to redraw on a clock when the time goes from `from` to `to`.
+pub fn changed(look: Look, from: Time, to: Time) -> Option<Area> {
+    let (x1, y1) = size(look);
+    let all = Area {
+        x0: 0.0,
+        y0: 0.0,
+        x1,
+        y1,
+    };
+    let ticked = Time {
+        second: to.second,
+        ..from
+    };
+    match look {
+        // Only the seconds moved on, and these don't show them, or only
+        // in one place.
+        Look::Flip if ticked == to => None,
+        Look::Segments if ticked == to => Some(digital::SECONDS),
+        _ => Some(all),
+    }
+}
+
 /// Draws a clock at `time`.
 pub fn draw(pen: &mut Pen<'_, '_>, look: Look, time: Time) {
     match look {
@@ -205,6 +227,20 @@ mod tests {
         assert!(near(at(15, 0, 0), [0.25, 0.0, 0.0]), "3 pm");
         assert!(near(at(6, 30, 0), [6.5 / 12.0, 0.5, 0.0]));
         assert!(near(at(12, 0, 30), [0.5 / 720.0, 0.5 / 60.0, 0.5]));
+    }
+
+    #[test]
+    fn redraws_only_what_changed() {
+        let changed = |look, from, to| super::changed(look, from, to);
+        let (now, next) = (at(5, 48, 10), at(5, 48, 11));
+        let (last, minute) = (at(5, 48, 59), at(5, 49, 0));
+        assert_eq!(changed(Look::Flip, now, next), None);
+        assert!(changed(Look::Flip, last, minute).is_some());
+        let bar = changed(Look::Segments, now, next).unwrap();
+        assert!(bar.y1 - bar.y0 < 5.0);
+        let all = changed(Look::Segments, last, minute).unwrap();
+        assert_eq!((all.x1, all.y1), size(Look::Segments));
+        assert!(changed(Look::Walnut, now, next).is_some());
     }
 
     #[test]

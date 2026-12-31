@@ -5,7 +5,11 @@ use windows::Win32::System::ProcessStatus::{
     K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX,
 };
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, SetProcessWorkingSetSize,
+    BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, NORMAL_PRIORITY_CLASS,
+    PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+    PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
+    ProcessPowerThrottling, SetPriorityClass, SetProcessInformation,
+    SetProcessWorkingSetSize,
 };
 use windows::Win32::System::WindowsProgramming::QueryProcessCycleTime;
 
@@ -126,6 +130,34 @@ pub fn trim_working_set() {
     let _ = unsafe {
         SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX)
     };
+}
+
+/// Has Windows run everything else first, and this process on as little
+/// power as it can (`true`, while a game is played), or treat it as usual.
+pub fn give_way(yes: bool) {
+    let class = if yes {
+        BELOW_NORMAL_PRIORITY_CLASS
+    } else {
+        NORMAL_PRIORITY_CLASS
+    };
+    let slow = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+    let state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        // Nothing controlled leaves it up to Windows, as at the start.
+        ControlMask: if yes { slow } else { 0 },
+        StateMask: if yes { slow } else { 0 },
+    };
+    // SAFETY: the current-process pseudo handle, and a struct of the size
+    // it says. If either fails, only this courtesy is missing.
+    unsafe {
+        let _ = SetPriorityClass(GetCurrentProcess(), class);
+        let _ = SetProcessInformation(
+            GetCurrentProcess(),
+            ProcessPowerThrottling,
+            (&raw const state).cast(),
+            struct_size::<PROCESS_POWER_THROTTLING_STATE>(),
+        );
+    }
 }
 
 /// A count as `f64` (precision beyond 2^53 isn't needed here).

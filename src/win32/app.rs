@@ -29,6 +29,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, PCWSTR, w};
 
 use super::audio::AudioTap;
+use super::cover::{self, Watch};
 use super::desktop::{self, DesktopHost, Layout};
 use super::discord::{BotSettings, DiscordLink};
 use super::images::ImageFetcher;
@@ -50,7 +51,7 @@ use crate::config::{self, DiscordSettings, MonitorInfo, Settings};
 use crate::discord::session::Credentials;
 use crate::geometry::{Point, Rect};
 use crate::log;
-use crate::pace::{Governor, Level};
+use crate::pace::{GLIDE_MS, Governor, Level};
 use crate::player::{self, Command, Report};
 use crate::source::{self, Follow, Lineup, Place, Source};
 use crate::tv::Spec;
@@ -134,6 +135,12 @@ const WM_PLAYER_REPORT: u32 = WM_APP + 10;
 const WM_SEARCH: u32 = WM_APP + 11;
 /// Posted by the mouse hook when a dial that was dragged is let go.
 const WM_DIAL_RELEASE: u32 = WM_APP + 12;
+/// Posted when a window came to the front, was moved or was minimised.
+const WM_WINDOWS: u32 = WM_APP + 13;
+/// How long every widget is covered before Wallflex sleeps.
+const SLEEP_AFTER: Duration = Duration::from_secs(10);
+/// How long a program fills the screen before it counts as a game.
+const GAME_AFTER: Duration = Duration::from_millis(1_500);
 /// The log's file name, next to the config.
 const LOG_FILE: &str = "wallflex.log";
 /// The optional settings app, installed next to this exe.
@@ -168,8 +175,8 @@ enum Sleep {
     /// Running as usual.
     #[default]
     Awake,
-    /// Every monitor with widgets is resting behind a full-screen
-    /// window, so sensors, sound and frames are stopped.
+    /// Other windows cover every widget, so sensors, sound and frames
+    /// are stopped.
     Asleep,
 }
 
@@ -218,9 +225,13 @@ struct State {
     samples: Vec<f32>,
     /// The visualizer timer is running.
     visualizer_running: bool,
-    /// A full-screen app (a game, a video) is in front, so the
-    /// visualizer rests.
-    fullscreen: bool,
+    /// Nothing that moves with the sound can be seen, or a game is
+    /// being played, so the visualizer rests.
+    sound_rests: bool,
+    /// Whether to do less.
+    quiet: Quiet,
+    /// Tells when windows come and go.
+    watch: Option<Watch>,
     /// Whether everything is stopped while the widgets are hidden.
     sleep: Sleep,
     /// Picks how smoothly to animate.
@@ -240,6 +251,17 @@ struct State {
     search_spot: usize,
     /// The config's link and channels last applied; `None`: not yet.
     lineup_applied: Option<Lineup>,
+}
+
+/// Reasons to do less.
+#[derive(Default)]
+struct Quiet {
+    /// A game is being played.
+    game: bool,
+    /// Since when a game has filled the screen, while one does.
+    game_since: Option<Instant>,
+    /// Since when no widget can be seen, while none can.
+    hidden_since: Option<Instant>,
 }
 
 /// The TV being turned on or off.
@@ -423,6 +445,7 @@ pub fn run(
             state.config = config;
             state.token_path = token_path;
             state.tray = Tray::add(controller, WM_TRAY);
+            state.watch = Watch::start(controller, WM_WINDOWS);
         }
     });
     let _ = on_sensor_tick();
@@ -461,8 +484,8 @@ pub fn diagnose() -> String {
 }
 
 /// Paints the surface whose window is `hwnd`. Returns whether it was
-/// painted: not while it's being created, during a rebuild, or while it
-/// rests (the default handler then just validates it).
+/// painted: not while it's being created or during a rebuild (the default
+/// handler then just validates it).
 pub(super) fn paint_surface(hwnd: HWND) -> bool {
     STATE.with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else {
@@ -474,7 +497,7 @@ pub(super) fn paint_surface(hwnd: HWND) -> bool {
             ..
         } = &mut *state;
         let found = surfaces.iter_mut().find(|s| s.hwnd() == hwnd);
-        let painted = found.is_some_and(|surface| surface.paint(dashboard));
+        let painted = found.map(|surface| surface.paint(dashboard)).is_some();
         if painted {
             let zones =
                 surfaces.iter().flat_map(Surface::hover_zones).collect();
@@ -553,6 +576,23 @@ unsafe extern "system" fn on_console_ctrl(_kind: u32) -> BOOL {
     true.into()
 }
 
+/// Wallflex is closing: stops everything it runs.
+fn on_destroy() {
+    drop(take_surfaces());
+    stop_discord();
+    let threads = STATE.with(|state| {
+        let mut state = state.try_borrow_mut().ok()?;
+        state.tray = None;
+        state.mouse_hook = None;
+        state.watch = None;
+        state.player = None;
+        Some((state.audio.take(), state.media.take()))
+    });
+    // Left to the thread-local's own drop, they'd be waited for
+    // after Windows has killed them, which panics.
+    drop(threads);
+}
+
 /// Window procedure for the controller.
 unsafe extern "system" fn controller_proc(
     hwnd: HWND,
@@ -621,6 +661,11 @@ unsafe extern "system" fn controller_proc(
             on_player_report(wparam.0);
             return LRESULT(0);
         }
+        WM_WINDOWS => {
+            cover::seen();
+            check_cover(hwnd);
+            return LRESULT(0);
+        }
         WM_SEARCH => {
             on_search();
             return LRESULT(0);
@@ -640,18 +685,7 @@ unsafe extern "system" fn controller_proc(
             return LRESULT(0);
         }
         WM_DESTROY => {
-            drop(take_surfaces());
-            stop_discord();
-            let threads = STATE.with(|state| {
-                let mut state = state.try_borrow_mut().ok()?;
-                state.tray = None;
-                state.mouse_hook = None;
-                state.player = None;
-                Some((state.audio.take(), state.media.take()))
-            });
-            // Left to the thread-local's own drop, they'd be waited for
-            // after Windows has killed them, which panics.
-            drop(threads);
+            on_destroy();
             // SAFETY: plain value; ends the message loop.
             unsafe { PostQuitMessage(0) };
             return LRESULT(0);
@@ -685,7 +719,6 @@ fn on_timer(hwnd: HWND, timer: usize) {
             let (reload, full) = on_sensor_tick();
             start_frames(hwnd);
             if full {
-                check_fullscreen(hwnd);
                 check_pace(hwnd);
                 check_cover(hwnd);
             }
@@ -830,7 +863,7 @@ fn apply_audio_settings() {
 fn set_audio(state: &mut State) {
     let controller = CONTROLLER.load(Ordering::Acquire);
     let notify = HWND(std::ptr::with_exposed_provenance_mut(controller));
-    let awake = state.sleep == Sleep::Awake;
+    let awake = state.sleep == Sleep::Awake && !state.quiet.game;
     let shown = |wanted: &dyn Fn(Widget) -> bool| {
         let layouts = state.settings.layouts.iter();
         let mut widgets = layouts.flat_map(|layout| &layout.widgets);
@@ -867,15 +900,14 @@ fn on_media_change() {
     });
 }
 
-/// Sound started: runs the visualizer frames, unless a full-screen app
-/// is in front.
+/// Sound started: runs the visualizer frames, unless they rest.
 fn start_visualizer(hwnd: HWND) {
     let start = STATE.with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else {
             return false;
         };
         let start = state.audio.is_some()
-            && !state.fullscreen
+            && !state.sound_rests
             && !state.visualizer_running;
         if start {
             state.visualizer_running = true;
@@ -935,27 +967,19 @@ fn on_visualizer_frame(hwnd: HWND) {
     }
 }
 
-/// Once a second: notes whether a full-screen app is in front. The
-/// visualizer rests while one is, and picks up again afterwards.
-fn check_fullscreen(hwnd: HWND) {
-    let front = foreground_rect();
+/// Notes whether to rest the visualizer: nothing that moves with the
+/// sound can be seen, or a game is being played. It picks up again
+/// afterwards.
+fn check_sound(hwnd: HWND) {
     let (stop, resume) = STATE.with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else {
             return (false, false);
         };
-        // Only a window covering a monitor that shows the visualizer (or
-        // a TV's bars) hides it; a full-screen video on another monitor doesn't.
-        let fullscreen = front.is_some_and(|window| {
-            state
-                .surfaces
-                .iter()
-                .any(|s| s.sound_hidden_by(&state.dashboard, window))
-        }) || all_resting(&state.surfaces, |s| {
-            s.shows_sound(&state.dashboard)
-        });
-        let was = state.fullscreen;
-        state.fullscreen = fullscreen;
-        let stop = fullscreen && state.visualizer_running;
+        let mut surfaces = state.surfaces.iter();
+        let seen = surfaces.any(|s| s.shows_sound(&state.dashboard));
+        let rests = !seen || state.quiet.game;
+        let was = std::mem::replace(&mut state.sound_rests, rests);
+        let stop = rests && state.visualizer_running;
         if stop {
             state.visualizer_running = false;
             state.dashboard.rest_visualizer();
@@ -964,7 +988,7 @@ fn check_fullscreen(hwnd: HWND) {
             }
         }
         let resume = was
-            && !fullscreen
+            && !rests
             && state.audio.as_ref().is_some_and(AudioTap::is_loud);
         (stop, resume)
     });
@@ -1044,7 +1068,7 @@ fn apply_level(hwnd: HWND, level: Level) {
     unsafe {
         let _ = SetTimer(Some(hwnd), SENSOR_TIMER, level.sensor_ms(), None);
         if frames {
-            let _ = SetTimer(Some(hwnd), FRAME_TIMER, level.frame_ms(), None);
+            let _ = SetTimer(Some(hwnd), FRAME_TIMER, GLIDE_MS, None);
         }
         if visualizer {
             let _ = SetTimer(
@@ -1078,84 +1102,101 @@ fn check_memory() {
     usage::trim_working_set();
 }
 
-/// The window in front, in desktop pixels, unless it's the desktop
-/// itself (or there isn't one).
-fn foreground_rect() -> Option<Rect> {
-    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-    // SAFETY: a plain query about the window in front.
-    app_window_rect(unsafe { GetForegroundWindow() })
-}
-
-/// The rectangle (desktop pixels) of the app window `window` belongs
-/// to, unless it's the desktop itself (or there isn't one).
-fn app_window_rect(window: HWND) -> Option<Rect> {
-    use windows::Win32::Foundation::RECT;
-    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
-    if window.is_invalid() {
-        return None;
-    }
-    // SAFETY: a plain query about a window handle.
-    let root = unsafe { GetAncestor(window, GA_ROOT) };
-    if DESKTOP_CLASSES.contains(&class_name(root).as_str()) {
-        return None;
-    }
-    let mut rect = RECT::default();
-    // SAFETY: a valid window and a place to write.
-    unsafe { GetWindowRect(root, &raw mut rect) }.ok()?;
-    Some(super::to_rect(rect))
-}
-
-/// Whether an app window covers all of `monitor` (desktop pixels): the
-/// window on top at its middle, if that isn't the desktop.
-fn covered(monitor: Rect) -> bool {
-    let middle = monitor.center();
-    let point = POINT {
-        x: middle.x,
-        y: middle.y,
-    };
-    // SAFETY: a plain query about what's on screen at a point.
-    let window = unsafe { WindowFromPoint(point) };
-    app_window_rect(window).is_some_and(|rect| rect.covers(monitor))
-}
-
-/// Whether there are surfaces that `pick` chooses and all of them are
-/// resting.
-fn all_resting(surfaces: &[Surface], pick: impl Fn(&Surface) -> bool) -> bool {
-    let mut picked = surfaces.iter().filter(|s| pick(s)).peekable();
-    picked.peek().is_some() && picked.all(Surface::is_resting)
-}
-
-/// Once a second (or, while asleep, on the wake timer): in Light, rests
-/// each monitor a full-screen window covers; wakes it once it's
-/// uncovered. While every monitor with widgets rests, Wallflex sleeps.
+/// Every so often, and whenever a window comes to the front, is moved or
+/// is minimised: stops drawing the widgets other windows cover, draws the
+/// ones that can be seen again, and gives way to a game. While no widget
+/// can be seen, Wallflex sleeps.
 fn check_cover(hwnd: HWND) {
-    let light = current_level() == Level::Light;
+    check_game(hwnd);
     let (sleep, wake) = STATE.with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else {
             return (false, false);
         };
-        for surface in state.surfaces.iter_mut().filter(|s| s.has_widgets()) {
-            let covered = covered(surface.monitor());
-            if covered && light && !surface.is_resting() {
-                surface.rest();
-            } else if !covered && surface.is_resting() {
-                surface.wake();
-            }
+        let State {
+            surfaces,
+            dashboard,
+            player,
+            ..
+        } = &mut *state;
+        for surface in surfaces.iter_mut().filter(|s| s.has_widgets()) {
+            surface.hide_covered(dashboard, cover::is_covered);
         }
-        let hidden = all_resting(&state.surfaces, Surface::has_widgets);
+        if let Some(player) = player {
+            let hidden = cover::is_covered(player.area());
+            player.set_hidden(hidden);
+        }
+        let mut shown = surfaces.iter().filter(|s| s.has_widgets()).peekable();
+        let hidden = shown.peek().is_some() && shown.all(Surface::all_hidden);
+        if !hidden {
+            state.quiet.hidden_since = None;
+        } else if state.quiet.hidden_since.is_none() {
+            state.quiet.hidden_since = Some(Instant::now());
+        }
+        // Not at once, as windows come and go.
+        let since = state.quiet.hidden_since.map(|since| since.elapsed());
+        let long = since.is_some_and(|since| since >= SLEEP_AFTER);
         let asleep = state.sleep == Sleep::Asleep;
-        (hidden && !asleep, !hidden && asleep)
+        let sleep = hidden && (long || state.quiet.game);
+        (sleep && !asleep, !hidden && asleep)
     });
     if sleep {
         fall_asleep(hwnd);
     } else if wake {
         wake_up(hwnd);
     }
+    check_sound(hwnd);
+}
+
+/// Notes whether a game fills the screen, and gives way to it: as light
+/// as it gets, no visualizer, and no mouse hook, which every move of the
+/// mouse goes through.
+fn check_game(hwnd: HWND) {
+    let playing = cover::is_game_in_front();
+    let changed = STATE.with(|state| {
+        let mut state = state.try_borrow_mut().ok()?;
+        if !playing {
+            state.quiet.game_since = None;
+        } else if state.quiet.game_since.is_none() {
+            state.quiet.game_since = Some(Instant::now());
+        }
+        // Windows' own screens can flash by.
+        let since = state.quiet.game_since.map(|since| since.elapsed());
+        let game = since.is_some_and(|since| since >= GAME_AFTER);
+        if game == state.quiet.game {
+            return None;
+        }
+        state.quiet.game = game;
+        set_mouse_hook(&mut state);
+        set_audio(&mut state);
+        Some((game, state.governor.as_mut()?.set_game(game)))
+    });
+    let Some((game, level)) = changed else {
+        return;
+    };
+    log!(
+        "{}",
+        if game {
+            "a game: giving way"
+        } else {
+            "the game ended"
+        }
+    );
+    usage::give_way(game);
+    if game {
+        usage::trim_working_set();
+    }
+    let asleep = STATE.with(|state| {
+        state.try_borrow().is_ok_and(|s| s.sleep == Sleep::Asleep)
+    });
+    if let Some(level) = level.filter(|_| !asleep) {
+        apply_level(hwnd, level);
+    }
 }
 
 /// Every widget is hidden: stops the sensors, frames and sound, frees
 /// the pictures and hands memory back to Windows, and checks once a
-/// second for a widget to come back into view.
+/// second for a widget to come back into view (a window coming or going
+/// is noticed at once).
 fn fall_asleep(hwnd: HWND) {
     // SAFETY: our own timers; failure only means one was already gone.
     unsafe {
@@ -1168,13 +1209,16 @@ fn fall_asleep(hwnd: HWND) {
         state.sleep = Sleep::Asleep;
         state.visualizer_running = false;
         state.dashboard.rest_visualizer();
-        state.dashboard.clear_images();
+        // They'd have to be downloaded again.
+        if state.quiet.game {
+            state.dashboard.clear_images();
+        }
         Some((state.audio.take(), state.media.take()))
     });
     // Stops the capture and media threads, outside the borrow.
     drop(threads);
     usage::trim_working_set();
-    log!("asleep: every widget is behind a full-screen window");
+    log!("asleep: other windows cover every widget");
     // SAFETY: our own window; no callback, so WM_TIMER is posted.
     if unsafe { SetTimer(Some(hwnd), WAKE_TIMER, WAKE_CHECK_MS, None) } == 0 {
         // Without the check nothing would wake it: stay awake instead.
@@ -1222,10 +1266,9 @@ fn start_frames(hwnd: HWND) {
         state.dashboard.is_moving()
     });
     if moving {
-        let interval = current_level().frame_ms();
         // SAFETY: our own window; no callback, so WM_TIMER is posted. A
         // failure only means the bars jump instead of gliding.
-        let _ = unsafe { SetTimer(Some(hwnd), FRAME_TIMER, interval, None) };
+        let _ = unsafe { SetTimer(Some(hwnd), FRAME_TIMER, GLIDE_MS, None) };
     }
 }
 
@@ -1527,6 +1570,37 @@ fn set_retry_delay() {
     });
 }
 
+/// Watches the mouse while there's something to click, unless a game is
+/// being played.
+fn set_mouse_hook(state: &mut State) {
+    let clickable = state.settings.discord.is_some()
+        || state.settings.layouts.iter().any(|layout| {
+            layout.widgets.iter().any(|p| {
+                matches!(
+                    p.widget,
+                    Widget::Guides(_)
+                        | Widget::Settings(_)
+                        | Widget::Youtube(_)
+                )
+            })
+        });
+    if !clickable || state.quiet.game {
+        state.mouse_hook = None;
+    } else if state.mouse_hook.is_none() {
+        let controller = CONTROLLER.load(Ordering::Acquire);
+        let notify = HWND(std::ptr::with_exposed_provenance_mut(controller));
+        state.mouse_hook = Some(MouseHook::start(
+            notify,
+            Messages {
+                click: WM_DESKTOP_CLICK,
+                hover: WM_DESKTOP_HOVER,
+                wheel: WM_DESKTOP_WHEEL,
+                release: WM_DIAL_RELEASE,
+            },
+        ));
+    }
+}
+
 /// Starts, restarts or stops the Discord session to match the settings.
 fn apply_discord_settings() {
     let controller = CONTROLLER.load(Ordering::Acquire);
@@ -1539,32 +1613,7 @@ fn apply_discord_settings() {
             wanted.is_some(),
             wanted.as_ref().is_some_and(|d| d.bot_token.is_some()),
         );
-        let clickable = wanted.is_some()
-            || state.settings.layouts.iter().any(|layout| {
-                layout.widgets.iter().any(|p| {
-                    matches!(
-                        p.widget,
-                        Widget::Guides(_)
-                            | Widget::Settings(_)
-                            | Widget::Youtube(_)
-                    )
-                })
-            });
-        if clickable && state.mouse_hook.is_none() {
-            let notify =
-                HWND(std::ptr::with_exposed_provenance_mut(controller));
-            state.mouse_hook = Some(MouseHook::start(
-                notify,
-                Messages {
-                    click: WM_DESKTOP_CLICK,
-                    hover: WM_DESKTOP_HOVER,
-                    wheel: WM_DESKTOP_WHEEL,
-                    release: WM_DIAL_RELEASE,
-                },
-            ));
-        } else if !clickable {
-            state.mouse_hook = None;
-        }
+        set_mouse_hook(&mut state);
         if wanted == state.discord_settings {
             return;
         }

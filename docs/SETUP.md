@@ -107,9 +107,11 @@ file). Save it and the change shows about a second later.
 - `performance`: `"smooth"` (the default) for smooth animations until
   your PC's CPU or RAM is 90% used (then it switches to light), or
   `"light"` for no animations and the least work. Either way Wallflex
-  stays under 120 MB of memory. In light, a full-screen game or video pauses
-  the widgets it hides, and Wallflex sleeps while all of them are
-  hidden.
+  stays under 120 MB of memory. Widgets that other windows cover aren't
+  drawn, and Wallflex sleeps while all of them are covered. While a game
+  fills the screen it does as little as it can: no visualizer, and
+  widgets on your other monitors update once a second and can't be
+  clicked.
 - `[[layout]]`: which widgets go on which monitor. `monitor` can be
   `"*"` (every monitor), `"primary"`, a resolution such as
   `"2560x1440"`, or a name such as `"DISPLAY2"` (the log lists your
@@ -128,7 +130,7 @@ For a music visualizer, add a widget with `kind = "visualizer"`. It
 shows whatever your default speakers play, with the song or video's
 title, artist and album art (from Windows' media controls, preferring
 music apps, then browsers). It uses no CPU while it's quiet, and rests
-while a full-screen window covers its monitor.
+while other windows cover it or a game fills the screen.
 
 It can also be an old music player. Pick its **Look** in the settings
 app, or give the widget a `style` in the config:
@@ -288,7 +290,8 @@ the TV's **Look**. To have just the video, without the TV, add `tv = "none"` to
 `[youtube]`, or pick **Just the video** there.
 
 Until you click play, the widget is only a picture. An open video uses
-about 300 MB of memory, and keeps playing behind full-screen windows.
+about 300 MB of memory. Behind other windows it plays on, but only the
+sound, which takes less.
 Some videos can't be played outside YouTube, because their owners don't
 allow it; private ones and Watch later can't either, since the player
 isn't signed in. It needs the installer's **video player** option

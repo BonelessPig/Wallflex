@@ -196,7 +196,7 @@ const DIM: f64 = 0.06;
 /// The glow round lit segments: how much wider, and its opacity.
 const GLOW: [(f64, f64); 2] = [(5.0, 0.12), (2.4, 0.2)];
 /// The bar the seconds fill: left, top, right and bottom.
-const SECONDS: Area = Area {
+pub const SECONDS: Area = Area {
     x0: 18.0,
     y0: 75.0,
     x1: 202.0,

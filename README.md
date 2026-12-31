@@ -92,13 +92,13 @@ The file sets:
 - each widget's corner or edge and its distance from it, measured from
   the area the taskbar leaves free, plus an overall size per layout.
 
-`performance = "smooth"` (the default) animates at up to 60 frames a
+`performance = "smooth"` (the default) animates at about 30 frames a
 second until the PC's CPU or RAM is 90% used, then drops to light;
 `performance = "light"` turns the glides off and reads sensors once a
-second. Either way Wallflex holds itself under 120 MB. In
-light mode, monitors hidden by a full-screen game or video stop
-drawing, and with every widget hidden Wallflex sleeps until one shows
-again.
+second. Either way Wallflex holds itself under 120 MB. Widgets that
+other windows cover aren't drawn, and with every widget covered Wallflex
+sleeps until one shows again. While a game fills the screen it gives
+way: light mode, no visualizer, and a lower priority.
 
 If the file has a mistake, Wallflex keeps the previous settings and
 explains the problem in `%APPDATA%\Wallflex\wallflex.log`.

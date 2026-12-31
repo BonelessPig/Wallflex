@@ -128,11 +128,23 @@ impl<'a> Canvas<'a> {
     ) {
         let (rows, cols) =
             (self.span_y(area.y0, area.y1), self.span_x(area.x0, area.x1));
+        let full = within(
+            f64_to_index(area.x0.ceil())..f64_to_index(area.x1.floor()),
+            &cols,
+        );
         for y in rows {
             let centre = index_to_f64(y) + HALF;
             let paint = paint_at(centre);
             let cover_y = overlap(index_to_f64(y), area.y0, area.y1);
+            // As in `fill_rect`: fully covered pixels just take it.
+            let solid = paint.alpha >= 1.0 && cover_y >= 1.0;
+            if solid {
+                self.fill_span(y, &full, pack(paint.color));
+            }
             for x in cols.clone() {
+                if solid && full.contains(&x) {
+                    continue;
+                }
                 let cover_x = overlap(index_to_f64(x), area.x0, area.x1);
                 self.blend(x, y, paint, cover_x * cover_y);
             }
@@ -167,7 +179,7 @@ impl<'a> Canvas<'a> {
             let cover_y = overlap(index_to_f64(y), area.y0, area.y1);
             let fast = solid.filter(|_| cover_y >= 1.0);
             if let Some(value) = fast {
-                self.fill_span(y, full.clone(), value);
+                self.fill_span(y, &full, value);
             }
             for x in cols.clone() {
                 if fast.is_some() && full.contains(&x) {
@@ -206,16 +218,10 @@ impl<'a> Canvas<'a> {
     fn fill_span(
         &mut self,
         y: usize,
-        cols: std::ops::Range<usize>,
+        cols: &std::ops::Range<usize>,
         value: u32,
     ) {
-        let start = y.checked_mul(self.width);
-        let span = start.and_then(|s| {
-            Some(s.checked_add(cols.start)?..s.checked_add(cols.end)?)
-        });
-        if let Some(row) = span.and_then(|r| self.pixels.get_mut(r)) {
-            row.fill(value);
-        }
+        self.row_mut(y, cols).fill(value);
     }
 
     /// Draws `area`'s outline, `weight` pixels wide, inside its edges
@@ -286,7 +292,7 @@ impl<'a> Canvas<'a> {
             let right = right.start.max(left.end)..right.end;
             for x in left.chain(right) {
                 let dx = index_to_f64(x) + HALF - cx;
-                let distance = dx.hypot(dy);
+                let distance = length(dx, dy);
                 let radial =
                     unit(weight / 2.0 + HALF - (distance - radius).abs());
                 if radial <= 0.0 {
@@ -539,12 +545,9 @@ impl<'a> Canvas<'a> {
                 if cover <= 0.0 {
                     continue;
                 }
-                let sample = bilinear(
-                    image,
-                    (dx + half) * scale_x,
-                    (dy + half) * scale_y,
-                );
-                self.blend_premultiplied(x, y, sample, cover);
+                let sample =
+                    sample(image, (dx + half) * scale_x, (dy + half) * scale_y);
+                self.lay(x, y, sample, cover);
             }
         }
     }
@@ -568,14 +571,14 @@ impl<'a> Canvas<'a> {
             let dy = index_to_f64(y) + HALF - cy;
             for x in self.span_x(cx - radius - 1.0, cx + radius + 1.0) {
                 let dx = index_to_f64(x) + HALF - cx;
-                let cover = unit(radius + HALF - dx.hypot(dy));
+                let cover = unit(radius + HALF - length(dx, dy));
                 if cover <= 0.0 {
                     continue;
                 }
                 let across = dx * cos + dy * sin + radius;
                 let down = dy * cos - dx * sin + radius;
-                let sample = bilinear(image, across * scale_x, down * scale_y);
-                self.blend_premultiplied(x, y, sample, cover);
+                let sample = sample(image, across * scale_x, down * scale_y);
+                self.lay(x, y, sample, cover);
             }
         }
     }
@@ -600,8 +603,7 @@ impl<'a> Canvas<'a> {
             let from_y = (index_to_f64(y) + HALF - area.y0) * scale_y;
             for x in self.span_x(area.x0, area.x1) {
                 let from_x = (index_to_f64(x) + HALF - area.x0) * scale_x;
-                let sample = bilinear(image, from_x, from_y);
-                self.blend_premultiplied(x, y, sample, 1.0);
+                self.lay(x, y, sample(image, from_x, from_y), 1.0);
             }
         }
     }
@@ -628,7 +630,9 @@ impl<'a> Canvas<'a> {
             let from_y = tall * rows.0 + down;
             for x in self.span_x(area.x0, area.x1) {
                 let from_x = (index_to_f64(x) + HALF - area.x0) * scale_x;
-                let [r, g, b, alpha] = bilinear(image, from_x, from_y);
+                let pixel = sample(image, from_x, from_y);
+                let [b, g, r, alpha] =
+                    pixel.to_le_bytes().map(|c| f64::from(c) / 255.0);
                 let rgba = [r * light, g * light, b * light, alpha];
                 self.blend_premultiplied(x, y, rgba, 1.0);
             }
@@ -647,28 +651,26 @@ impl<'a> Canvas<'a> {
                 .and_then(|rest| rest.get(..image.width))
                 .unwrap_or_default();
             let skipped = columns.start.saturating_sub(left);
-            for (x, &pixel) in columns.clone().zip(row.iter().skip(skipped)) {
-                self.copy_pixel(x, y, pixel);
+            let row = row.get(skipped..).unwrap_or_default();
+            for (under, &pixel) in self.row_mut(y, &columns).iter_mut().zip(row)
+            {
+                *under = laid_over(*under, pixel);
             }
         }
     }
 
-    /// Lays a picture's `pixel` over pixel (`x`, `y`).
-    fn copy_pixel(&mut self, x: usize, y: usize, pixel: u32) {
-        match pixel >> ALPHA_SHIFT {
-            0 => {}
-            OPAQUE_ALPHA => {
-                if let Some(under) = self.pixel_mut(x, y) {
-                    *under = pixel;
-                }
-            }
-            _ => {
-                let [blue, green, red, alpha] = pixel.to_le_bytes();
-                let rgba = [red, green, blue, alpha];
-                let rgba = rgba.map(|c| f64::from(c) / 255.0);
-                self.blend_premultiplied(x, y, rgba, 1.0);
-            }
-        }
+    /// Columns `cols` of row `y` (empty off the canvas).
+    fn row_mut(
+        &mut self,
+        y: usize,
+        cols: &std::ops::Range<usize>,
+    ) -> &mut [u32] {
+        let start = y.checked_mul(self.width);
+        let span = start.and_then(|s| {
+            Some(s.checked_add(cols.start)?..s.checked_add(cols.end)?)
+        });
+        span.and_then(|span| self.pixels.get_mut(span))
+            .unwrap_or_default()
     }
 
     /// Draws `image` as wide as `area` (whole pixels) and made to fit its
@@ -709,10 +711,11 @@ impl<'a> Canvas<'a> {
                 .and_then(|start| image.pixels.get(start..))
                 .and_then(|rest| rest.get(..image.width))
                 .unwrap_or_default();
-            for x in columns.clone() {
+            let unders = self.row_mut(y, &columns).iter_mut();
+            for (x, under) in columns.clone().zip(unders) {
                 let across = (index_to_f64(x) + HALF - area.x0) * scale;
                 if let Some(&pixel) = row.get(f64_to_index(across)) {
-                    self.copy_pixel(x, y, pixel);
+                    *under = laid_over(*under, pixel);
                 }
             }
         }
@@ -758,7 +761,10 @@ impl<'a> Canvas<'a> {
                 let down = (f64::from(line) + HALF) / f64::from(LINES);
                 let edges = crossings(corners, index_to_f64(y) + down);
                 for &[from, to] in edges.as_chunks().0 {
-                    for (x, cover) in cols.clone().zip(&mut coverage) {
+                    let near = self.span_x(from, to);
+                    let skipped = near.start.saturating_sub(cols.start);
+                    let covers = coverage.iter_mut().skip(skipped);
+                    for (x, cover) in near.zip(covers) {
                         let left = index_to_f64(x);
                         let inside = to.min(left + 1.0) - from.max(left);
                         *cover += inside.max(0.0) / f64::from(LINES);
@@ -782,9 +788,24 @@ impl<'a> Canvas<'a> {
         corner: f64,
         paint: Paint,
     ) {
+        // The square inside the corners, or in a circle, is all covered.
+        let inside = (half - 1.0).max(0.0);
         for y in self.span_y(cy - half - 1.0, cy + half + 1.0) {
             let dy = index_to_f64(y) + HALF - cy;
-            for x in self.span_x(cx - half - 1.0, cx + half + 1.0) {
+            let cols = self.span_x(cx - half - 1.0, cx + half + 1.0);
+            // Only the ends of a circle's rows need measuring.
+            let reach = if corner >= half {
+                (inside * inside - dy * dy).max(0.0).sqrt()
+            } else {
+                0.0
+            };
+            let full = if reach > 1.0 {
+                let from = f64_to_index((cx - reach).ceil());
+                within(from..f64_to_index((cx + reach).floor()), &cols)
+            } else {
+                cols.start..cols.start
+            };
+            for x in (cols.start..full.start).chain(full.end..cols.end) {
                 let dx = index_to_f64(x) + HALF - cx;
                 let cover =
                     unit(HALF - rounded_distance((dx, dy), half, corner));
@@ -792,6 +813,7 @@ impl<'a> Canvas<'a> {
                     self.blend(x, y, paint, cover);
                 }
             }
+            self.blend_span(y, &full, paint);
         }
     }
 
@@ -800,6 +822,20 @@ impl<'a> Canvas<'a> {
     pub fn cover(&mut self, x: usize, y: usize, rgba: [f64; 4], coverage: f64) {
         if self.clip.0.contains(&x) && self.clip.1.contains(&y) {
             self.blend_premultiplied(x, y, rgba, unit(coverage));
+        }
+    }
+
+    /// Lays a picture's `pixel` over pixel (`x`, `y`) at `coverage`.
+    fn lay(&mut self, x: usize, y: usize, pixel: u32, coverage: f64) {
+        let pixel = if coverage >= 1.0 {
+            pixel
+        } else {
+            let share = f64_to_index(coverage * WHOLE_F64);
+            let share = u32::try_from(share).unwrap_or(WHOLE);
+            blend_packed(TRANSPARENT, pixel, share)
+        };
+        if let Some(under) = self.pixel_mut(x, y) {
+            *under = laid_over(*under, pixel);
         }
     }
 
@@ -835,6 +871,31 @@ impl<'a> Canvas<'a> {
     /// Pixel rows that `y0..y1` touches, clipped to the canvas.
     fn span_y(&self, y0: f64, y1: f64) -> std::ops::Range<usize> {
         within(clip_span(y0, y1, self.height), &self.clip.1)
+    }
+
+    /// Mixes `paint` into columns `cols` of row `y`, all covered. The
+    /// last pixel worked out is reused while what's underneath repeats.
+    fn blend_span(
+        &mut self,
+        y: usize,
+        cols: &std::ops::Range<usize>,
+        paint: Paint,
+    ) {
+        if paint.alpha >= 1.0 {
+            self.fill_span(y, cols, pack(paint.color));
+            return;
+        }
+        let Rgb { r, g, b } = paint.color;
+        let channel = |c: u8| f64::from(c) / 255.0;
+        let ink = [channel(r), channel(g), channel(b), 1.0];
+        let amount = unit(paint.alpha);
+        let mut last = (TRANSPARENT, over(TRANSPARENT, ink, amount));
+        for pixel in self.row_mut(y, cols) {
+            if *pixel != last.0 {
+                last = (*pixel, over(*pixel, ink, amount));
+            }
+            *pixel = last.1;
+        }
     }
 
     /// Mixes `paint` into pixel (`x`, `y`) at `coverage` (0.0 to 1.0).
@@ -893,11 +954,40 @@ fn over(pixel: u32, [red, green, blue, alpha]: [f64; 4], coverage: f64) -> u32 {
     ])
 }
 
+/// A picture's `pixel` laid over the pixel `under` it.
+fn laid_over(under: u32, pixel: u32) -> u32 {
+    match pixel >> ALPHA_SHIFT {
+        0 => under,
+        OPAQUE_ALPHA => pixel,
+        // Nothing there yet, as when a see-through widget's own picture
+        // goes down first: it stays exactly as it is.
+        _ if under == TRANSPARENT => pixel,
+        alpha => {
+            // What shows through, rounded as dividing by 255 would.
+            let keep = OPAQUE_ALPHA.saturating_sub(alpha);
+            let dimmed = |pair: u32| {
+                let sum = pair.wrapping_mul(keep).wrapping_add(0x0080_0080);
+                (sum.wrapping_add((sum >> 8) & PAIR) >> 8) & PAIR
+            };
+            let low = dimmed(under & PAIR);
+            let high = dimmed((under >> 8) & PAIR);
+            // Premultiplied, so no channel can pass 255.
+            pixel.wrapping_add(low | (high << 8))
+        }
+    }
+}
+
 /// A DIB pixel as a colour, ignoring its alpha.
 #[cfg(test)]
 fn unpack(pixel: u32) -> Rgb {
     let [b, g, r, _] = pixel.to_le_bytes();
     Rgb { r, g, b }
+}
+
+/// How long (`x`, `y`) is. `hypot` also handles sizes no picture has,
+/// and is several times slower for it.
+fn length(x: f64, y: f64) -> f64 {
+    (x * x + y * y).sqrt()
 }
 
 /// Clamps to 0.0..=1.0.
@@ -930,32 +1020,52 @@ fn rounded_distance((dx, dy): (f64, f64), half: f64, corner: f64) -> f64 {
     let corner = corner.clamp(0.0, half);
     let qx = dx.abs() - (half - corner);
     let qy = dy.abs() - (half - corner);
-    let outside = qx.max(0.0).hypot(qy.max(0.0));
+    let outside = length(qx.max(0.0), qy.max(0.0));
     outside + qx.max(qy).min(0.0) - corner
 }
 
 /// `image` sampled at (`x`, `y`) in its own pixels, blending the four
-/// nearest pixels.
-fn bilinear(image: &Image, x: f64, y: f64) -> [f64; 4] {
-    let (x, y) = (x - HALF, y - HALF);
-    let (fx, fy) = (x.floor(), y.floor());
-    let (tx, ty) = (x - fx, y - fy);
-    let (x0, y0) = (f64_to_index(fx), f64_to_index(fy));
+/// nearest pixels. In whole numbers, four channels at a time: turning a
+/// record's label samples every pixel of it for each frame.
+fn sample(image: &Image, x: f64, y: f64) -> u32 {
+    // In 256ths of a pixel, from the first one's middle.
+    let fixed = |v: f64| f64_to_index((v - HALF) * WHOLE_F64);
+    let (x, y) = (fixed(x), fixed(y));
+    let part = |v: usize| u32::try_from(v % WHOLE_INDEX).unwrap_or(0);
+    let (x0, y0) = (x / WHOLE_INDEX, y / WHOLE_INDEX);
     let x1 = x0.saturating_add(1).min(image.width.saturating_sub(1));
     let y1 = y0.saturating_add(1).min(image.height.saturating_sub(1));
-    let corners = [
-        (image.pixel(x0, y0), (1.0 - tx) * (1.0 - ty)),
-        (image.pixel(x1, y0), tx * (1.0 - ty)),
-        (image.pixel(x0, y1), (1.0 - tx) * ty),
-        (image.pixel(x1, y1), tx * ty),
-    ];
-    let mut out = [0.0; 4];
-    for (pixel, weight) in corners {
-        for (sum, channel) in out.iter_mut().zip(pixel) {
-            *sum += channel * weight;
-        }
-    }
-    out
+    let row = |y| {
+        let (left, right) = (image.packed(x0, y), image.packed(x1, y));
+        blend_packed(left, right, part(x))
+    };
+    blend_packed(row(y0), row(y1), part(y))
+}
+
+/// All of something, where shares are in 256ths.
+const WHOLE: u32 = 256;
+/// [`WHOLE`] for positions.
+const WHOLE_INDEX: usize = 256;
+/// [`WHOLE`] as a float.
+const WHOLE_F64: f64 = 256.0;
+/// Every other channel of a pixel, leaving room to multiply them.
+const PAIR: u32 = 0x00FF_00FF;
+
+/// `share` 256ths of `to` and the rest of `from`, in each channel.
+fn blend_packed(from: u32, to: u32, share: u32) -> u32 {
+    let share = share.min(WHOLE);
+    let rest = WHOLE.saturating_sub(share);
+    // Two channels at a time: each product fits in the gap above it.
+    let mixed = |from: u32, to: u32| {
+        let sum = from
+            .wrapping_mul(rest)
+            .wrapping_add(to.wrapping_mul(share))
+            .wrapping_add(0x0080_0080);
+        (sum >> 8) & PAIR
+    };
+    let low = mixed(from & PAIR, to & PAIR);
+    let high = mixed((from >> 8) & PAIR, (to >> 8) & PAIR);
+    low | (high << 8)
 }
 
 /// Paints worked out once per pixel row.
@@ -1010,7 +1120,7 @@ fn segment_distance(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     } else {
         0.0
     };
-    (p.0 - (a.0 + t * dx)).hypot(p.1 - (a.1 + t * dy))
+    length(p.0 - (a.0 + t * dx), p.1 - (a.1 + t * dy))
 }
 
 /// The y of a left-to-right line through `points` at `x`, or `None`
@@ -1100,10 +1210,12 @@ fn f64_to_index(value: f64) -> usize {
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "clamped and rounded to 0..=255 first, so the cast is exact"
+    reason = "clamped to 0..=255.5 first, so cutting off the rest rounds"
 )]
 fn unit_to_u8(value: f64) -> u8 {
-    (unit(value) * 255.0).round() as u8
+    // Not `round`, which is a function call on processors without SSE4.1:
+    // four for every pixel blended.
+    (unit(value) * 255.0 + HALF) as u8
 }
 
 #[cfg(test)]

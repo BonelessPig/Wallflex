@@ -402,6 +402,8 @@ pub struct Dashboard {
     pointed: Option<Action>,
     /// The time the clocks show.
     time: Time,
+    /// The time the clocks showed before.
+    time_before: Time,
     /// The monitor the panel is shown on, if any.
     monitor: Option<crate::crt::Monitor>,
     /// The `YouTube` widget's state.
@@ -722,7 +724,7 @@ impl Dashboard {
         rate: u32,
         elapsed: Duration,
     ) {
-        self.visualizer.feed(samples, rate);
+        self.visualizer.feed(samples, rate, elapsed);
         self.visualizer.advance(elapsed, self.youtube.track());
     }
 
@@ -998,7 +1000,20 @@ impl Dashboard {
 
     /// Sets the clocks. Returns whether they need repainting.
     pub fn set_time(&mut self, time: Time) -> bool {
-        std::mem::replace(&mut self.time, time) != time
+        self.time_before = std::mem::replace(&mut self.time, time);
+        self.time_before != time
+    }
+
+    /// The part of `widget`, in its units, that the latest
+    /// [`Dashboard::set_time`] changed.
+    pub fn clock_areas(&self, widget: Widget) -> Vec<Area> {
+        let changed = match widget {
+            Widget::Clock(look) => {
+                clock::changed(look, self.time_before, self.time)
+            }
+            _ => None,
+        };
+        changed.into_iter().collect()
     }
 
     /// Notes the control under the pointer, for the Discord, guides

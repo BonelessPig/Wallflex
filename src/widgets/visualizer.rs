@@ -27,10 +27,15 @@ const BAR_PITCH: f64 = 11.04;
 pub const HEIGHT: f64 = 70.0;
 /// The stub under each bar.
 const STUB_H: f64 = 1.0;
-/// Share of the way to a louder level a bar moves each frame.
-const RISE: f64 = 0.6;
-/// How far a bar falls per frame, as a share of the full height.
+/// Share of the way to a louder level that's left after a [`STEP`].
+const RISE_LEFT: f64 = 0.4;
+/// How far a bar falls in a [`STEP`], as a share of the full height.
 const FALL: f64 = 0.05;
+/// The time the two above are for, in seconds: a 64th.
+const STEP: f64 = 1.0 / 64.0;
+/// The most of those to move by at once: the first frame after a
+/// silence comes long after the last one.
+const STEPS_MAX: f64 = 8.0;
 /// Below this every bar counts as resting.
 const RESTING: f64 = 0.002;
 /// The thumbnail's gap to the bars.
@@ -260,15 +265,18 @@ impl Default for Visualizer {
 }
 
 impl Visualizer {
-    /// One frame: moves the bars toward `samples`' levels (mono, newest
-    /// last, at `rate` Hz).
-    pub fn feed(&mut self, samples: &[f32], rate: u32) {
+    /// One frame, `elapsed` after the last: moves the bars toward
+    /// `samples`' levels (mono, newest last, at `rate` Hz), as quickly at
+    /// any frame rate.
+    pub fn feed(&mut self, samples: &[f32], rate: u32, elapsed: Duration) {
+        let steps = (elapsed.as_secs_f64() / STEP).clamp(1.0, STEPS_MAX);
+        let (rise, fall) = (1.0 - RISE_LEFT.powf(steps), FALL * steps);
         let target = self.spectrum.bands(samples, rate);
         for (level, target) in self.levels.iter_mut().zip(target) {
             *level = if target > *level {
-                *level + (target - *level) * RISE
+                *level + (target - *level) * rise
             } else {
-                (*level - FALL).max(target)
+                (*level - fall).max(target)
             };
         }
     }
@@ -608,11 +616,11 @@ mod tests {
             levels: [1.0; BANDS],
             ..Visualizer::default()
         };
-        bars.feed(&[0.0; 64], 48_000);
+        bars.feed(&[0.0; 64], 48_000, Duration::from_micros(15_625));
         assert!(bars.levels.iter().all(|l| (l - 0.95).abs() < 1e-9));
         assert!(!bars.is_resting());
         for _ in 0..30 {
-            bars.feed(&[0.0; 64], 48_000);
+            bars.feed(&[0.0; 64], 48_000, Duration::from_micros(15_625));
         }
         assert!(bars.is_resting());
     }

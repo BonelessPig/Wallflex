@@ -33,18 +33,12 @@ impl Image {
         })
     }
 
-    /// The pixel at (`x`, `y`) as premultiplied (r, g, b, a), each 0..=1,
-    /// or transparent outside the image.
-    pub fn pixel(&self, x: usize, y: usize) -> [f64; 4] {
+    /// The pixel at (`x`, `y`), or transparent outside the image.
+    pub fn packed(&self, x: usize, y: usize) -> u32 {
         let index = y.checked_mul(self.width).and_then(|r| r.checked_add(x));
         let inside = x < self.width && y < self.height;
-        let Some(&pixel) =
-            index.filter(|_| inside).and_then(|i| self.pixels.get(i))
-        else {
-            return [0.0; 4];
-        };
-        let [blue, green, red, alpha] = pixel.to_le_bytes();
-        [red, green, blue, alpha].map(|c| f64::from(c) / 255.0)
+        let pixel = index.filter(|_| inside).and_then(|i| self.pixels.get(i));
+        pixel.copied().unwrap_or(0)
     }
 }
 
@@ -56,8 +50,8 @@ mod tests {
     fn reads_pbgra() {
         let image = Image::from_pbgra(2, 1, &[0, 0, 255, 255, 10, 20, 30, 128])
             .unwrap();
-        assert_eq!(image.pixel(0, 0), [1.0, 0.0, 0.0, 1.0]);
-        assert_eq!(image.pixel(5, 0), [0.0; 4]);
+        assert_eq!(image.packed(0, 0), 0xFFFF_0000);
+        assert_eq!(image.packed(5, 0), 0);
         assert!(Image::from_pbgra(2, 2, &[0; 8]).is_none());
     }
 }

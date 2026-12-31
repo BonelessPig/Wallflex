@@ -8,6 +8,7 @@ mod audio;
 mod clipboard;
 pub mod clock;
 pub mod console;
+mod cover;
 mod desktop;
 mod discord;
 mod http;

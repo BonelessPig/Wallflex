@@ -58,6 +58,10 @@ pub enum Command {
     Back,
     /// Go back to just below the icons.
     Raise,
+    /// Nobody can see it: play on without drawing.
+    Hide,
+    /// It can be seen again.
+    Show,
     /// The pointer is here (pixels from the window's top-left).
     Move(i32, i32),
     /// The pointer left the window.
@@ -79,6 +83,8 @@ impl fmt::Display for Command {
             Self::Card(card) => write!(f, "card {card}"),
             Self::Back => write!(f, "back"),
             Self::Raise => write!(f, "raise"),
+            Self::Hide => write!(f, "hide"),
+            Self::Show => write!(f, "show"),
             Self::Move(x, y) => write!(f, "move {x} {y}"),
             Self::Leave => write!(f, "leave"),
             Self::Click(x, y) => write!(f, "click {x} {y}"),
@@ -124,6 +130,8 @@ impl FromStr for Command {
                 .ok_or_else(bad),
             ("back", []) => Ok(Self::Back),
             ("raise", []) => Ok(Self::Raise),
+            ("hide", []) => Ok(Self::Hide),
+            ("show", []) => Ok(Self::Show),
             ("move", &[x, y]) => Ok(Self::Move(x, y)),
             ("leave", []) => Ok(Self::Leave),
             ("click", &[x, y]) => Ok(Self::Click(x, y)),
@@ -283,6 +291,8 @@ mod tests {
             }),
             Command::Back,
             Command::Raise,
+            Command::Hide,
+            Command::Show,
             Command::Move(1, 2),
             Command::Leave,
             Command::Scroll(5, 6, -2),

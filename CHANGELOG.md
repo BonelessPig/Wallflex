@@ -8,6 +8,26 @@ patch number (0.x.**y**) for fixes only.
 
 ## [Unreleased]
 
+### Changed
+
+- Wallflex is much lighter. Drawing a frame of the futuristic player and
+  its neighbours takes a third of the time it did, and the bars and CPU
+  columns move at about 30 frames a second instead of 60 (just as fast),
+  so Windows' own drawing on the graphics card halves too.
+- A widget that other windows cover isn't drawn, in either performance
+  setting, and with every widget covered Wallflex sleeps after ten
+  seconds. A covered TV plays on, but only its sound: the browser draws
+  nothing and gives back memory.
+- Wallflex gives way to games. While one fills the screen it runs as in
+  light, without the visualizer, at a lower priority, and doesn't watch
+  the mouse (so clicks on widgets do nothing until the game is left).
+  Browsers and video players filling the screen don't count as games.
+
+### Fixed
+
+- In the guides reader's Claude view, chats in Claude's sidebar could be
+  written in the page's own colour, and so hard to see.
+
 ## [0.7.0] - 2026-12-30
 
 ### Added

@@ -36,6 +36,8 @@ pub struct Player {
     area: Rect,
     /// The pointer is over it.
     hovered: bool,
+    /// Other windows cover it, so it doesn't draw.
+    hidden: bool,
 }
 
 impl Player {
@@ -110,6 +112,7 @@ impl Player {
             spot,
             area,
             hovered: false,
+            hidden: false,
         };
         player.place((spot, area, shape));
         Ok(player)
@@ -133,6 +136,20 @@ impl Player {
         self.area = area;
         let place = [area.left, area.top, area.width(), area.height()];
         self.send(&Command::Place(place, shape));
+    }
+
+    /// Where it is, in desktop pixels.
+    pub fn area(&self) -> Rect {
+        self.area
+    }
+
+    /// Notes whether other windows cover it: then it only plays the
+    /// sound.
+    pub fn set_hidden(&mut self, hidden: bool) {
+        if hidden != self.hidden {
+            self.hidden = hidden;
+            self.send(&if hidden { Command::Hide } else { Command::Show });
+        }
     }
 
     /// Which `YouTube` widget it covers.

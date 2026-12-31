@@ -128,9 +128,52 @@ impl Rect {
     }
 }
 
+/// Joins rectangles that sit exactly on top of each other. Windows keeps
+/// the areas to repaint as rows across the whole window, so one tall
+/// area comes back in slices wherever another, beside it, starts or
+/// ends. `slices` are in Windows' order, top row first.
+pub fn join_slices(slices: Vec<Rect>) -> Vec<Rect> {
+    let mut joined: Vec<Rect> = Vec::with_capacity(slices.len());
+    for slice in slices {
+        let above = joined.iter_mut().find(|rect| {
+            rect.bottom == slice.top
+                && rect.left == slice.left
+                && rect.right == slice.right
+        });
+        match above {
+            Some(rect) => rect.bottom = slice.bottom,
+            None => joined.push(slice),
+        }
+    }
+    joined
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Point, Rect};
+    use super::{Point, Rect, join_slices};
+
+    #[test]
+    fn joins_slices_of_neighbours() {
+        let rect = |left, top, right, bottom| Rect {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        // Two areas side by side, one starting and ending lower.
+        let slices = vec![
+            rect(0, 0, 10, 5),
+            rect(0, 5, 10, 20),
+            rect(30, 5, 40, 20),
+            rect(30, 20, 40, 25),
+        ];
+        let whole = vec![rect(0, 0, 10, 20), rect(30, 5, 40, 25)];
+        assert_eq!(join_slices(slices), whole);
+        // A gap, or another width, keeps them apart.
+        let apart =
+            vec![rect(0, 0, 10, 5), rect(0, 6, 10, 9), rect(0, 9, 11, 12)];
+        assert_eq!(join_slices(apart.clone()), apart);
+    }
 
     #[test]
     fn moves_and_joins() {

@@ -108,7 +108,11 @@ pub fn style_script(css: &str, mode: Mode) -> Option<String> {
     window.wallflexWatch = new MutationObserver((records) => {{
       for (const record of records) {{
         if (record.type === 'attributes') {{
+          // The others are held by how they compare with the root, so
+          // when Claude changes the root's, they're looked at again.
+          const was = root.wallflexWas;
           window.wallflexHold(record.target);
+          if (root.wallflexWas !== was) window.wallflexHoldAll(root);
         }} else {{
           record.addedNodes.forEach(window.wallflexHoldAll);
         }}

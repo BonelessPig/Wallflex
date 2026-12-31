@@ -11,7 +11,7 @@
 mod webview;
 pub mod window;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::BufRead;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
@@ -65,6 +65,8 @@ struct Player {
     view: WebView,
     /// Commands from Wallflex.
     commands: Receiver<Command>,
+    /// It can be seen, as far as Wallflex knows.
+    shown: Cell<bool>,
 }
 
 thread_local! {
@@ -110,6 +112,7 @@ fn start(options: &Desktop) -> Result<(), String> {
             after: options.icons.map_or(HWND_TOP, handle),
             view,
             commands,
+            shown: Cell::new(true),
         });
     });
     let address = hwnd.0.expose_provenance();
@@ -216,12 +219,17 @@ impl Player {
                 self.cut(shape, (width, height));
                 self.view.set_shape(shape);
                 self.set_position(place, SWP_SHOWWINDOW);
-                self.view.show();
+                self.view.set_visible(self.shown.get());
             }
             Command::Card(ref card) => self.view.show_card(card),
             Command::Back => self.view.back(),
             Command::Raise => {
                 self.set_position((0, 0, 0, 0), SWP_NOMOVE | SWP_NOSIZE);
+            }
+            Command::Hide | Command::Show => {
+                let shown = matches!(command, Command::Show);
+                self.shown.set(shown);
+                self.view.set_visible(shown);
             }
             Command::Move(x, y) => self.view.pointer_move(x, y),
             Command::Leave => self.view.pointer_leave(),
