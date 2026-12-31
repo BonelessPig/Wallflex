@@ -4,7 +4,7 @@
 use super::super::{Align, Face, Pen, count_to_f64};
 use super::icons::{self, Colors};
 use crate::canvas::{Area, Paint, mix};
-use crate::color::Rgb;
+use crate::color::{Rgb, rgb};
 use crate::weather::{Forecast, Units, Weather, degrees, whole};
 
 /// The widget's size: the pages, and room for their shadow.
@@ -84,11 +84,6 @@ const DAY_ICON: f64 = 14.0;
 const DAY_END: f64 = 342.0;
 /// The bottom line's baseline and size.
 const FOOT: (f64, f64) = (354.0, 7.0);
-
-/// Shorthand for a colour.
-const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
-    Rgb { r, g, b }
-}
 
 /// Draws the paper.
 pub fn draw(pen: &mut Pen<'_, '_>, weather: &Weather, twelve: bool) {

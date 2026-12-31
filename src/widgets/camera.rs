@@ -7,8 +7,8 @@ use super::gel::{self, Gel};
 use super::props::ellipse;
 use super::rustic::{Boards, Trim};
 use super::{Action, Align, INK, Pen, deco, projector, rustic};
-use crate::canvas::{Area, Paint, mix};
-use crate::color::Rgb;
+use crate::canvas::{Area, Paint, area, mix, solid};
+use crate::color::{Rgb, rgb};
 
 /// How it looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,14 +48,6 @@ impl CameraLook {
 
 /// The old camera's width and height.
 const SIZE: (f64, f64) = (92.0, 100.0);
-/// A colour.
-const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
-    Rgb { r, g, b }
-}
-/// An area.
-const fn area(x0: f64, y0: f64, x1: f64, y1: f64) -> Area {
-    Area { x0, y0, x1, y1 }
-}
 /// A grey.
 const fn grey(level: u8) -> Rgb {
     rgb(level, level, level)
@@ -303,23 +295,17 @@ fn draw_sun(pen: &mut Pen<'_, '_>, on: bool, hovered: bool) {
     let (x, y) = middle;
     for (half, top, bottom) in FEET {
         let step = area(x - half, top, x + half, bottom);
-        pen.fill(step, deco::solid(lit(deco::BRASS.body)));
+        pen.fill(step, solid(lit(deco::BRASS.body)));
         let inner = area(x - half + 1.2, top + 1.8, x + half - 1.2, bottom);
-        pen.fill(inner, deco::solid(lit(deco::LACQUER)));
+        pen.fill(inner, solid(lit(deco::LACQUER)));
     }
     let ((long, short), count) = SUN;
     let half = 0.5 / f64::from(count);
     let (gold, enamel) = (deco::BRASS.body, deco::EMERALD);
     let round = (count, (0.0, 1.0));
-    deco::rays(pen, middle, (20.0, long), round, deco::solid(lit(gold)));
+    deco::rays(pen, middle, (20.0, long), round, solid(lit(gold)));
     let between = (count, (half, 1.0 + half));
-    deco::rays(
-        pen,
-        middle,
-        (20.0, short),
-        between,
-        deco::solid(lit(enamel)),
-    );
+    deco::rays(pen, middle, (20.0, short), between, solid(lit(enamel)));
     for (radius, color) in FACE {
         pen.circle(middle, radius, lit(color), 1.0);
     }

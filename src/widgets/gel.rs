@@ -7,7 +7,7 @@
 use super::book::ICON;
 use super::{Action, Align, INK, Pen, deco, rustic, whole};
 use crate::canvas::{Area, Paint, mix};
-use crate::color::Rgb;
+use crate::color::{Rgb, rgb};
 
 /// Which of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,11 +35,6 @@ pub struct Tint {
     pub body: Rgb,
     /// Where it's thick.
     pub deep: Rgb,
-}
-
-/// A colour.
-const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
-    Rgb { r, g, b }
 }
 
 /// A tint of these three.

@@ -8,8 +8,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::{Action, Pen};
-use crate::canvas::Area;
-use crate::color::Rgb;
+use crate::canvas::{Area, area};
+use crate::color::{Rgb, rgb};
 use crate::image::Image;
 use crate::skin::NONE;
 
@@ -58,16 +58,6 @@ pub struct Art {
     pub png: &'static [u8],
     /// Where it goes.
     pub area: Area,
-}
-
-/// An area.
-const fn area(x0: f64, y0: f64, x1: f64, y1: f64) -> Area {
-    Area { x0, y0, x1, y1 }
-}
-
-/// A colour.
-const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
-    Rgb { r, g, b }
 }
 
 impl Prop {

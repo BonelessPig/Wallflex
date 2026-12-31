@@ -2,7 +2,7 @@
 //! with a pocket player standing in it. The player's track is the minute.
 
 use super::{SIXTY, Time, rgb};
-use crate::canvas::{Area, Paint, mix};
+use crate::canvas::{Area, Paint, area, mix, solid};
 use crate::color::Rgb;
 use crate::widgets::gel::{self, Tint};
 use crate::widgets::{Align, INK, Pen};
@@ -60,16 +60,6 @@ const WHEEL: ((f64, f64), f64, f64) = ((108.0, 69.0), 18.5, 7.0);
 const SIGNS: (f64, f64) = (12.8, 2.4);
 /// The wheel's white, and the grey of its signs.
 const WHITES: (Rgb, Rgb) = (rgb(0xFA, 0xFC, 0xFE), rgb(0x9A, 0xA6, 0xB2));
-
-/// An area from its left, top, right and bottom.
-const fn area(x0: f64, y0: f64, x1: f64, y1: f64) -> Area {
-    Area { x0, y0, x1, y1 }
-}
-
-/// Solid paint.
-const fn solid(color: Rgb) -> Paint {
-    Paint { color, alpha: 1.0 }
-}
 
 /// Draws it.
 pub fn draw(pen: &mut Pen<'_, '_>, time: Time) {

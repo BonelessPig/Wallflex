@@ -2,12 +2,10 @@
 //! brass, with a sun on its face.
 
 use super::{Hand, Time, dot, hands, point, rgb};
-use crate::canvas::{Area, Paint};
+use crate::canvas::{Area, Paint, solid};
 use crate::color::Rgb;
 use crate::widgets::Pen;
-use crate::widgets::deco::{
-    BRASS, EMERALD, IVORY, LACQUER, draw_sun, rays, solid,
-};
+use crate::widgets::deco::{BRASS, EMERALD, IVORY, LACQUER, draw_sun, rays};
 
 /// Its width and height.
 pub const SIZE: (f64, f64) = (176.0, 176.0);

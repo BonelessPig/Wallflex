@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{Align, INK, Pen, QUIET, TRACK};
 use crate::canvas::{Area, Paint};
-use crate::color::Rgb;
+use crate::color::{Rgb, rgb};
 use crate::discord::model::{
     DiscordView, Member, Notification, Status, Voice, clean_text,
 };
@@ -109,11 +109,6 @@ const FACE_COLORS: [Rgb; 5] = [
     rgb(0xB4, 0xF0, 0xCC),
     rgb(0xFF, 0xB0, 0xB8),
 ];
-
-/// A colour from its channels.
-const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
-    Rgb { r, g, b }
-}
 
 /// The widget's pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

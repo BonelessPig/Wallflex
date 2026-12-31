@@ -2,7 +2,7 @@
 //! ivory push buttons, or as glowing lines.
 
 use super::{Area, INK, Paint, Pen, QUIET, Rgb};
-use crate::canvas::mix;
+use crate::canvas::{mix, solid};
 use crate::tv::Buttons;
 use crate::widgets::gel::{self, Gel, Tint};
 use crate::widgets::props::ellipse;
@@ -330,7 +330,7 @@ pub fn draw(
             let ground = pick((deco::LACQUER, deco::EMERALD));
             pen.circle(centre, half * 0.78, brass.deep, 1.0);
             pen.circle(centre, half * 0.72, ground, 1.0);
-            let paint = deco::solid(pick((brass.light, INK)));
+            let paint = solid(pick((brass.light, INK)));
             icon.draw(pen, centre, size, (WEIGHT, paint));
         }
     }
@@ -348,7 +348,7 @@ fn draw_rustic(
     // Its usual size is just under that of a widget's button.
     let share = half / (gel::BUTTON_SIZE.0 * 0.46);
     let ink = rustic::draw_disc(pen, centre, share, boards, hovered);
-    let paint = rustic::solid(ink);
+    let paint = solid(ink);
     icon.draw(pen, centre, half * SIGN, (WEIGHT, paint));
 }
 

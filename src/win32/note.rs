@@ -34,7 +34,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 
 use super::search::{colorref, font, take_focus};
 use super::struct_size;
-use crate::color::Rgb;
+use crate::color::{Rgb, rgb};
 use crate::geometry::Rect;
 use crate::log;
 
@@ -60,11 +60,6 @@ const TEXT_MAX: usize = 60_000;
 const EM_LIMITTEXT: u32 = 0x00C5;
 /// Selects text (`EM_SETSEL`).
 const EM_SETSEL: u32 = 0x00B1;
-
-/// A colour.
-const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
-    Rgb { r, g, b }
-}
 
 /// Its colours: the paper, the strip and the ink.
 type Colors = (Rgb, Rgb, Rgb);

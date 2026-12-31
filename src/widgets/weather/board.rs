@@ -4,7 +4,7 @@
 use super::super::{Align, Pen};
 use super::icons::{self, Colors};
 use crate::canvas::{Area, Paint, mix};
-use crate::color::Rgb;
+use crate::color::{Rgb, rgb};
 use crate::weather::{Forecast, Units, Weather, degrees, whole};
 
 /// The size it's laid out at, in units; it's then scaled to fit.
@@ -26,11 +26,6 @@ pub struct Style {
     rule: Rgb,
     /// The icons.
     icons: Colors,
-}
-
-/// Shorthand for a colour.
-const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
-    Rgb { r, g, b }
 }
 
 /// The TVs' weather channel, as those of the 1990s looked.

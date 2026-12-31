@@ -4,13 +4,8 @@
 use super::book::ICON;
 use super::gel::{self, inset};
 use super::{Action, INK, Pen, whole};
-use crate::canvas::{Area, Paint, mix};
-use crate::color::Rgb;
-
-/// A colour.
-const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
-    Rgb { r, g, b }
-}
+use crate::canvas::{Area, Paint, mix, solid};
+use crate::color::{Rgb, rgb};
 
 /// Brass: where it's lit, on the whole, and in the shade.
 pub const BRASS: gel::Tint = gel::Tint {
@@ -58,11 +53,6 @@ const BEHIND_ALPHA: (f64, f64) = (0.16, 0.34);
 const ICON_LINE: (f64, f64) = (2.2, 6.0);
 /// How much lighter the lacquer is when pointed at.
 const LIT: f64 = 0.14;
-
-/// Solid paint.
-pub fn solid(color: Rgb) -> Paint {
-    Paint { color, alpha: 1.0 }
-}
 
 /// The outline of `area` with corners that go in by steps this big,
 /// clockwise and closed.

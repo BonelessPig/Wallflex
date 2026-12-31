@@ -7,13 +7,8 @@ use super::book::ICON;
 use super::gel::{self, Gel, Tint, inset, outline};
 use super::props::ellipse;
 use super::{Action, INK, Pen, whole};
-use crate::canvas::{Area, Paint, mix};
-use crate::color::Rgb;
-
-/// A colour.
-const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
-    Rgb { r, g, b }
-}
+use crate::canvas::{Area, Paint, mix, solid};
+use crate::color::{Rgb, rgb};
 
 /// What's round a pane's edge, and with that whose look it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,11 +150,6 @@ pub fn of(gel: Gel) -> Option<&'static Boards> {
         Gel::Beach => Some(&BEACH),
         Gel::Jelly | Gel::Brat | Gel::Deco => None,
     }
-}
-
-/// Solid paint.
-pub fn solid(color: Rgb) -> Paint {
-    Paint { color, alpha: 1.0 }
 }
 
 /// The point `out` from `middle`, `turn` of the way round from the top.

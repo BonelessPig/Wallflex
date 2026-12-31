@@ -1029,6 +1029,16 @@ impl<'a> Canvas<'a> {
     }
 }
 
+/// The area with these sides, for constants.
+pub const fn area(x0: f64, y0: f64, x1: f64, y1: f64) -> Area {
+    Area { x0, y0, x1, y1 }
+}
+
+/// Paint nothing shows through.
+pub const fn solid(color: Rgb) -> Paint {
+    Paint { color, alpha: 1.0 }
+}
+
 /// `top` over `bottom` at `amount` (0.0 = all bottom, 1.0 = all top).
 pub fn mix(top: Rgb, bottom: Rgb, amount: f64) -> Rgb {
     let channel = |t: u8, b: u8| {

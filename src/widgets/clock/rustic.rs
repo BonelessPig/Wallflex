@@ -2,12 +2,11 @@
 //! star and a lifebuoy, each with a dial in it.
 
 use super::{HOURS, Hand, Time, dot, hands, point, rgb};
-use crate::canvas::Paint;
+use crate::canvas::{Paint, solid};
 use crate::color::Rgb;
 use crate::widgets::Pen;
 use crate::widgets::rustic::{
-    BEACH, PIRATE, WEST, draw_buoy, draw_sign, draw_star, draw_wheel, solid,
-    star,
+    BEACH, PIRATE, WEST, draw_buoy, draw_sign, draw_star, draw_wheel, star,
 };
 
 /// Their width and height.

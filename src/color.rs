@@ -11,6 +11,11 @@ pub struct Rgb {
     pub b: u8,
 }
 
+/// The colour of these, for constants.
+pub const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
+    Rgb { r, g, b }
+}
+
 /// Number of hex digits in an `RRGGBB` colour.
 const HEX_DIGITS: usize = 6;
 

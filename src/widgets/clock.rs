@@ -14,17 +14,12 @@ mod walnut;
 use super::Pen;
 use super::gel::Gel;
 use crate::canvas::{Area, Paint};
-use crate::color::Rgb;
+use crate::color::{Rgb, rgb};
 
 /// Hours in a turn of the hour hand.
 const HOURS: u8 = 12;
 /// Minutes in an hour, and seconds in a minute.
 const SIXTY: f64 = 60.0;
-
-/// A colour.
-const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
-    Rgb { r, g, b }
-}
 
 /// How a clock looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
