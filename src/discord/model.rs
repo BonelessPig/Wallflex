@@ -42,8 +42,38 @@ pub enum Status {
     Offline,
     /// Waiting for the user to approve Wallflex in Discord.
     Authorizing,
+    /// Discord won't let Wallflex sign in, and asking again won't help.
+    Refused(Refusal),
     /// Connected and signed in.
     Ready,
+}
+
+/// Why signing in can't work until the user does something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The client secret isn't this application's.
+    Secret,
+    /// The user (or Discord) said no to the approval.
+    Approval,
+    /// Discord turned the sign-in down for another reason.
+    Other,
+}
+
+impl Refusal {
+    /// What's wrong and what to do, as the widget's two lines.
+    pub const fn lines(self) -> [&'static str; 2] {
+        match self {
+            Self::Secret => {
+                ["WRONG DISCORD CLIENT SECRET", "FIX IT IN SETTINGS"]
+            }
+            Self::Approval => {
+                ["DISCORD WASN'T APPROVED", "RESTART WALLFLEX TO ASK AGAIN"]
+            }
+            Self::Other => {
+                ["DISCORD REFUSED THE SIGN-IN", "WALLFLEX.LOG SAYS WHY"]
+            }
+        }
+    }
 }
 
 /// A voice call.

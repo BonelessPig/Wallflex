@@ -91,6 +91,12 @@ patch number (0.x.**y**) for fixes only.
 
 ### Fixed
 
+- When Discord refused the sign-in (a wrong client secret, say) or you
+  cancelled the approval, Wallflex kept asking for approval again and
+  again. It now stops and the widget says what's wrong. The settings app
+  warns when the client secret looks like the application's Public Key.
+- Turning Discord off or changing its settings while an approval was open
+  could leave the old attempt running, still asking.
 - Discord pictures dropped to save memory are downloaded again when
   they're next needed, instead of staying blank until a restart.
 - Quitting with the visualizer on ended in a crash (nothing was lost, but

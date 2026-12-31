@@ -2145,12 +2145,24 @@ function paneChannels() {
 
 // ---- Discord tab ----
 
-function secretField(label, get, set, help) {
+/** A box for a secret. `check` says what's wrong with it, if anything. */
+function secretField(label, get, set, check = () => "") {
+  const note = el("div", { class: "note warn" }, check(get()));
   const input = el("input", { type: showSecrets ? "text" : "password", value: get(),
-    autocomplete: "off",
-    spellcheck: false, oninput: (e) => { set(e.target.value); changed(false); } });
-  return el("div", { class: "field" }, el("label", {}, label), input,
-    help ? el("div", { class: "note" }, help) : null);
+    autocomplete: "off", spellcheck: false, oninput: (e) => {
+      set(e.target.value);
+      note.textContent = check(get());
+      changed(false);
+    } });
+  return el("div", { class: "field" }, el("label", {}, label), input, note);
+}
+
+/** Catches the application's public key given as its secret. */
+function secretProblem(secret) {
+  return /^\s*[0-9a-f]{64}\s*$/i.test(secret)
+    ? "This looks like the application's Public Key. The client secret is on the OAuth2 "
+      + "page: press Reset Secret there to see it."
+    : "";
 }
 
 function paneDiscord() {
@@ -2169,10 +2181,12 @@ function paneDiscord() {
         " and make a New Application. Any name will do."),
       el("li", {}, "On its OAuth2 page, add the redirect ", el("code", {}, "http://localhost"),
         " and save."),
-      el("li", {}, "Copy the client id and secret from that page to here.",
+      el("li", {}, "Still on the OAuth2 page, copy the Client ID, then press Reset Secret "
+        + "and copy the Client Secret (not the Public Key on the first page).",
         textField("Client id", () => d.client_id, (v) => { d.client_id = v; },
           null, "123456789012345678"),
-        secretField("Client secret", () => d.client_secret, (v) => { d.client_secret = v; })),
+        secretField("Client secret", () => d.client_secret, (v) => { d.client_secret = v; },
+          secretProblem)),
       el("li", {}, "Save. Discord then asks you to approve Wallflex, once.")),
     el("label", { class: "check" },
       el("input", { type: "checkbox", checked: showSecrets,

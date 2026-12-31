@@ -7,6 +7,7 @@ pub mod focus;
 mod gateway;
 mod pipe;
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -22,7 +23,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 
 use super::http;
 use crate::discord::bot::{Bot, BotView};
-use crate::discord::model::DiscordView;
+use crate::discord::model::{DiscordView, Status};
 use crate::discord::rpc::{
     Frame, HEADER_BYTES, Incoming, MAX_PAYLOAD, RpcError, Transport, deadline,
     header, parse_header,
@@ -72,7 +73,7 @@ enum Input {
 }
 
 /// The UI's handle on the Discord session. Dropping it stops the
-/// session (once any call in progress finishes).
+/// session, along with any call in progress.
 pub struct DiscordLink {
     /// Sends commands to the session thread.
     input: Sender<Input>,
@@ -207,6 +208,7 @@ fn run(
     let mut delay = RETRY_MIN;
     let mut last_error = String::new();
     let mut wanted_server = None;
+    let stopping = Cell::new(false);
     loop {
         generation = generation.wrapping_add(1);
         let started = Instant::now();
@@ -218,13 +220,23 @@ fn run(
                     pipe,
                     input,
                     generation,
+                    stopping: &stopping,
                 };
                 Session::new(transport, &mut platform, credentials)
                     .run(wanted_server.clone())
             }
             Err(why) => End::Failed(RpcError::Closed(why)),
         };
-        platform.publish(&DiscordView::default());
+        if stopping.get() {
+            return;
+        }
+        platform.publish(&DiscordView {
+            status: match &end {
+                End::Failed(RpcError::Refused(why, _)) => Status::Refused(*why),
+                _ => Status::Offline,
+            },
+            ..DiscordView::default()
+        });
         match end {
             End::Stopped => return,
             End::Failed(error) => {
@@ -232,6 +244,11 @@ fn run(
                 if message != last_error {
                     log!("Discord: {message}");
                     last_error = message;
+                }
+                // Reconnecting would only ask the user again. New settings
+                // start a new link, and so does starting Wallflex.
+                if matches!(error, RpcError::Refused(..)) {
+                    return;
                 }
             }
         }
@@ -314,6 +331,8 @@ struct PipeTransport<'a> {
     input: &'a Receiver<Input>,
     /// This connection's number.
     generation: u64,
+    /// Set once the UI says stop.
+    stopping: &'a Cell<bool>,
 }
 
 impl Transport for PipeTransport<'_> {
@@ -344,6 +363,15 @@ impl Transport for PipeTransport<'_> {
                     if generation == self.generation =>
                 {
                     return Err(RpcError::Closed(why));
+                }
+                // Ends whatever is waiting, even for an approval: queued
+                // until the answer, it was lost if that was a refusal, and
+                // the old settings went on asking.
+                Ok(Input::Command(Command::Stop)) => {
+                    self.stopping.set(true);
+                    return Err(RpcError::Closed(
+                        "Wallflex is stopping".into(),
+                    ));
                 }
                 Ok(Input::Command(command)) => {
                     return Ok(Incoming::Command(command));

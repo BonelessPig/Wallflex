@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::model::{
-    self, DIRECT_CALL, DiscordView, Guild, NOTIFICATION_LIMIT, ServerView,
-    Status, Voice, VoiceChannel, discord_link, is_id, member_from,
+    self, DIRECT_CALL, DiscordView, Guild, NOTIFICATION_LIMIT, Refusal,
+    ServerView, Status, Voice, VoiceChannel, discord_link, is_id, member_from,
     notification_from, owned, text,
 };
 use super::rpc::{Next, RpcClient, RpcError, Transport};
@@ -23,6 +23,8 @@ const SCOPES: [&str; 4] = [
     "rpc.notifications.read",
     "identify",
 ];
+/// Discord's word for a client id and secret that don't belong together.
+const WRONG_SECRET: &str = "invalid_client";
 /// Discord's codes for a stored token that's no longer usable.
 const TOKEN_ERRORS: [i64; 3] = [4000, 4006, 4009];
 /// Events subscribed for the whole session.
@@ -271,6 +273,10 @@ impl<'a, T: Transport<Command = Command>, P: Platform> Session<'a, T, P> {
                     log!("Discord: refreshed the access token");
                     Some(fresh)
                 }
+                // Approving again would fail the same way.
+                Err(error) if error.contains(WRONG_SECRET) => {
+                    return Err(refused(error));
+                }
                 Err(error) => {
                     log!(
                         "Discord: token refresh failed ({error}); asking again"
@@ -309,8 +315,15 @@ impl<'a, T: Transport<Command = Command>, P: Platform> Session<'a, T, P> {
         self.publish();
         let args =
             json!({"client_id": self.credentials.client_id, "scopes": SCOPES});
-        let reply =
-            self.rpc.call("AUTHORIZE", &args, None, AUTHORIZE_TIMEOUT)?;
+        let reply = self
+            .rpc
+            .call("AUTHORIZE", &args, None, AUTHORIZE_TIMEOUT)
+            .map_err(|error| match error {
+                RpcError::Discord { message, .. } => {
+                    RpcError::Refused(Refusal::Approval, message)
+                }
+                other => other,
+            })?;
         let code = text(&reply, "code")
             .ok_or_else(|| RpcError::Protocol("AUTHORIZE gave no code".into()))?
             .to_owned();
@@ -321,7 +334,7 @@ impl<'a, T: Transport<Command = Command>, P: Platform> Session<'a, T, P> {
                 ("code", &code),
                 ("redirect_uri", &redirect),
             ])
-            .map_err(RpcError::Protocol)?;
+            .map_err(refused)?;
         let data = self.call(
             "AUTHENTICATE",
             &json!({"access_token": token.access_token}),
@@ -677,6 +690,19 @@ impl<'a, T: Transport<Command = Command>, P: Platform> Session<'a, T, P> {
     }
 }
 
+/// What a failed token request means: a refusal, which stops Wallflex
+/// asking the user again, if Discord gave a reason (`"error"` in its
+/// answer), else a problem that may pass.
+fn refused(error: String) -> RpcError {
+    if error.contains(WRONG_SECRET) {
+        RpcError::Refused(Refusal::Secret, error)
+    } else if error.contains("\"error\"") {
+        RpcError::Refused(Refusal::Other, error)
+    } else {
+        RpcError::Protocol(error)
+    }
+}
+
 /// Whether something last done at `last` is due again after `every`.
 fn is_due(last: Option<Instant>, every: Duration) -> bool {
     last.is_none_or(|t| t.elapsed() >= every)
@@ -703,7 +729,9 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{Command, Credentials, End, Platform, Session, Token};
+    use super::{
+        Command, Credentials, End, Platform, Refusal, Session, Token, refused,
+    };
     use crate::discord::model::{DiscordView, Status};
     use crate::discord::rpc::{Frame, Incoming, RpcError, Transport};
     use std::collections::VecDeque;
@@ -775,6 +803,7 @@ mod tests {
         token: Option<Token>,
         views: Vec<DiscordView>,
         opened: Vec<String>,
+        refusal: Option<String>,
     }
 
     impl Platform for World {
@@ -782,6 +811,9 @@ mod tests {
             &mut self,
             _: &[(&str, &str)],
         ) -> Result<Value, String> {
+            if let Some(refusal) = &self.refusal {
+                return Err(refusal.clone());
+            }
             Ok(
                 json!({"access_token": "new", "refresh_token": "r", "expires_in": 600}),
             )
@@ -899,6 +931,35 @@ mod tests {
         let end = Session::new(fake, &mut world, &creds).run(None);
         assert!(matches!(end, End::Failed(RpcError::Closed(_))));
         assert_eq!(world.token.unwrap().access_token, "new");
+    }
+
+    #[test]
+    fn a_wrong_secret_stops_the_asking() {
+        let wrong = "Discord said 401: {\"error\": \"invalid_client\"}";
+        let stale = Token {
+            access_token: "old".into(),
+            refresh_token: "r".into(),
+            expires_at: 0,
+        };
+        // Refused while refreshing, and after an approval.
+        for token in [Some(stale), None] {
+            let fake = Fake::new(&[("AUTHORIZE", json!({"code": "c"}))]);
+            let mut world = World {
+                token,
+                refusal: Some(wrong.into()),
+                ..World::default()
+            };
+            let creds = credentials();
+            let end = Session::new(fake, &mut world, &creds).run(None);
+            assert_eq!(
+                end,
+                End::Failed(RpcError::Refused(Refusal::Secret, wrong.into()))
+            );
+        }
+        assert!(matches!(
+            refused("can't reach discord.com".into()),
+            RpcError::Protocol(_)
+        ));
     }
 
     #[test]

@@ -464,6 +464,12 @@ application. It's free and takes a few minutes:
 4. Discord asks you to approve Wallflex the first time. After that it
    signs in by itself.
 
+If the widget says **WRONG DISCORD CLIENT SECRET**, the secret in the
+settings isn't this application's. The **Public Key** on the
+application's first page is a common mix-up; reset the secret on the
+**OAuth2** page and copy that. If you cancel the approval, Wallflex asks
+again the next time it starts.
+
 For who's online and the FRIENDS page, also add the application's bot:
 
 1. On the **Bot** page, reset and copy the token into `bot_token`, and

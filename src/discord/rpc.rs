@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use super::model::Refusal;
+
 /// Opcode: handshake.
 pub const OP_HANDSHAKE: u32 = 0;
 /// Opcode: a JSON frame.
@@ -83,6 +85,9 @@ pub enum RpcError {
     },
     /// Something didn't parse or didn't arrive in time.
     Protocol(String),
+    /// Signing in was refused, and trying again would only ask the user
+    /// the same thing: what went wrong, and Discord's words for it.
+    Refused(Refusal, String),
 }
 
 impl fmt::Display for RpcError {
@@ -93,6 +98,10 @@ impl fmt::Display for RpcError {
                 write!(f, "Discord error {code}: {message}")
             }
             Self::Protocol(why) => write!(f, "RPC problem: {why}"),
+            Self::Refused(refusal, why) => {
+                let [what, fix] = refusal.lines();
+                write!(f, "{what}; {fix} ({why}). Not asking again")
+            }
         }
     }
 }

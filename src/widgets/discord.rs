@@ -769,6 +769,9 @@ impl DiscordUi {
         let Some(view) = &self.view else {
             return Vec::new();
         };
+        if let Status::Refused(why) = view.status {
+            return why.lines().map(Item::Dim).into();
+        }
         if view.status != Status::Ready {
             return vec![Item::Offline];
         }
@@ -1466,7 +1469,7 @@ fn count_f64(count: usize) -> f64 {
 mod tests {
     use super::{Action, CallView, DiscordUi, Item, MAX_NAMED, Page, fit};
     use crate::discord::model::{
-        DiscordView, Member, Notification, Status, Voice,
+        DiscordView, Member, Notification, Refusal, Status, Voice,
     };
     use crate::discord::session::Command;
 
@@ -1501,9 +1504,16 @@ mod tests {
     fn hidden_until_configured() {
         let ui = DiscordUi::default();
         assert_eq!(ui.size(), (0.0, 0.0));
-        let ui = configured();
+        let mut ui = configured();
         // Configured but offline: just the icon.
         assert_eq!(ui.size(), (24.0, 24.0));
+        // Refused: what's wrong and what to do.
+        ui.update(DiscordView {
+            status: Status::Refused(Refusal::Secret),
+            ..DiscordView::default()
+        });
+        assert_eq!(ui.items().len(), 2);
+        assert!(ui.size().0 > 24.0);
     }
 
     #[test]
