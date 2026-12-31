@@ -8,7 +8,8 @@
 //! Checking, previews and monitor details come from `wallflex.exe`
 //! itself (`--check`, `--preview ... --widget all`, `--info`), so this
 //! app never disagrees with it. Saving writes the file; the running
-//! Wallflex picks it up within a second, as it does any edit.
+//! Wallflex picks it up within a second, as it does any edit. Setups can
+//! be kept by name as scenes (`scenes.json`) and switched between.
 //!
 //! It exits a few seconds after its window closes.
 
@@ -17,6 +18,7 @@
 
 mod http;
 mod library;
+mod scenes;
 mod server;
 mod window;
 

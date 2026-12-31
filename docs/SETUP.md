@@ -61,6 +61,14 @@ with the widgets where they'll appear, drawn with live readings.
   previous file is kept as `config.toml.bak`. Saving rewrites the file
   without your own comments.
 
+To go back and forth between setups, open the **Scenes** tab, name what's
+set up now and choose **Save scene**. **Switch to it** puts a scene on
+the desktop straight away and saves it. A scene keeps every monitor's
+widgets, looks and backgrounds; channels, Discord and the General
+settings stay as they are. Changes you make later aren't in the scene
+until you choose **Update**. Scenes are kept in `scenes.json` in the
+settings folder.
+
 For a background picture, open the **Background** tab, pick a monitor or
 **All monitors**, and press **Browse…**.
 **Import files…** or **Import folder…** (or dragging pictures onto the

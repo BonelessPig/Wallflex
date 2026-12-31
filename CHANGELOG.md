@@ -10,6 +10,10 @@ patch number (0.x.**y**) for fixes only.
 
 ### Added
 
+- Scenes: the settings app's new **Scenes** tab saves the widgets, looks
+  and backgrounds of all your monitors under a name, and switches
+  between them in one click, with an undo. Channels, Discord and the
+  General settings stay the same in every scene.
 - A `youtube` widget plays YouTube videos and playlists behind the
   desktop icons. Copy a link and click the clipboard on the widget; it
   remembers the last one, and `[youtube] link` in the config sets the

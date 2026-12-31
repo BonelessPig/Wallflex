@@ -119,7 +119,13 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   only route allowed a body over 1 MB, and only with the token) and
   deletes. `library::resolve` checks every name (plain parts, at most
   4 folders deep, a picture extension) so nothing outside is touched;
-  a taken name gets ` (2)`, an identical file is reused. "Real size" draws
+  a taken name gets ` (2)`, an identical file is reused. `scenes.rs`
+  keeps the **Scenes** tab's saved setups in `scenes.json` next to the
+  config (`GET`/`POST /api/scenes`, with a stamp like the config's):
+  each is a name and TOML of the layouts, backgrounds, `[panel]`, TV
+  look and graph seconds. It refuses a `[discord]` table, so secrets
+  never get in. `withScene` in the page lays one over the current
+  `model`, keeping everything else, and switching saves at once. "Real size" draws
   each monitor shrunk by its pitch about its shared edges (from
   `--info`'s `mm`), so a span lines up there as on the desk. `window.rs` opens Edge with
   `--app=`, else the default browser. The tray's "Open settings"

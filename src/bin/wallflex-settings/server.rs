@@ -20,6 +20,7 @@ use crate::http::{
     MAX_BODY_BYTES, Request, Response, percent_decode, read_request,
 };
 use crate::library::{self, picture_type};
+use crate::scenes::{self, Scenes};
 
 /// The page.
 const PAGE: &str = include_str!("ui.html");
@@ -247,6 +248,11 @@ fn route(shared: &Shared, request: &Request) -> Response {
         ("POST", "/api/save") => {
             shared.save(&body, request.header(STAMP_HEADER))
         }
+        ("GET", "/api/scenes") => Response::json(200, &shared.scenes()),
+        ("POST", "/api/scenes") => {
+            let loaded = request.header(STAMP_HEADER);
+            Response::json(200, &shared.save_scenes(&body, loaded))
+        }
         ("POST", "/api/preview") => Response::json(200, &shared.preview(&body)),
         ("POST", "/api/ping") => Response::json(200, &json!({})),
         ("POST", "/api/picture") => shared.picture(body.trim()),
@@ -458,6 +464,44 @@ impl Shared {
         }
     }
 
+    /// Where the scenes are kept.
+    fn scenes_file(&self) -> PathBuf {
+        self.config_dir().join(scenes::FILE)
+    }
+
+    /// The saved scenes, and their file's stamp.
+    fn scenes(&self) -> Value {
+        let path = self.scenes_file();
+        match Scenes::load(&path) {
+            Ok(scenes) => {
+                let mut page = scenes.for_page();
+                if let Some(page) = page.as_object_mut() {
+                    page.insert("stamp".to_owned(), stamp(&path).into());
+                }
+                page
+            }
+            Err(error) => json!({ "ok": false, "error": error }),
+        }
+    }
+
+    /// Saves all the scenes, unless their file changed since the page
+    /// read it (`loaded`). Returns them as [`Self::scenes`] does.
+    fn save_scenes(&self, text: &str, loaded: Option<&str>) -> Value {
+        let path = self.scenes_file();
+        let saved = if loaded == Some(stamp(&path).as_str()) {
+            Scenes::parse(text)
+                .and_then(|scenes| write_config(&path, &scenes.text()))
+        } else {
+            Err("The scenes were changed somewhere else. Reopen this \
+                 window to see them."
+                .to_owned())
+        };
+        match saved {
+            Ok(()) => self.scenes(),
+            Err(error) => json!({ "ok": false, "error": error }),
+        }
+    }
+
     /// Draws every widget for `text`'s settings with live readings, into
     /// the preview folder. Returns the widget names drawn.
     fn preview(&self, text: &str) -> Value {
@@ -655,8 +699,15 @@ fn stamp(path: &Path) -> String {
     format!("{nanos}-{}", meta.len())
 }
 
-/// Saves the settings: the old file goes to `.bak`, and the new one is
-/// written beside it and then moved into place, so Wallflex never reads
+/// `path` with `suffix` after its whole name.
+fn beside(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// Saves the settings or scenes: the old file goes to `.bak`, and the new
+/// one is written beside it and then moved into place, so Wallflex never reads
 /// half a file.
 fn write_config(path: &Path, text: &str) -> Result<(), String> {
     if let Some(dir) = path.parent() {
@@ -664,12 +715,12 @@ fn write_config(path: &Path, text: &str) -> Result<(), String> {
             .map_err(|e| format!("can't make {}: {e}", dir.display()))?;
     }
     if path.is_file() {
-        let backup = path.with_extension("toml.bak");
+        let backup = beside(path, ".bak");
         std::fs::copy(path, &backup).map_err(|e| {
             format!("can't back up to {}: {e}", backup.display())
         })?;
     }
-    let partial = path.with_extension("toml.new");
+    let partial = beside(path, ".new");
     std::fs::write(&partial, text)
         .map_err(|e| format!("can't write {}: {e}", partial.display()))?;
     std::fs::rename(&partial, path)

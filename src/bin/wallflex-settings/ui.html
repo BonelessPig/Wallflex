@@ -255,6 +255,15 @@ summary:hover { color: var(--text); }
 }
 .card .row:first-child { margin-top: 0; }
 .card .row:last-child { margin-bottom: 0; }
+.scene .mini {
+  position: relative; display: block; width: 100%; padding: 0; margin: 0 0 8px;
+  background: var(--bg); overflow: hidden; border: none;
+}
+.scene.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.mini span { position: absolute; overflow: hidden; border-radius: 2px; }
+.mini img { position: absolute; max-width: none; }
+.scene .title small { color: var(--accent); }
+.scene .title h2 { overflow-wrap: anywhere; }
 .wrap { display: flex; flex-wrap: wrap; gap: 6px; }
 .steps { margin: 0; padding-left: 20px; }
 .steps li { margin-bottom: 14px; }
@@ -365,6 +374,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
     <nav id="tabs">
       <button data-tab="widgets" class="on">Widgets</button>
       <button data-tab="background">Background</button>
+      <button data-tab="scenes">Scenes</button>
       <button data-tab="channels">Channels</button>
       <button data-tab="discord">Discord</button>
       <button data-tab="general">General</button>
@@ -910,15 +920,9 @@ function dragPicture(e, monEl, img, li, ms) {
 /** Whether a widget or picture is being dragged: it's redrawn after. */
 let dragging = false;
 
-function renderDesk() {
-  if (dragging) return;
-  const desk = $("desk");
-  desk.textContent = "";
-  const mons = info.monitors;
-  if (!mons.length) {
-    desk.innerHTML = '<p class="hint">No monitors found (is wallflex.exe next to this app?).</p>';
-    return;
-  }
+/** Where each monitor is drawn, in pixels before scaling to fit, and the
+ *  box round them all; `f` is how much smaller than its pixels it is. */
+function deskShape(mons) {
   // At real size, each monitor is shrunk by how much finer its pixels
   // are than the coarsest monitor's, about the middle of the edges it
   // shares (as wallflex zooms a spanned picture), so they still touch.
@@ -931,10 +935,21 @@ function renderDesk() {
     return { f, left: ax + (m.rect.left - ax) * f, top: ay + (m.rect.top - ay) * f,
       right: ax + (m.rect.right - ax) * f, bottom: ay + (m.rect.bottom - ay) * f };
   });
-  const minX = Math.min(...drawn.map((d) => d.left));
-  const minY = Math.min(...drawn.map((d) => d.top));
-  const maxX = Math.max(...drawn.map((d) => d.right));
-  const maxY = Math.max(...drawn.map((d) => d.bottom));
+  return { drawn,
+    minX: Math.min(...drawn.map((d) => d.left)), minY: Math.min(...drawn.map((d) => d.top)),
+    maxX: Math.max(...drawn.map((d) => d.right)), maxY: Math.max(...drawn.map((d) => d.bottom)) };
+}
+
+function renderDesk() {
+  if (dragging) return;
+  const desk = $("desk");
+  desk.textContent = "";
+  const mons = info.monitors;
+  if (!mons.length) {
+    desk.innerHTML = '<p class="hint">No monitors found (is wallflex.exe next to this app?).</p>';
+    return;
+  }
+  const { drawn, minX, minY, maxX, maxY } = deskShape(mons);
   const box = $("desk-wrap").getBoundingClientRect();
   const scale = Math.min(box.width / (maxX - minX), box.height / (maxY - minY));
   const padX = (box.width - (maxX - minX) * scale) / 2;
@@ -1118,14 +1133,19 @@ function pathKey(path) {
   return p;
 }
 
-/** Every picture path the settings use now. */
-function picturesInUse() {
+/** Every picture path these settings use. */
+function picturesOf(m) {
   const used = new Set();
-  if (model.image.trim()) used.add(pathKey(model.image));
-  for (const l of model.layouts) {
+  if (m.image.trim()) used.add(pathKey(m.image));
+  for (const l of m.layouts) {
     if (l.imageMode === "file" && l.image.trim()) used.add(pathKey(l.image));
   }
   return used;
+}
+
+/** Every picture path the settings use now. */
+function picturesInUse() {
+  return picturesOf(model);
 }
 
 async function loadLibrary() {
@@ -1251,7 +1271,8 @@ function choosePicture(path) {
 
 async function deletePicture(p, inUse) {
   const ask = `Delete ${p.name} from the library?`
-    + (inUse ? "\n\nYour settings use it, so pick another picture before saving." : "");
+    + (inUse ? "\n\nYour settings use it, so pick another picture before saving." : "")
+    + scenesUsing(p.path);
   if (!confirm(ask)) return;
   const r = await (await api("/api/library/delete", p.name)).json();
   thumbs.delete(p.name);
@@ -1370,7 +1391,8 @@ function renderPane() {
   const at = before.indexOf(tabbing ? changing : document.activeElement);
   const was = at < 0 ? 0 : before.length;
   pane.textContent = "";
-  const build = { widgets: paneWidgets, background: paneBackground, channels: paneChannels,
+  const build = { widgets: paneWidgets, background: paneBackground, scenes: paneScenes,
+    channels: paneChannels,
     discord: paneDiscord, general: paneGeneral }[tab];
   pane.append(...build().flat().filter(Boolean));
   pane.scrollTop = scroll;
@@ -1549,11 +1571,13 @@ function fillPreview(box) {
 
 /** Puts newly drawn previews in the side panel and the gallery. */
 function showPreviews() {
+  if (tab === "scenes") renderPane();
   for (const box of document.querySelectorAll("[data-preview]")) fillPreview(box);
 }
 
 /** Puts pictures that have loaded in the Background tab. */
 function showPickedPictures() {
+  if (tab === "scenes") renderPane();
   for (const box of document.querySelectorAll("[data-picture]")) {
     const pic = pictures[box.dataset.picture];
     box.replaceChildren(!box.dataset.picture ? "No picture" : pic === "failed" ? "Can't open it"
@@ -2250,6 +2274,254 @@ function paneGeneral() {
   ];
 }
 
+// ---- Scenes tab ----
+
+/** The saved scenes: { name, toml, config, model } each, the name of the
+ *  one switched to last, their file's stamp, and why they can't be read. */
+let scenes = { list: [], current: null, stamp: "none", error: "" };
+/** The name typed for a new scene. */
+let sceneName = "";
+/** The scene picked while what's on now isn't saved: it asks first. */
+let waitingScene = null;
+/** Longest scene name. */
+const SCENE_NAME_MAX = 60;
+
+/** Only what a scene keeps: not what belongs to the PC or its owner, and
+ *  never the Discord sign-in. */
+function sceneToml(m) {
+  return toToml({ ...m, performance: "smooth", channels: [], discordOn: false,
+    youtube: { link: "", tv: m.youtube.tv },
+    network: { seconds: m.network.seconds, max_mbps: null } });
+}
+
+/** The settings `m`, looking as `scene` does. */
+function withScene(m, scene) {
+  const look = JSON.parse(JSON.stringify(scene.model));
+  return { ...look, performance: m.performance, channels: m.channels,
+    discordOn: m.discordOn, discord: m.discord,
+    youtube: { link: m.youtube.link, tv: look.youtube.tv },
+    network: { seconds: look.network.seconds, max_mbps: m.network.max_mbps } };
+}
+
+/** Takes in what the app says the scenes are. */
+function takeScenes(res) {
+  if (!res.ok) throw new Error(res.error);
+  scenes = { current: res.current, stamp: res.stamp, error: "",
+    list: res.scenes.map((s) => ({ ...s, model: fromConfig(s.config) })) };
+}
+
+async function loadScenes() {
+  try {
+    takeScenes(await (await api("/api/scenes")).json());
+  } catch (e) {
+    scenes = { list: [], current: null, stamp: "none", error: e.message };
+  }
+}
+
+/** Saves a new list of scenes. Returns whether it could. */
+async function saveScenes(list, current) {
+  const body = JSON.stringify({ current,
+    scenes: list.map(({ name, toml }) => ({ name, toml })) });
+  try {
+    takeScenes(await (await api("/api/scenes", body,
+      { "X-Wallflex-Stamp": scenes.stamp })).json());
+    renderPane();
+    return true;
+  } catch (e) {
+    banner("Scenes not saved: " + e.message);
+    return false;
+  }
+}
+
+/** The scene that's just what's set up now, if there is one. */
+function sceneShown() {
+  const now = sceneToml(model);
+  return scenes.list.find((s) => sceneToml(s.model) === now);
+}
+
+/** The scene of this name, whatever its case. */
+function sceneNamed(name) {
+  return scenes.list.find((s) => s.name.toLowerCase() === String(name).toLowerCase());
+}
+
+/** Keeps what's set up now as the scene `name`, new or not. */
+async function keepScene(name) {
+  const old = sceneNamed(name);
+  const kept = { name: old ? old.name : name, toml: sceneToml(model) };
+  const list = old ? scenes.list.map((s) => (s === old ? kept : s)) : [...scenes.list, kept];
+  return saveScenes(list, kept.name);
+}
+
+async function addScene() {
+  const name = sceneName.trim();
+  if (!name) return;
+  if (sceneNamed(name) && !confirm(`Replace the scene ${sceneNamed(name).name}?`)) return;
+  if (!(await keepScene(name))) return;
+  sceneName = "";
+  waitingScene = null;
+  renderPane();
+}
+
+/** Switches the desktop to a scene, and saves. Asks first, unless `sure`,
+ *  if that would lose what's set up now. */
+async function switchScene(name, sure = false) {
+  const scene = sceneNamed(name);
+  if (!scene || saving) return;
+  if (!sure && !sceneShown()) {
+    waitingScene = scene.name;
+    renderPane();
+    return;
+  }
+  const before = scenes.current;
+  waitingScene = null;
+  record();
+  model = withScene(model, scene);
+  selected.widget = -1;
+  changed();
+  await save();
+  // It has said why, if it couldn't.
+  if (isDirty()) return;
+  await saveScenes(scenes.list, scene.name);
+  toast(`Switched to ${scene.name}.`, async () => {
+    step(true);
+    await save();
+    await saveScenes(scenes.list, before);
+  });
+}
+
+async function renameScene(scene) {
+  const name = (prompt("Name for this scene:", scene.name) || "").trim()
+    .slice(0, SCENE_NAME_MAX);
+  if (!name || name === scene.name) return;
+  const taken = sceneNamed(name);
+  if (taken && taken !== scene) {
+    banner(`There's already a scene called ${taken.name}.`, "warn");
+    return;
+  }
+  await saveScenes(scenes.list.map((s) => (s === scene ? { ...s, name } : s)),
+    scenes.current === scene.name ? name : scenes.current);
+}
+
+async function deleteScene(scene) {
+  if (!confirm(`Delete the scene ${scene.name}? What's on the desktop stays as it is.`)) return;
+  await saveScenes(scenes.list.filter((s) => s !== scene), scenes.current);
+}
+
+/** Says which scenes use the picture at `path`, before it's deleted. */
+function scenesUsing(path) {
+  const names = scenes.list.filter((s) => picturesOf(s.model).has(pathKey(path)))
+    .map((s) => s.name);
+  return names.length ? `\n\nThese scenes use it: ${names.join(", ")}.` : "";
+}
+
+/** Runs `draw` as if `m` were the settings. */
+function drawnAs(m, draw) {
+  const now = model;
+  model = m;
+  try { return draw(); } finally { model = now; }
+}
+
+/** How big a scene's picture may be, in pixels. */
+const MINI_WIDTH = 362, MINI_HEIGHT = 230;
+
+/** A small picture of the monitors as `m` sets them up. */
+function miniDesk(m) {
+  const mons = info.monitors;
+  if (!mons.length) return null;
+  const { drawn, minX, minY, maxX, maxY } = deskShape(mons);
+  const scale = Math.min(MINI_WIDTH / (maxX - minX), MINI_HEIGHT / (maxY - minY));
+  const padX = (MINI_WIDTH - (maxX - minX) * scale) / 2;
+  const at = (r) => `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`;
+  return drawnAs(m, () => {
+    const views = pictureViews();
+    return el("div", { class: "mini", style: `height:${(maxY - minY) * scale}px` },
+      mons.map((mon, mi) => {
+        const ms = scale * drawn[mi].f;
+        const small = (r) => at({ left: r.left * ms, top: r.top * ms,
+          width: r.width * ms, height: r.height * ms });
+        const li = layoutOf(mon), back = backdropOf(li), pv = views[mi];
+        if (pv) loadPicture(pv.image);
+        const pic = pv && pictures[pv.image];
+        const layout = m.layouts[li];
+        return el("span", { style: at({
+          left: padX + (drawn[mi].left - minX) * scale, top: (drawn[mi].top - minY) * scale,
+          width: (mon.rect.right - mon.rect.left) * ms,
+          height: (mon.rect.bottom - mon.rect.top) * ms,
+        }) + `;background:${back.transparent ? "#333940" : back.color}` },
+        pic?.url && el("img", { src: pic.url, alt: "",
+          style: small(placePicture(pv, pic.w, pic.h, mon)) }),
+        (layout ? layout.widgets : []).map((w) => {
+          const img = images[imageName(w)];
+          const r = placeWidget(mon, layout, w);
+          return img && el("img", { src: img.url, alt: "", style: small({ ...r,
+            left: r.left - mon.rect.left, top: r.top - mon.rect.top }) });
+        }));
+      }));
+  });
+}
+
+/** Asks what to do with a setup that switching would lose. */
+function sceneQuestion() {
+  const now = sceneNamed(scenes.current ?? "");
+  return el("div", { class: "callout" },
+    `What's set up now isn't saved in a scene, so switching to ${waitingScene} would lose it.`,
+    el("div", {},
+      now && el("button", { class: "primary", onclick: async () => {
+        const to = waitingScene;
+        if (await keepScene(now.name)) switchScene(to, true);
+      } }, now.name === waitingScene
+        ? `Keep it as ${now.name}`
+        : `Update ${now.name}, then switch`),
+      el("button", { onclick: () => switchScene(waitingScene, true) },
+        now?.name === waitingScene ? `Go back to ${now.name} as saved` : "Switch anyway"),
+      el("button", { onclick: () => { waitingScene = null; renderPane(); } }, "Cancel")),
+    el("p", {}, "Or name it below to keep it as a scene of its own."));
+}
+
+function sceneCard(scene, shown) {
+  const on = scene === shown;
+  const edited = !shown && scene.name === scenes.current;
+  return el("div", { class: "card scene" + (on ? " on" : "") },
+    miniDesk(scene.model),
+    el("div", { class: "title" }, el("h2", {}, scene.name),
+      on ? el("small", {}, isDirty() ? "Set up here, not saved" : "On now")
+        : edited && el("small", {}, "Changed since")),
+    el("div", { class: "wrap" },
+      el("button", { class: on ? "" : "primary", disabled: on,
+        onclick: () => switchScene(scene.name) }, edited ? "Go back to it" : "Switch to it"),
+      !on && el("button", { title: "Make this scene what's set up now", onclick: () => {
+        if (edited || confirm(`Replace ${scene.name} with what's set up now?`)) {
+          keepScene(scene.name);
+        }
+      } }, "Update"),
+      el("button", { onclick: () => renameScene(scene) }, "Rename"),
+      el("button", { onclick: () => deleteScene(scene) }, "Delete")));
+}
+
+function paneScenes() {
+  if (scenes.error) {
+    return [el("h2", {}, "Scenes"), el("p", {}, "The scenes can't be read: " + scenes.error)];
+  }
+  const shown = sceneShown();
+  if (waitingScene && (shown || !sceneNamed(waitingScene))) waitingScene = null;
+  const add = el("button", { class: "primary", disabled: !sceneName.trim(), onclick: addScene },
+    "Save scene");
+  return [
+    el("h2", {}, "Scenes"),
+    el("p", {}, "A scene keeps every monitor's widgets, looks and backgrounds. Switching shows "
+      + "on the desktop straight away. Channels, Discord and General settings stay the same."),
+    waitingScene && sceneQuestion(),
+    ...scenes.list.map((s) => sceneCard(s, shown)),
+    el("h2", {}, "Save what's set up now"),
+    el("div", { class: "row" },
+      el("input", { type: "text", class: "grow", placeholder: "Name, such as Vintage office",
+        ariaLabel: "Name for the new scene", maxLength: SCENE_NAME_MAX, value: sceneName,
+        oninput: (e) => { sceneName = e.target.value; add.disabled = !sceneName.trim(); },
+        onkeydown: (e) => { if (e.key === "Enter") addScene(); } }),
+      add),
+  ];
+}
+
 function clamp(v, lo, hi, fallback) {
   return Number.isFinite(v) ? Math.min(Math.max(v, lo), hi) : fallback;
 }
@@ -2338,9 +2610,8 @@ function step(back) {
 let toastTimer = 0;
 
 /** Says what just happened, with a button to undo it. */
-function toast(text) {
-  $("toast").replaceChildren(text,
-    el("button", { class: "link", onclick: () => step(true) }, "Undo"));
+function toast(text, undo = () => step(true)) {
+  $("toast").replaceChildren(text, el("button", { class: "link", onclick: undo }, "Undo"));
   $("toast").classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, TOAST_MS);
@@ -2502,6 +2773,7 @@ async function load() {
   const [state, inf] = await Promise.all([
     (await api("/api/state")).json(),
     (await api("/api/info")).json(),
+    loadScenes(),
   ]);
   if (state.fatal) {
     banner(state.fatal);
