@@ -6,10 +6,12 @@
 //! ever drawn over the video. The app acts on the clicks; this only
 //! draws.
 
+/// The list of channels to pick from.
+pub(super) mod guide;
 /// The buttons' icons.
 mod icons;
 /// Turning the TV on and off.
-mod power;
+pub(super) mod power;
 /// Dragging the dials, and what moves when they're turned.
 mod tuning;
 
@@ -27,7 +29,7 @@ use crate::canvas::{Area, Paint};
 use crate::color::Rgb;
 use crate::deck::{Button, Controls, Stop, Wind};
 use crate::image::Image;
-use crate::logo::Card;
+use crate::logo::{Card, Logo};
 use crate::player::{Command, Track, VOLUME_MAX};
 use crate::skin::Spot;
 use crate::source::{Channel, Place, Source, Tuned};
@@ -83,6 +85,13 @@ const SWEEP: f64 = 135.0;
 const OFF_CHANNEL: f64 = -165.0;
 /// A dial's pointer: from and to, as shares of the dial's radius.
 const POINTER: (f64, f64) = (0.12, 0.38);
+/// The middle of a dial, which is a button, as a share of its radius: the
+/// channel dial's opens the guide, the volume dial's mutes.
+const CAP: f64 = 0.45;
+/// How solid the light on it is under the pointer.
+const CAP_LIGHT: f64 = 0.3;
+/// The volume that unmuting goes to when the dial was turned to nothing.
+const UNMUTED: u8 = 25;
 /// The pointer's width, as a share of the dial's radius.
 const POINTER_WIDTH: f64 = 0.1;
 /// The pointer's colour, at rest and under the mouse.
@@ -147,8 +156,9 @@ enum Video {
     Open,
 }
 
-/// Whether the player is on `YouTube`'s own website, to choose a video.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Whether the player is on one of `YouTube`'s own websites, to choose
+/// what to watch.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 enum Shelf {
     /// It isn't, or it went straight to one video.
     #[default]
@@ -157,6 +167,10 @@ enum Shelf {
     Open,
     /// A video chosen there is playing.
     Picked,
+    /// `YouTube` TV's streams are showing.
+    Streams,
+    /// One of them, at this address, is playing.
+    Stream(String),
 }
 
 /// What the button for `action` does, in words.
@@ -169,6 +183,8 @@ fn name(action: &Action) -> Option<&'static str> {
         Action::YoutubeClose => "STOP",
         Action::YoutubeSignIn => "SIGN IN",
         Action::YoutubeMirror => "MIRROR ALL TVS",
+        Action::YoutubeGuide => "CHANNEL GUIDE",
+        Action::YoutubeMute => "MUTE",
         _ => return None,
     })
 }
@@ -212,6 +228,8 @@ pub struct YoutubeUi {
     volume: u8,
     /// Its own volume meanwhile.
     own_volume: Option<u8>,
+    /// While it's muted, which leaves `volume` at 0: what it was.
+    unmuted: Option<u8>,
     /// Whether it shows the same as another.
     link: Link,
     /// What it was set to before it was set to show the same, and whether
@@ -273,12 +291,23 @@ impl YoutubeUi {
     /// else is on now.
     pub fn arrive(&mut self, place: Place) -> bool {
         let next = match place {
-            Place::Shelf => {
-                self.shelf = Shelf::Open;
-                return false;
-            }
-            Place::Video(next) => next,
+            Place::Video(next) => return self.arrive_at(next),
+            Place::Shelf => Shelf::Open,
+            Place::Streams => Shelf::Streams,
+            Place::Stream(address) => Shelf::Stream(address),
         };
+        if !matches!(next, Shelf::Stream(_)) {
+            self.forget_track();
+        }
+        // The channel stays what it was: next time, it starts with the
+        // choice again.
+        self.shelf = next;
+        false
+    }
+
+    /// The player's website went to the page of the video `next`. Returns
+    /// whether that's something else than what was on.
+    fn arrive_at(&mut self, next: Source) -> bool {
         if self.shelf == Shelf::Open {
             self.shelf = Shelf::Picked;
         }
@@ -306,6 +335,7 @@ impl YoutubeUi {
     /// Sets what plays, the volume and whether it's on.
     pub fn set_tuned(&mut self, tuned: &Tuned) {
         self.volume = tuned.volume;
+        self.unmuted = None;
         self.own_volume = None;
         self.power = Power::settled(tuned.off);
         self.set_source(tuned.source.clone());
@@ -316,7 +346,8 @@ impl YoutubeUi {
     pub fn tuned(&self) -> Tuned {
         Tuned {
             source: self.source.clone(),
-            volume: self.own_volume.unwrap_or(self.volume),
+            // It isn't muted any more next time.
+            volume: self.own_volume.or(self.unmuted).unwrap_or(self.volume),
             off: self.power.is_off(),
         }
     }
@@ -358,16 +389,20 @@ impl YoutubeUi {
         self.source = other.source.replace(Source::Mirror);
         self.before = (None, false);
         self.own_volume = None;
+        self.unmuted = other.unmuted;
         self.track = other.track;
         self.paused = other.paused;
-        self.shelf = other.shelf;
+        self.shelf = std::mem::take(&mut other.shelf);
         other.set_playing(false);
     }
 
     /// Shows the same as `leader`, volume included.
     pub fn follow(&mut self, leader: &Self) {
         self.link = Link::Follows(leader.source.clone());
-        self.own_volume.get_or_insert(self.volume);
+        if self.own_volume.is_none() {
+            let own = self.unmuted.take().unwrap_or(self.volume);
+            self.own_volume = Some(own);
+        }
         self.volume = leader.volume;
     }
 
@@ -381,7 +416,25 @@ impl YoutubeUi {
 
     /// Sets the volume, as the other TV that shows the same was.
     pub fn share_volume(&mut self, volume: u8) {
-        self.volume = volume;
+        self.change_volume(volume);
+    }
+
+    /// Changes the volume, which unmutes it. Returns whether it's new.
+    fn change_volume(&mut self, volume: u8) -> bool {
+        if volume > 0 {
+            self.unmuted = None;
+        }
+        std::mem::replace(&mut self.volume, volume) != volume
+    }
+
+    /// Mutes it, or goes back to the volume it had.
+    pub fn switch_mute(&mut self) {
+        if self.volume > 0 {
+            self.unmuted = Some(self.volume);
+            self.volume = 0;
+        } else {
+            self.volume = self.unmuted.take().unwrap_or(UNMUTED);
+        }
     }
 
     /// What's on its screen: another TV's, if it shows the same.
@@ -395,8 +448,23 @@ impl YoutubeUi {
     /// The address the TVs that mirror it are to show. While a video is
     /// being chosen, only the TV it's chosen on shows that.
     pub fn mirrored_address(&self) -> Option<String> {
-        let shows = self.is_playing() && self.shelf != Shelf::Open;
-        self.source.as_ref().filter(|_| shows).map(Source::play_url)
+        if !self.is_playing() || self.is_choosing() {
+            return None;
+        }
+        if let Shelf::Stream(address) = &self.shelf {
+            return Some(address.clone());
+        }
+        self.source.as_ref().map(Source::play_url)
+    }
+
+    /// Whether what to watch is still to be chosen.
+    fn is_choosing(&self) -> bool {
+        matches!(self.shelf, Shelf::Open | Shelf::Streams)
+    }
+
+    /// Whether going back is to its channel's own choice of streams.
+    pub fn is_on_stream(&self) -> bool {
+        matches!(self.shelf, Shelf::Stream(_))
     }
 
     /// Its power; one without a power button is always on.
@@ -477,8 +545,7 @@ impl YoutubeUi {
 
     /// What it's doing, as the players' buttons show it.
     pub fn running(&self) -> Running {
-        let plays =
-            self.is_playing() && self.shelf != Shelf::Open && !self.paused;
+        let plays = self.is_playing() && !self.is_choosing() && !self.paused;
         Running {
             plays: plays || (self.is_waiting() && !self.is_off()),
             winding: self.winding,
@@ -492,7 +559,7 @@ impl YoutubeUi {
 
     /// Rewinds, or goes `forward`, as `wind` says.
     fn wind(&mut self, forward: bool, wind: Wind) -> Press {
-        if !self.is_playing() || self.shelf == Shelf::Open {
+        if !self.is_playing() || self.is_choosing() {
             return Press::Nothing;
         }
         let way = if forward { 1 } else { -1 };
@@ -537,7 +604,7 @@ impl YoutubeUi {
         } else if !self.is_ready() {
             // It plays once it's on.
             Press::Nothing
-        } else if !self.is_playing() || self.shelf == Shelf::Open {
+        } else if !self.is_playing() || self.is_choosing() {
             Press::Play
         } else if self.paused || self.winding != 0 {
             self.winding = 0;
@@ -553,7 +620,7 @@ impl YoutubeUi {
     /// Stops what's on, as `stop` says.
     fn stop(&mut self, stop: Stop) -> Press {
         // There's only something to pause once it has started.
-        let started = self.is_playing() && self.shelf != Shelf::Open;
+        let started = self.is_playing() && !self.is_choosing();
         if stop == Stop::Close || !started {
             return Press::Stop;
         }
@@ -587,8 +654,7 @@ impl YoutubeUi {
     /// The volume was changed on the website itself. Returns whether it's
     /// new.
     pub fn set_volume(&mut self, percent: u8) -> bool {
-        let volume = percent.min(VOLUME_MAX);
-        std::mem::replace(&mut self.volume, volume) != volume
+        self.change_volume(percent.min(VOLUME_MAX))
     }
 
     /// Whether a video is open.
@@ -642,7 +708,7 @@ impl YoutubeUi {
                 let share = |v: u8| f64::from(v) / f64::from(VOLUME_MAX);
                 let volume = nearest(steps, turned, share);
                 let volume = volume.unwrap_or(self.volume);
-                std::mem::replace(&mut self.volume, volume) != volume
+                self.change_volume(volume)
             }
             Knob::Channel => {
                 let count = self.channels.len();
@@ -736,13 +802,12 @@ impl YoutubeUi {
         match knob {
             Knob::Volume => {
                 let by = VOLUME_STEP.saturating_mul(steps);
-                let volume = match turn {
-                    Turn::Down => self.volume.saturating_sub(by),
-                    Turn::Up => self.volume.saturating_add(by).min(VOLUME_MAX),
-                };
-                let changed = volume != self.volume;
-                self.volume = volume;
-                changed
+                // Muted, it carries on from what it was.
+                let from = self.unmuted.unwrap_or(self.volume);
+                self.change_volume(match turn {
+                    Turn::Down => from.saturating_sub(by),
+                    Turn::Up => from.saturating_add(by).min(VOLUME_MAX),
+                })
             }
             Knob::Channel => {
                 // One channel at a time, however fast it's turned: each
@@ -770,7 +835,7 @@ impl YoutubeUi {
     fn tuned_channel(&self) -> Option<usize> {
         let is_on = |c: &Channel| Some(&c.source) == self.source.as_ref();
         let own = self.channels.iter().position(is_on);
-        if self.shelf != Shelf::None {
+        if matches!(self.shelf, Shelf::Open | Shelf::Picked) {
             return self.youtube_channel().or(own);
         }
         let is_video = matches!(self.source, Some(Source::Youtube(_)));
@@ -1061,26 +1126,7 @@ impl YoutubeUi {
             let (color, alpha) = (Rgb::BLACK, LOGO_BACKING * alpha);
             pen.fill(widescreen(video), Paint { color, alpha });
         }
-        let (x, y) = middle(video);
-        for part in logo.parts() {
-            let corners: Vec<_> = part
-                .points
-                .into_iter()
-                .map(|(right, down)| (x + right * LOGO, y + down * LOGO))
-                .collect();
-            let (red, green, blue) = part.color;
-            let color = Rgb {
-                r: red,
-                g: green,
-                b: blue,
-            };
-            pen.polygon(&corners, Paint { color, alpha });
-        }
-        if let Some(letter) = logo.letter() {
-            let size = LOGO * LOGO_LETTER;
-            let at = (x, y + size * CAP_HALF);
-            pen.text(at, size, alpha, Align::Center, &letter.to_string());
-        }
+        draw_mark(pen, logo, middle(video), LOGO, alpha);
     }
 
     /// How far a dial is turned, in degrees clockwise from straight up.
@@ -1135,6 +1181,19 @@ impl YoutubeUi {
         let right = Area { x0: x, ..whole };
         pen.hit(left, Action::YoutubeTurn(knob, Turn::Down));
         pen.hit(right, Action::YoutubeTurn(knob, Turn::Up));
+        // On top of the halves.
+        let cap = Spot {
+            radius: dial.radius * CAP,
+            ..dial
+        };
+        let action = match knob {
+            Knob::Channel => Action::YoutubeGuide,
+            Knob::Volume => Action::YoutubeMute,
+        };
+        if self.hover.as_ref() == Some(&action) {
+            pen.circle(cap.centre, cap.radius, INK, CAP_LIGHT);
+        }
+        pen.hit(square(cap), action);
     }
 
     /// The current video's still picture, once it's here.
@@ -1172,7 +1231,7 @@ impl YoutubeUi {
             left.push((Icon::Mirror, Action::YoutubeMirror));
         }
         // Last, so the others stay put when it comes and goes.
-        if self.shelf == Shelf::Picked {
+        if matches!(self.shelf, Shelf::Picked | Shelf::Stream(_)) {
             left.push((Icon::Back, Action::YoutubeBack));
         }
         for (icon, action) in left {
@@ -1227,11 +1286,15 @@ impl YoutubeUi {
         {
             return Some("STOP MIRRORING".to_owned());
         }
+        if self.volume == 0 && self.hover == Some(Action::YoutubeMute) {
+            return Some("UNMUTE".to_owned());
+        }
         if let Some(name) = self.hover.as_ref().and_then(name) {
             return Some(name.to_owned());
         }
         let Some(Action::YoutubeTurn(knob, turn)) = self.hover else {
-            return self.station();
+            let muted = self.unmuted.map(|_| "MUTED".to_owned());
+            return muted.or_else(|| self.station());
         };
         let text = match knob {
             Knob::Volume => format!("VOLUME {}", self.volume),
@@ -1366,6 +1429,35 @@ fn square(dial: Spot) -> Area {
         y0: y - dial.radius,
         x1: x + dial.radius,
         y1: y + dial.radius,
+    }
+}
+
+/// Draws `logo`, `size` units from its middle to each side.
+fn draw_mark(
+    pen: &mut Pen<'_, '_>,
+    logo: Logo,
+    (x, y): (f64, f64),
+    size: f64,
+    alpha: f64,
+) {
+    for part in logo.parts() {
+        let corners: Vec<_> = part
+            .points
+            .into_iter()
+            .map(|(right, down)| (x + right * size, y + down * size))
+            .collect();
+        let (red, green, blue) = part.color;
+        let color = Rgb {
+            r: red,
+            g: green,
+            b: blue,
+        };
+        pen.polygon(&corners, Paint { color, alpha });
+    }
+    if let Some(letter) = logo.letter() {
+        let size = size * LOGO_LETTER;
+        let at = (x, y + size * CAP_HALF);
+        pen.text(at, size, alpha, Align::Center, &letter.to_string());
     }
 }
 
@@ -1592,6 +1684,80 @@ mod tests {
         );
         dashboard.tvs.at_mut(0).set_playing(false);
         assert!(!has_back(&dashboard));
+    }
+
+    #[test]
+    fn a_stream_is_chosen_first() {
+        let place = |path: &str| {
+            Place::of(&format!("https://tv.youtube.com/{path}")).unwrap()
+        };
+        let mut dashboard = Dashboard::default();
+        let has_back = |dashboard: &Dashboard| {
+            actions(dashboard).contains(&Action::YoutubeBack)
+        };
+        let front = Source::parse("https://tv.youtube.com/?a=b");
+        let tv = dashboard.tvs.at_mut(0);
+        let channel = |name: &str, link| Channel {
+            name: name.to_owned(),
+            source: Source::parse(link).unwrap(),
+        };
+        tv.set_channels(vec![
+            channel("YouTube", "https://www.youtube.com/"),
+            channel("Live", "https://tv.youtube.com/?a=b"),
+        ]);
+        tv.set_source(front.clone());
+        tv.set_playing(true);
+        assert!(!tv.arrive(place("")));
+        assert_eq!(tv.mirrored_address(), None, "nothing's chosen");
+        assert!(!tv.running().plays);
+        assert!(!has_back(&dashboard));
+        let tv = dashboard.tvs.at_mut(0);
+        tv.arrive(place("watch/abc"));
+        assert_eq!(tv.source(), front.as_ref(), "still that channel");
+        assert_eq!(tv.station().unwrap(), "CH 2 LIVE");
+        let address = "https://tv.youtube.com/watch/abc";
+        assert_eq!(tv.mirrored_address().as_deref(), Some(address));
+        assert!(tv.running().plays && tv.is_on_stream());
+        assert!(has_back(&dashboard));
+        dashboard.tvs.at_mut(0).arrive(place("live"));
+        assert!(!has_back(&dashboard));
+    }
+
+    #[test]
+    fn the_dials_middles_are_buttons() {
+        let dashboard = in_a_tv(0);
+        let (_, whole) = render(&dashboard);
+        let spec = tv::load(&Choice::named("vintage")).unwrap().spec;
+        let (channel, volume) = spec.dials(400);
+        for (dial, action) in [
+            (channel, Action::YoutubeGuide),
+            (volume, Action::YoutubeMute),
+        ] {
+            let (x, y) = dial.unwrap().centre;
+            let on_top = whole.hits.iter().rev().find(|hit| {
+                let a = hit.area;
+                (a.x0..a.x1).contains(&x) && (a.y0..a.y1).contains(&y)
+            });
+            assert_eq!(on_top.unwrap().action, action);
+        }
+    }
+
+    #[test]
+    fn muting_keeps_the_volume() {
+        let mut dashboard = in_a_tv(0);
+        let tv = dashboard.tvs.at_mut(0);
+        tv.set_volume(60);
+        tv.switch_mute();
+        assert_eq!((tv.volume(), tv.tuned().volume), (0, 60));
+        assert_eq!(tv.row_text().unwrap(), "MUTED");
+        tv.switch_mute();
+        assert_eq!(tv.volume(), 60);
+        tv.switch_mute();
+        assert!(tv.turn(Knob::Volume, Turn::Up, 1), "unmutes it");
+        assert_eq!((tv.volume(), tv.unmuted), (65, None));
+        tv.set_volume(0);
+        tv.switch_mute();
+        assert_eq!(tv.volume(), super::UNMUTED);
     }
 
     #[test]

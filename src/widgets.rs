@@ -16,6 +16,7 @@ mod meter;
 mod motion;
 mod pane;
 mod projector;
+mod screens;
 mod settings;
 mod turning;
 mod tvs;
@@ -37,6 +38,10 @@ pub enum Hold {
     Record(u8),
 }
 
+pub use youtube::guide::{
+    Guide, PAPER as GUIDE_PAPER, Spot as GuideSpot, VIDEO as VIDEO_UNITS,
+};
+use youtube::power::{Power, draw_tube};
 pub use youtube::{
     DEFAULT_WIDTH as YOUTUBE_DEFAULT_WIDTH, Knob, Press, Turn,
     WIDTH_RANGE as YOUTUBE_WIDTH_RANGE,
@@ -264,8 +269,9 @@ pub struct Label {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Widget {
     /// Everything below in one block: CPU and network side by side,
-    /// the GPU rings under them, then RAM and SSD temperatures.
-    Panel,
+    /// the GPU rings under them, then RAM and SSD temperatures. The number
+    /// tells the ones on the desktop apart, from 0.
+    Panel(u8),
     /// CPU thread columns.
     Cpu,
     /// Network graph.
@@ -304,6 +310,78 @@ impl Widget {
             Self::Pane(content) => content.widget(),
             bare => bare,
         }
+    }
+}
+
+/// How big a monitor's lamp's glow is, as a share of the lamp.
+const LAMP_GLOW: f64 = 2.6;
+/// How strong the glow is, at its widest and closer in.
+const LAMP_GLOW_ALPHA: f64 = 0.14;
+/// The lamp's colours: lit, and its bright middle.
+const LAMP_COLORS: (Rgb, Rgb) = (
+    Rgb {
+        r: 0x5C,
+        g: 0xD6,
+        b: 0x3A,
+    },
+    Rgb {
+        r: 0xD9,
+        g: 0xFF,
+        b: 0xC9,
+    },
+);
+/// The size of that middle, as a share of the lamp.
+const LAMP_MIDDLE: f64 = 0.45;
+/// How much darker a monitor's button is while it's pressed, and lighter
+/// under the pointer.
+const KEY_SHADES: (f64, f64) = (0.3, 0.2);
+/// The button's edge, which stays as it is, in units.
+const KEY_EDGE: f64 = 1.2;
+
+/// Where the panel's picture is on a monitor round one `height` tall.
+fn panel_screen(spec: &crate::crt::Spec, height: f64) -> Area {
+    let (x0, y0) = spec.spot();
+    Area {
+        x0,
+        y0,
+        x1: x0 + PANEL_W,
+        y1: y0 + height,
+    }
+}
+
+/// Draws what `power` changes on a monitor's case, round a panel `height`
+/// tall: its lamp, and its button, which the mouse may be over (`pointed`).
+fn draw_power(
+    pen: &mut Pen<'_, '_>,
+    spec: &crate::crt::Spec,
+    height: f64,
+    power: Power,
+    pointed: bool,
+) {
+    if let Some(lamp) = spec.lamp(height).filter(|_| !power.is_off()) {
+        let (lit, bright) = LAMP_COLORS;
+        let (at, radius) = (lamp.centre, lamp.radius);
+        let halfway = f64::midpoint(1.0, LAMP_GLOW);
+        pen.circle(at, radius * LAMP_GLOW, lit, LAMP_GLOW_ALPHA);
+        pen.circle(at, radius * halfway, lit, LAMP_GLOW_ALPHA);
+        pen.circle(at, radius, lit, 1.0);
+        pen.circle(at, radius * LAMP_MIDDLE, bright, 1.0);
+    }
+    let shade = if power.is_pressed() {
+        Some((Rgb::BLACK, KEY_SHADES.0))
+    } else {
+        pointed.then_some((INK, KEY_SHADES.1))
+    };
+    if let Some(key) = spec.power(height)
+        && let Some((color, alpha)) = shade
+    {
+        let face = Area {
+            x0: key.x0 + KEY_EDGE,
+            y0: key.y0 + KEY_EDGE,
+            x1: key.x1 - KEY_EDGE,
+            y1: key.y1 - KEY_EDGE,
+        };
+        pen.fill(face, Paint { color, alpha });
     }
 }
 
@@ -423,6 +501,8 @@ pub struct Dashboard {
     time_before: Time,
     /// The monitor the panel is shown on, if any.
     monitor: Option<crate::crt::Monitor>,
+    /// Whether the monitor round each panel is on.
+    pub screens: screens::Screens,
     /// The `YouTube` widget's state.
     pub tvs: tvs::Tvs,
     /// The TV on the monitor of each record and tape player, by the
@@ -787,6 +867,72 @@ impl Dashboard {
         self.monitor = monitor;
     }
 
+    /// The power of the monitor round panel number `at`; without a button
+    /// it's always on.
+    fn panel_power(&self, at: u8) -> Power {
+        let switch = self.monitor.as_ref().is_some_and(|m| m.spec.has_power());
+        if switch {
+            self.screens.at(at)
+        } else {
+            Power::default()
+        }
+    }
+
+    /// Whether readings show on `widget`: not on a panel whose monitor is
+    /// off, or on its way on or off.
+    pub fn shows_data(&self, widget: Widget) -> bool {
+        match widget {
+            Widget::Panel(at) => self.panel_power(at).is_ready(),
+            _ => true,
+        }
+    }
+
+    /// The button of `widget`'s monitor, if it has one, which changes with
+    /// the pointer.
+    pub fn panel_key_area(&self, widget: Widget) -> Option<Area> {
+        let height = self.panel_layout().height;
+        let monitor = self.monitor.as_ref().filter(|_| height > 0.0)?;
+        matches!(widget, Widget::Panel(_))
+            .then(|| monitor.spec.power(height))?
+    }
+
+    /// What changes while `widget`'s monitor turns on or off.
+    pub fn panel_power_areas(&self, widget: Widget) -> Vec<Area> {
+        let Widget::Panel(at) = widget else {
+            return Vec::new();
+        };
+        let height = self.panel_layout().height;
+        let monitor = self.monitor.as_ref().filter(|_| height > 0.0);
+        let Some(spec) = monitor.map(|monitor| &monitor.spec) else {
+            return Vec::new();
+        };
+        if !self.panel_power(at).is_moving() {
+            return Vec::new();
+        }
+        let lamp = spec.lamp(height).map(|lamp| {
+            let ((x, y), r) = (lamp.centre, lamp.radius * LAMP_GLOW);
+            Area {
+                x0: x - r,
+                y0: y - r,
+                x1: x + r,
+                y1: y + r,
+            }
+        });
+        let screen = panel_screen(spec, height);
+        [Some(screen), spec.power(height), lamp]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    /// Moves the TVs and monitors that are turning on or off along by
+    /// `elapsed`. Returns whether there's more.
+    pub fn advance_power(&mut self, elapsed: Duration) -> bool {
+        let tvs = self.tvs.advance_power(elapsed);
+        let screens = self.screens.advance(elapsed);
+        tvs || screens
+    }
+
     /// `areas` of the panel where they are in its widget, which may have
     /// a monitor round it.
     fn on_monitor(&self, areas: Vec<Area>) -> Vec<Area> {
@@ -955,8 +1101,11 @@ impl Dashboard {
     /// changes, in its own units.
     pub fn quick_areas(&self, widget: Widget) -> Vec<Area> {
         let (cpu, net) = (cpu_block_area(), net_block_area());
+        if !self.shows_data(widget) {
+            return Vec::new();
+        }
         match widget {
-            Widget::Panel => {
+            Widget::Panel(_) => {
                 let layout = self.panel_layout();
                 let mut areas = Vec::new();
                 areas.extend(layout.cpu.map(|x| shift_x(cpu, x)));
@@ -989,7 +1138,8 @@ impl Dashboard {
         let (fast, net, slow) = self.stepped;
         let mut areas = Vec::new();
         match widget {
-            Widget::Panel => {
+            Widget::Panel(_) if !self.shows_data(widget) => {}
+            Widget::Panel(_) => {
                 let layout = self.panel_layout();
                 if fast {
                     areas.extend(
@@ -1040,7 +1190,7 @@ impl Dashboard {
     /// show, such as a GPU that isn't there.
     pub fn size(&self, widget: Widget) -> (f64, f64) {
         match widget {
-            Widget::Panel => {
+            Widget::Panel(_) => {
                 let layout = self.panel_layout();
                 match &self.monitor {
                     _ if layout.height <= 0.0 => (0.0, 0.0),
@@ -1094,7 +1244,7 @@ impl Dashboard {
         match widget.bare() {
             // Nothing's on two panes.
             Widget::Pane(_) => {}
-            Widget::Panel => self.draw_panel(&mut pen),
+            Widget::Panel(at) => self.draw_panel(&mut pen, at),
             Widget::Cpu => self.draw_cpu(&mut pen),
             Widget::Network => self.draw_net(&mut pen),
             Widget::Gpus => self.draw_gpus(&mut pen),
@@ -1162,8 +1312,15 @@ impl Dashboard {
     /// and settings widgets' highlights (the `YouTube` widget has its own). Returns
     /// whether they need repainting.
     pub fn set_hover(&mut self, hover: Option<Action>) -> bool {
-        let opens =
-            |a: &Action| matches!(a, Action::OpenGuides | Action::OpenSettings);
+        let opens = |a: &Action| {
+            matches!(
+                a,
+                Action::OpenGuides
+                    | Action::OpenSettings
+                    | Action::Camera
+                    | Action::PanelPower(_)
+            )
+        };
         let pointed = hover.clone().filter(opens);
         let opener_changed = pointed != self.pointed;
         self.pointed = pointed;
@@ -1239,11 +1396,22 @@ impl Dashboard {
     /// repaints the panel's moving parts one at a time, and drawing the
     /// whole panel (the graph's curves, every GPU's text) for each was
     /// most of what animation cost.
-    fn draw_panel(&self, pen: &mut Pen<'_, '_>) {
+    fn draw_panel(&self, pen: &mut Pen<'_, '_>, at: u8) {
         let layout = self.panel_layout();
         let (left, top) = match &self.monitor {
             Some(monitor) if layout.height > 0.0 => {
                 pen.monitor(monitor, layout.height);
+                let power = self.panel_power(at);
+                let pointed = self.pointed == Some(Action::PanelPower(at));
+                draw_power(pen, &monitor.spec, layout.height, power, pointed);
+                if let Some(key) = monitor.spec.power(layout.height) {
+                    pen.hit(key, Action::PanelPower(at));
+                }
+                if !power.is_ready() {
+                    let screen = panel_screen(&monitor.spec, layout.height);
+                    draw_tube(pen, screen, None, power.gone());
+                    return;
+                }
                 monitor.spec.spot()
             }
             _ => (0.0, 0.0),
@@ -2624,7 +2792,7 @@ mod tests {
                 canvas.set_clip(x.clone(), y.clone());
                 canvas.fill(Rgb::BLACK);
                 let drawing = dashboard.draw(
-                    Widget::Panel,
+                    Widget::Panel(0),
                     &mut canvas,
                     SCALE,
                     Rgb::BLACK,
@@ -2641,7 +2809,7 @@ mod tests {
                 canvas.set_clip(x.clone(), y.clone());
                 canvas.fill(Rgb::BLACK);
                 let drawing = dashboard.draw(
-                    Widget::Panel,
+                    Widget::Panel(0),
                     &mut canvas,
                     SCALE,
                     Rgb::BLACK,
@@ -2720,22 +2888,65 @@ mod tests {
         let mut dashboard = Dashboard::default();
         dashboard.update(busy(1));
         let (plain, areas) = (
-            dashboard.size(Widget::Panel),
-            dashboard.quick_areas(Widget::Panel),
+            dashboard.size(Widget::Panel(0)),
+            dashboard.quick_areas(Widget::Panel(0)),
         );
         let choice = crate::skin::Choice::named("crt");
         let spec = crate::crt::load(&choice).unwrap().spec;
         let (x, y) = spec.spot();
         let images = Vec::new();
         dashboard.set_monitor(Some(crate::crt::Monitor { spec, images }));
-        let round = dashboard.size(Widget::Panel);
+        let round = dashboard.size(Widget::Panel(0));
         assert!(round.0 > plain.0 + x && round.1 > plain.1 + y);
-        let moved = dashboard.quick_areas(Widget::Panel);
+        let moved = dashboard.quick_areas(Widget::Panel(0));
         assert_eq!(moved.len(), areas.len());
         for (from, to) in areas.iter().zip(&moved) {
             assert!((to.x0 - from.x0 - x).abs() < 0.001);
             assert!((to.y1 - from.y1 - y).abs() < 0.001);
         }
+    }
+
+    #[test]
+    fn the_monitors_button_turns_the_panel_off() {
+        use super::Action;
+        use std::time::Duration;
+
+        let mut dashboard = Dashboard::default();
+        dashboard.update(busy(1));
+        let places = ["A", "B"].map(str::to_owned);
+        dashboard.screens.set_places(places.to_vec());
+        let choice = crate::skin::Choice::named("crt");
+        let spec = crate::crt::load(&choice).unwrap().spec;
+        let images = Vec::new();
+        dashboard.set_monitor(Some(crate::crt::Monitor { spec, images }));
+        let draw = |dashboard: &Dashboard, at| {
+            let (w, h) = dashboard.size(Widget::Panel(at));
+            assert!(w <= 700.0 && h <= 700.0);
+            let mut pixels = vec![0; 700 * 700];
+            let mut canvas = Canvas::new(700, 700, &mut pixels).unwrap();
+            canvas.fill(Rgb::BLACK);
+            let widget = Widget::Panel(at);
+            let drawn = dashboard.draw(widget, &mut canvas, 1.0, Rgb::BLACK);
+            (drawn.labels.len(), drawn.hits[0].action.clone(), pixels)
+        };
+        let on = draw(&dashboard, 1);
+        assert!(on.0 > 0);
+        assert_eq!(on.1, Action::PanelPower(1));
+        dashboard.screens.switch(1);
+        assert_eq!(dashboard.panel_power_areas(Widget::Panel(1)).len(), 3);
+        assert_eq!(dashboard.panel_power_areas(Widget::Panel(0)).len(), 0);
+        assert!(!dashboard.advance_power(Duration::MAX));
+        let off = draw(&dashboard, 1);
+        assert_eq!((off.0, off.1), (0, Action::PanelPower(1)));
+        assert!(
+            off.2.iter().all(|pixel| pixel.trailing_zeros() >= 24),
+            "dark"
+        );
+        assert_eq!(dashboard.quick_areas(Widget::Panel(1)).len(), 0);
+        assert_eq!(draw(&dashboard, 0).0, on.0, "the other stays on");
+        // A look without a button is always on.
+        dashboard.set_monitor(None);
+        assert!(dashboard.shows_data(Widget::Panel(1)));
     }
 
     #[test]
@@ -2771,7 +2982,7 @@ mod tests {
             dashboard.update(busy(step));
         }
         dashboard.settle();
-        clipped_repaints_match(&dashboard, Widget::Panel);
+        clipped_repaints_match(&dashboard, Widget::Panel(0));
         clipped_repaints_match(&dashboard, Widget::Pane(Content::Gpu(0)));
     }
 
@@ -2967,24 +3178,24 @@ mod tests {
         assert_eq!(dashboard.size(Widget::Gpu(3)), (0.0, 0.0), "no 4th GPU");
         // Three GPUs: two columns, two rows.
         assert_eq!(dashboard.size(Widget::Gpus), (432.5, 90.0 * 2.0 + 16.0));
-        let (panel_w, _) = dashboard.size(Widget::Panel);
+        let (panel_w, _) = dashboard.size(Widget::Panel(0));
         assert!((panel_w - 432.5).abs() < f64::EPSILON);
     }
 
     #[test]
     fn grows_a_row_per_two_gpus() {
         let mut dashboard = Dashboard::default();
-        let (_, empty) = dashboard.size(Widget::Panel);
+        let (_, empty) = dashboard.size(Widget::Panel(0));
         dashboard.update(Snapshot {
             gpus: vec![Gpu::default(), Gpu::default()],
             ..Snapshot::default()
         });
-        let (_, two) = dashboard.size(Widget::Panel);
+        let (_, two) = dashboard.size(Widget::Panel(0));
         dashboard.update(Snapshot {
             gpus: vec![Gpu::default(); 3],
             ..Snapshot::default()
         });
-        let (_, three) = dashboard.size(Widget::Panel);
+        let (_, three) = dashboard.size(Widget::Panel(0));
         assert!(two > empty);
         assert!(three > two);
     }
@@ -3007,12 +3218,12 @@ mod tests {
         });
         // 1440p scale; the widgets are about 623 x 380 pixels there.
         let scale = 1.44;
-        let (w, h) = dashboard.size(Widget::Panel);
+        let (w, h) = dashboard.size(Widget::Panel(0));
         assert!(w * scale < 700.0 && h * scale < 450.0);
         let mut buffer = vec![0_u32; 700 * 450];
         let labels = {
             let mut canvas = Canvas::new(700, 450, &mut buffer).unwrap();
-            dashboard.draw(Widget::Panel, &mut canvas, scale, Rgb::BLACK)
+            dashboard.draw(Widget::Panel(0), &mut canvas, scale, Rgb::BLACK)
         };
         let texts: Vec<&str> =
             labels.labels.iter().map(|l| l.text.as_str()).collect();
@@ -3036,19 +3247,19 @@ mod tests {
             gpus: vec![gpu("GTX 1070 Ti"), gpu("RTX 2080")],
             ..Snapshot::default()
         });
-        let (_, full) = dashboard.size(Widget::Panel);
+        let (_, full) = dashboard.size(Widget::Panel(0));
         dashboard.set_parts(Parts {
             cpu: false,
             network: false,
             gpus: Some(vec![1]),
             ..Parts::default()
         });
-        let (_, trimmed) = dashboard.size(Widget::Panel);
+        let (_, trimmed) = dashboard.size(Widget::Panel(0));
         assert!(trimmed < full / 2.0, "{trimmed} vs {full}");
         let mut buffer = vec![0_u32; 700 * 450];
         let drawing = {
             let mut canvas = Canvas::new(700, 450, &mut buffer).unwrap();
-            dashboard.draw(Widget::Panel, &mut canvas, 1.44, Rgb::BLACK)
+            dashboard.draw(Widget::Panel(0), &mut canvas, 1.44, Rgb::BLACK)
         };
         let texts: Vec<&str> =
             drawing.labels.iter().map(|l| l.text.as_str()).collect();

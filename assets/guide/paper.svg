@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="810" height="1350"
+  viewBox="0 0 540 900">
+  <!-- The channel guide of a vintage TV: a printed sheet held up by a
+       hand. Wallflex writes the channels on it (src/widgets/youtube/
+       guide.rs has the places). -->
+  <defs>
+    <linearGradient id="sheet" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f8efd8"/>
+      <stop offset="0.6" stop-color="#efe2c2"/>
+      <stop offset="1" stop-color="#dcc99e"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6b5327" stop-opacity="0"/>
+      <stop offset="0.48" stop-color="#6b5327" stop-opacity="0.16"/>
+      <stop offset="0.52" stop-color="#fffdf2" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#fffdf2" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="skin" gradientUnits="userSpaceOnUse"
+      x1="318" y1="600" x2="500" y2="700">
+      <stop offset="0" stop-color="#e9b992"/>
+      <stop offset="0.45" stop-color="#d9a078"/>
+      <stop offset="1" stop-color="#b67a55"/>
+    </linearGradient>
+    <linearGradient id="under" gradientUnits="userSpaceOnUse"
+      x1="0" y1="640" x2="0" y2="686">
+      <stop offset="0" stop-color="#4a2413" stop-opacity="0.65"/>
+      <stop offset="1" stop-color="#4a2413" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="nail" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fbe3d2"/>
+      <stop offset="1" stop-color="#e2ab92"/>
+    </linearGradient>
+    <linearGradient id="cloth" gradientUnits="userSpaceOnUse"
+      x1="350" y1="850" x2="560" y2="810">
+      <stop offset="0" stop-color="#7a5a38"/>
+      <stop offset="0.35" stop-color="#8d6b45"/>
+      <stop offset="1" stop-color="#4a331d"/>
+    </linearGradient>
+    <linearGradient id="linen" gradientUnits="userSpaceOnUse"
+      x1="360" y1="790" x2="520" y2="770">
+      <stop offset="0" stop-color="#f6f1e6"/>
+      <stop offset="0.5" stop-color="#fffdf8"/>
+      <stop offset="1" stop-color="#b9b0a0"/>
+    </linearGradient>
+    <pattern id="tweed" width="7" height="7"
+      patternUnits="userSpaceOnUse" patternTransform="rotate(-12)">
+      <path d="M0 0 L3.5 3.5 L7 0 M0 3.5 L3.5 7 L7 3.5" fill="none"
+        stroke="#2d1d0e" stroke-opacity="0.35" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="fade" gradientUnits="userSpaceOnUse"
+      x1="440" y1="820" x2="450" y2="896">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="ends" maskUnits="userSpaceOnUse"
+      x="0" y="0" width="640" height="900">
+      <rect width="640" height="900" fill="url(#fade)"/>
+    </mask>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="6" dy="9" stdDeviation="9"
+        flood-color="#000" flood-opacity="0.5"/>
+    </filter>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <filter id="soften" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.4"/>
+    </filter>
+    <clipPath id="onpaper">
+      <path d="M40 36 Q250 26 474 32 Q480 340 474 646 Q250 640 38 648
+        Q34 340 40 36 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- The sleeve, the cuff and the palm, behind the sheet. -->
+  <g transform="translate(-52 0)">
+  <g mask="url(#ends)">
+    <g filter="url(#shadow)">
+      <path d="M352 806 Q436 778 536 772 L574 900 L372 900 Z"
+        fill="url(#cloth)"/>
+      <path d="M352 806 Q436 778 536 772 L574 900 L372 900 Z"
+        fill="url(#tweed)"/>
+    </g>
+    <path d="M353 807 Q436 779 536 773" fill="none"
+      stroke="#c29c6e" stroke-opacity="0.7" stroke-width="2"/>
+    <circle cx="388" cy="828" r="6.5" fill="#2e1c0d"/>
+    <circle cx="386.6" cy="826.4" r="2.4" fill="#8f6d49"/>
+    <circle cx="394" cy="851" r="6.5" fill="#2e1c0d"/>
+    <circle cx="392.6" cy="849.4" r="2.4" fill="#8f6d49"/>
+  </g>
+  <g filter="url(#shadow)">
+    <path d="M318 610 C316 668 330 706 352 736 C364 754 370 768 374 792
+      L508 774 C506 742 516 716 522 690 C528 660 520 630 508 610 Z"
+      fill="url(#skin)"/>
+  </g>
+  <path d="M476 646 C486 690 480 728 474 770 L508 774
+    C506 742 516 716 522 690 C528 664 522 640 514 622 Z"
+    fill="#7d4527" opacity="0.28" filter="url(#soft)"/>
+  <path d="M392 772 Q440 758 500 756" fill="none" stroke="#8a5032"
+    stroke-opacity="0.45" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M428 700 C440 720 444 738 440 756" fill="none"
+    stroke="#8a5032" stroke-opacity="0.5" stroke-width="2.6"
+    stroke-linecap="round"/>
+  <path d="M358 786 Q436 764 524 758 L532 784 Q440 790 362 814 Z"
+    fill="url(#linen)" filter="url(#shadow)"/>
+  <path d="M361 808 Q440 784 531 778" fill="none" stroke="#8f8674"
+    stroke-opacity="0.6" stroke-width="1.2" stroke-dasharray="4 3"/>
+
+  </g>
+
+  <!-- The sheet. -->
+  <path d="M40 36 Q250 26 474 32 Q480 340 474 646 Q250 640 38 648
+    Q34 340 40 36 Z" fill="url(#sheet)" filter="url(#shadow)"/>
+  <g clip-path="url(#onpaper)">
+    <rect x="30" y="330" width="460" height="30" fill="url(#fold)"/>
+    <g fill="#8a6a34" filter="url(#soft)">
+      <ellipse cx="60" cy="636" rx="44" ry="16" opacity="0.2"/>
+      <ellipse cx="466" cy="60" rx="18" ry="40" opacity="0.16"/>
+      <ellipse cx="44" cy="70" rx="12" ry="46" opacity="0.14"/>
+    </g>
+    <rect x="58" y="52" width="398" height="576" fill="none"
+      stroke="#3a2a18" stroke-width="3"/>
+    <rect x="64" y="58" width="386" height="564" fill="none"
+      stroke="#3a2a18" stroke-width="1"/>
+    <!-- The thumb's shadow. -->
+    <path transform="translate(-52 0)" d="M344 660 C338 620 350 586 356 572 C364 556 412 552 420 584
+      C426 610 420 640 440 670 Z" fill="#3b2410" opacity="0.5"
+      filter="url(#soft)"/>
+  </g>
+  <g transform="translate(-52 0)">
+  <path d="M320 646 L512 645 C522 660 524 676 521 692 L330 700 Z"
+    fill="url(#under)"/>
+
+  <!-- The thumb, in front of it. -->
+  <path d="M319 668 C318 640 326 622 334 600 C338 586 338 572 346 558
+    C354 543 376 538 390 548 C404 558 406 576 402 596
+    C397 622 404 648 418 676 C428 698 430 716 424 734
+    C396 748 362 742 344 724 C328 708 319 690 319 668 Z"
+    fill="url(#skin)"/>
+  <path d="M390 548 C404 558 406 576 402 596 C397 622 404 648 418 676
+    C428 698 430 716 424 734" fill="none" stroke="#7d4527"
+    stroke-opacity="0.65" stroke-width="3" filter="url(#soften)"/>
+  <path d="M334 600 C338 586 338 572 346 558" fill="none"
+    stroke="#fff0e0" stroke-opacity="0.6" stroke-width="4"
+    stroke-linecap="round" filter="url(#soften)"/>
+  <g fill="none" stroke="#8a5032" stroke-opacity="0.5"
+    stroke-width="1.8" stroke-linecap="round">
+    <path d="M346 616 Q362 610 384 616"/>
+    <path d="M343 624 Q362 618 386 624"/>
+    <path d="M345 632 Q362 627 384 632"/>
+  </g>
+  <path d="M358 588 C354 570 360 553 374 552 C389 552 394 568 390 588
+    C382 596 366 596 358 588 Z" fill="url(#nail)" stroke="#a5694a"
+    stroke-opacity="0.7" stroke-width="1.2"/>
+  <path d="M365 562 C367 557 372 555 376 555" fill="none" stroke="#fff"
+    stroke-opacity="0.9" stroke-width="2.6" stroke-linecap="round"/>
+  </g>
+</svg>

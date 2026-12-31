@@ -181,8 +181,7 @@ pub fn open(
     OPEN.with(|open| *open.borrow_mut() = Some(search));
     // SAFETY: our own windows, a font that outlives them, and an
     // attribute of the size given. If a call fails, the box only looks
-    // plainer or has to be clicked first. Windows only lets the program
-    // that got the last input take the focus; tapping Alt lifts that.
+    // plainer.
     unsafe {
         let font = WPARAM(typed.0.expose_provenance());
         SendMessageW(edit, WM_SETFONT, Some(font), Some(LPARAM(0)));
@@ -195,13 +194,25 @@ pub fn open(
             u32::try_from(size_of_val(&round)).unwrap_or(0),
         );
         let _ = ShowWindow(hwnd, SW_SHOW);
+    }
+    take_focus(hwnd);
+    // SAFETY: our own control. If it fails, it has to be clicked first.
+    let _ = unsafe { SetFocus(Some(edit)) };
+    Ok(())
+}
+
+/// Brings `hwnd`, one of our own windows, to the front. If Windows
+/// refuses, it has to be clicked first.
+pub(super) fn take_focus(hwnd: HWND) {
+    // SAFETY: plain values and our own window. Windows only lets the
+    // program that got the last input take the focus; tapping Alt lifts
+    // that.
+    unsafe {
         let alt = u8::try_from(VK_MENU.0).unwrap_or_default();
         keybd_event(alt, 0, KEYBD_EVENT_FLAGS(0), 0);
         keybd_event(alt, 0, KEYEVENTF_KEYUP, 0);
         let _ = SetForegroundWindow(hwnd);
-        let _ = SetFocus(Some(edit));
     }
-    Ok(())
 }
 
 /// The field's width, in thousandths.

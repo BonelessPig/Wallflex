@@ -21,11 +21,21 @@ patch number (0.x.**y**) for fixes only.
 - Each TV has its own channel, volume and power, so two can play
   different things at once, and one can be turned off while another
   plays. What each is set to is remembered by monitor.
+- The CRT monitor's power button works: the panel's picture shrinks to a
+  dot and the green lamp goes out, until you click it again. Each panel
+  has its own, and stays off after a restart. Your own monitors can have
+  the button too (`power` and `lamp`).
+- A channel guide: click the middle of the TV's channel dial and pick a
+  channel from the list, while what's on plays on. On the vintage TV a
+  hand holds up a printed guide with the current channel ringed in red;
+  on the hologram it's a see-through pane over the video.
+- Click the middle of the volume dial to mute the TV, and again to unmute
+  it.
 - Mirror, a channel every TV gets when there's more than one: it shows
   the same as another TV, in step, with the sound from one and one volume
   for both. A button under each TV has all the others mirror it, or go
   back to what they were on.
-- A security camera (`kind = "camera"`, for the wall or as a hologram).
+- A security camera (`kind = "camera"`, a retro one or a hologram).
   Click it to turn on the PC's webcam, which shows on the TVs' new
   **Security camera** channel as an old monitor would. It's off until you
   click it, each time Wallflex starts, and while the TV is covered. The
@@ -43,6 +53,9 @@ patch number (0.x.**y**) for fixes only.
 
 ### Changed
 
+- YouTube TV as a channel no longer starts a stream by itself: it opens
+  on its page of streams, silent, for you to pick one. **Back**, under
+  the screen, goes back to that page.
 - Wallflex is much lighter. Drawing a frame of the futuristic player and
   its neighbours takes a third of the time it did, and the bars and CPU
   columns move at about 30 frames a second instead of 60 (just as fast),

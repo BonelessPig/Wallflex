@@ -66,18 +66,34 @@ pub fn search_url(text: &str) -> String {
     url
 }
 
-/// Where a page of `YouTube`'s own website is.
+/// `YouTube` TV, the live television service.
+const YOUTUBE_TV: &str = "https://tv.youtube.com/";
+/// How the path of one of its streams starts.
+const STREAM: &str = "watch/";
+
+/// Where a page of `YouTube`'s own websites is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Place {
     /// On the page of this video.
     Video(Source),
     /// Among videos to choose from.
     Shelf,
+    /// Among `YouTube` TV's streams to choose from.
+    Streams,
+    /// Watching the stream at this address there.
+    Stream(String),
 }
 
 impl Place {
-    /// What's at `url`; `None` if it isn't on `YouTube`'s website.
+    /// What's at `url`; `None` if it isn't on `YouTube`'s websites.
     pub fn of(url: &str) -> Option<Self> {
+        if let Some(path) = url.strip_prefix(YOUTUBE_TV) {
+            return Some(if path.starts_with(STREAM) {
+                Self::Stream(url.to_owned())
+            } else {
+                Self::Streams
+            });
+        }
         let path = url.strip_prefix(YOUTUBE)?;
         let video = ["watch", "shorts/", "live/"]
             .iter()
@@ -166,7 +182,7 @@ impl Source {
     }
 
     /// Whose logo stands for it, on a channel called `name`.
-    fn logo(&self, name: &str) -> Logo {
+    pub fn logo(&self, name: &str) -> Logo {
         match self {
             Self::Youtube(_) => Logo::Youtube,
             Self::Twitch(_) | Self::TwitchVideo(_) => Logo::Twitch,
@@ -588,6 +604,17 @@ mod tests {
             assert_eq!(at(path), Some(Place::Shelf), "{path}");
         }
         assert_eq!(Place::of("https://vimeo.com/22439234"), None);
+    }
+
+    #[test]
+    fn knows_youtube_tvs_streams() {
+        let at = |path| Place::of(&format!("{}{path}", super::YOUTUBE_TV));
+        for path in ["", "?onboard=2", "live", "library", "welcome/"] {
+            assert_eq!(at(path), Some(Place::Streams), "{path}");
+        }
+        let stream = "https://tv.youtube.com/watch/abc?vp=x";
+        let on = Some(Place::Stream(stream.to_owned()));
+        assert_eq!(at("watch/abc?vp=x"), on);
     }
 
     #[test]

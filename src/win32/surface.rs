@@ -197,9 +197,10 @@ impl Surface {
         self.invalidate_rects(&self.painter.tuning_rects(dashboard));
     }
 
-    /// Asks Windows to repaint what changes while the TV turns on or off.
-    pub fn invalidate_youtube_power(&self, dashboard: &Dashboard) {
-        self.invalidate_rects(&self.painter.youtube_power_rects(dashboard));
+    /// Asks Windows to repaint what changes while a TV or a panel's
+    /// monitor turns on or off.
+    pub fn invalidate_power(&self, dashboard: &Dashboard) {
+        self.invalidate_rects(&self.painter.power_rects(dashboard));
     }
 
     /// Asks Windows to repaint the widgets new data can change: all but
@@ -244,6 +245,7 @@ impl Surface {
         for look in CameraLook::ALL {
             self.invalidate_widget(dashboard, Widget::Camera(look));
         }
+        self.invalidate_rects(&self.painter.panel_key_rects(dashboard));
     }
 
     /// Where the widgets with hover highlights are, in desktop pixels.

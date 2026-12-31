@@ -86,6 +86,8 @@ const EDGE: (Rgb, Rgb) = (
         b: 0xFF,
     },
 );
+/// The light of what stands out on it.
+pub const LIGHT: Rgb = EDGE.0;
 /// The edge's lines, the glow first: width and opacity.
 const LINES: [(f64, f64); 4] =
     [(9.0, 0.08), (6.0, 0.12), (3.4, 0.2), (1.4, 1.0)];
@@ -227,7 +229,7 @@ mod tests {
         for content in ALL {
             assert_eq!(Content::of(content.widget()), Some(content));
         }
-        assert_eq!(Content::of(Widget::Panel), None);
+        assert_eq!(Content::of(Widget::Panel(0)), None);
         assert_eq!(Content::of(Widget::Pane(Content::Cpu)), None);
     }
 

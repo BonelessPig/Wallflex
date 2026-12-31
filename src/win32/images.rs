@@ -265,6 +265,15 @@ pub fn load_monitor(
     Ok(Monitor { spec, images })
 }
 
+/// The channel guide's paper and the hand that holds it, `size` pixels.
+///
+/// # Errors
+///
+/// Why it can't be decoded.
+pub fn load_paper(size: (u32, u32)) -> Result<Image, String> {
+    decode_look(crate::widgets::GUIDE_PAPER, size)
+}
+
 /// Decodes a widget's look (`crate::skin`) at `size`.
 fn decode_look(png: &[u8], size: (u32, u32)) -> Result<Image, String> {
     // Dropped after the factory, which needs it.

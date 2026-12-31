@@ -397,7 +397,7 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
         }))
         .unwrap_or(color::Rgb::BLACK);
     let widget = match options.widget {
-        PreviewWidget::Panel => Widget::Panel,
+        PreviewWidget::Panel => Widget::Panel(0),
         PreviewWidget::Cpu => Widget::Cpu,
         PreviewWidget::Network => Widget::Network,
         PreviewWidget::Gpus => Widget::Gpus,
@@ -483,7 +483,7 @@ fn preview_all(
     dashboard.tvs.set_tv(None);
     let youtube = Widget::Youtube(widgets::YOUTUBE_DEFAULT_WIDTH, 0);
     let mut all = vec![
-        ("panel".to_owned(), Widget::Panel),
+        ("panel".to_owned(), Widget::Panel(0)),
         ("cpu".to_owned(), Widget::Cpu),
         ("network".to_owned(), Widget::Network),
         ("gpus".to_owned(), Widget::Gpus),
@@ -545,7 +545,7 @@ fn preview_all(
     }
     for (name, _) in crt::list(base) {
         if preview_monitor(dashboard, &choice(&name), height) {
-            ok &= save(dashboard, &format!("panel-{name}"), Widget::Panel);
+            ok &= save(dashboard, &format!("panel-{name}"), Widget::Panel(0));
         }
     }
     if ok {

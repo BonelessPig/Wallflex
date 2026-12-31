@@ -143,24 +143,35 @@ pub struct Numbered {
     /// Where each TV is: its monitor's name, and a number if that has
     /// more. What it's set to is kept by this.
     pub tvs: Vec<String>,
+    /// Where each panel is, likewise.
+    pub panels: Vec<String>,
     /// Which of [`Settings::players`] each record or tape player is, from
     /// 1, and the number of the first TV on its monitor.
     pub players: Vec<(u8, Option<usize>)>,
 }
 
 impl Numbered {
-    /// Gives each TV and player in `layout`, for the monitor called
+    /// Gives each TV, panel and player in `layout`, for the monitor called
     /// `monitor`, a number of its own, so that each works by itself.
     pub fn number(&mut self, layout: &mut Layout, monitor: &str) {
+        let place = |before: usize| match before {
+            0 => monitor.to_owned(),
+            more => format!("{monitor} {}", more.saturating_add(1)),
+        };
+        let first_panel = self.panels.len();
+        for placement in &mut layout.widgets {
+            if let Widget::Panel(at) = &mut placement.widget {
+                let before = self.panels.len().saturating_sub(first_panel);
+                *at = u8::try_from(self.panels.len()).unwrap_or(u8::MAX);
+                self.panels.push(place(before));
+            }
+        }
         let first = self.tvs.len();
         for placement in &mut layout.widgets {
             if let Widget::Youtube(_, set) = &mut placement.widget {
                 let before = self.tvs.len().saturating_sub(first);
                 *set = u8::try_from(self.tvs.len()).unwrap_or(u8::MAX);
-                self.tvs.push(match before {
-                    0 => monitor.to_owned(),
-                    more => format!("{monitor} {}", more.saturating_add(1)),
-                });
+                self.tvs.push(place(before));
             }
         }
         let tv = (self.tvs.len() > first).then_some(first);
@@ -396,7 +407,7 @@ impl Default for Settings {
                 monitor: MonitorMatch::Any,
                 size: 1.0,
                 widgets: vec![Placement {
-                    widget: Widget::Panel,
+                    widget: Widget::Panel(0),
                     anchor: Anchor::BottomRight,
                     offset: (DEFAULT_OFFSET, DEFAULT_OFFSET),
                     size: 1.0,
@@ -974,7 +985,7 @@ fn parse_widget(
     looks: &mut Looks,
 ) -> Result<Placement, String> {
     let widget = match (raw.kind.as_str(), raw.gpu) {
-        ("panel", None) => Widget::Panel,
+        ("panel", None) => Widget::Panel(0),
         ("cpu", None) => Widget::Cpu,
         ("network", None) => Widget::Network,
         ("gpus", None) => Widget::Gpus,
@@ -1023,7 +1034,7 @@ fn parse_widget(
         None => widget,
     };
     let elsewhere = match widget {
-        Widget::Panel => Some("[panel] style"),
+        Widget::Panel(_) => Some("[panel] style"),
         Widget::Youtube(..) => Some("[youtube] tv"),
         _ => None,
     };
@@ -1549,7 +1560,8 @@ x = 5";
              [[layout.widget]]\nkind = \"visualizer\"\n\
              [[layout.widget]]\nkind = \"youtube\"\n\
              [[layout.widget]]\nkind = \"visualizer\"\nstyle = \"turntable\"\n\
-             [[layout.widget]]\nkind = \"camera\"",
+             [[layout.widget]]\nkind = \"camera\"\n\
+             [[layout.widget]]\nkind = \"panel\"",
         )
         .unwrap();
         let mut numbered = super::Numbered::default();
@@ -1565,10 +1577,12 @@ x = 5";
                 Widget::Youtube(400, tv),
                 Widget::Visualizer(second),
                 Widget::Camera(CameraLook::Wall),
+                Widget::Panel(tv),
             ]
         };
         assert_eq!(widgets, [is(1, 0, 2), is(3, 1, 4)]);
         assert_eq!(numbered.tvs, ["A", "B"]);
+        assert_eq!(numbered.panels, ["A", "B"]);
         let pairs = [0, 0, 1, 1].map(|tv| (1, Some(tv)));
         assert_eq!(numbered.players, pairs);
     }

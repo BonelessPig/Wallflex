@@ -307,7 +307,7 @@ whatever you pick, search for or paste from YouTube is on that channel
 too.
 
 The TV's top dial goes through the channels and the bottom one is the
-volume. Three ways to turn them:
+volume. What you can do with them:
 
 - **Drag** a dial round with the mouse. The volume follows in steps of
   5; the channel's name shows as you turn, and it changes when you let
@@ -315,6 +315,11 @@ volume. Three ways to turn them:
 - **Click** a dial's right side for the next channel or louder, its left
   side for the previous one or quieter.
 - Turn the **mouse wheel** over it.
+- **Click the middle** of the channel dial for the channel guide, a list
+  to pick a channel from while what's on plays on. The wheel turns its
+  pages if there are many; Esc, or a click anywhere else, closes it.
+- **Click the middle** of the volume dial to mute the TV, and again to
+  unmute it.
 
 A new channel shows its logo for a moment: YouTube's, Twitch's or
 Kick's, or the first letter of the channel's name for other sites. The
@@ -340,7 +345,10 @@ link for a channel. A few things to know:
   on the TV.
 - A site may refuse to play, or show a lower quality, outside its own
   app. There's nothing Wallflex can do about that.
-- For YouTube TV, open the channel you want in that window and copy its
+- With `https://tv.youtube.com/` as the link, YouTube TV opens on its page
+  of streams and waits, silent, for you to click one. **Back**, under the
+  screen, goes back to that page.
+- For one YouTube TV channel, open it in that window and copy its
   link, so it starts there rather than at the guide.
 
 #### Settings
@@ -509,6 +517,8 @@ internet speed so the graph turns red when it's maxed out.
 `style = "crt"` in `[panel]` (the System panel's **Look** in the
 settings app)
 shows the panel on an old computer monitor, as tall as the panel needs.
+Its power button turns it off and on; it stays off after a restart if you
+left it off.
 `style = "hologram"` shows it on glowing glass above a projector instead.
 
 The `cpu`, `network`, `gpus`, `gpu`, `info` and `discord` widgets can be
@@ -529,11 +539,15 @@ name = "Terminal"               # shown in the settings app
 screen = [130, 122, 1080, 304]  # where the panel goes: left, top,
                                 # width, height
 grows = [230, 290]              # rows of the screen, from and to
+power = [1100, 526, 150, 40]    # optional: the power button
+lamp = [1068, 546, 6]           # optional: a lamp, drawn unlit in the
+                                # PNG; its middle and radius
 ```
 
 The panel is taller or shorter depending on the PC's parts, so the rows
 in `grows` are repeated or left out to fit it. Nothing in them should
-change from top to bottom, or the joins show. If something's wrong with
+change from top to bottom, or the joins show. `power` and `lamp` must be
+below them. If something's wrong with
 a monitor, the panel shows without one and `wallflex.log` says why.
 
 ## 4. Discord (optional)

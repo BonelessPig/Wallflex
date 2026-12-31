@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
 Draws a widget look's SVG (assets\tvs\<name>.svg, or players or
-monitors) as the PNG Wallflex uses.
+monitors, or guide) as the PNG Wallflex uses.
 
 .DESCRIPTION
 Uses Edge, which comes with Windows, so the picture keeps its
@@ -16,7 +16,7 @@ powershell -ExecutionPolicy Bypass -File tools\render-tv.ps1 cassette players
 #>
 param(
     [Parameter(Mandatory)][ValidatePattern('^[a-z0-9-]+$')][string]$Name,
-    [ValidateSet('tvs', 'players', 'monitors')][string]$Folder = 'tvs')
+    [ValidateSet('tvs', 'players', 'monitors', 'guide')][string]$Folder = 'tvs')
 
 $ErrorActionPreference = 'Stop'
 $assets = (Resolve-Path (Join-Path $PSScriptRoot "..\assets\$Folder")).Path

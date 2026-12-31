@@ -4,6 +4,7 @@
 //! file is saved.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -32,6 +33,7 @@ use super::audio::AudioTap;
 use super::cover::{self, Watch};
 use super::desktop::{self, DesktopHost, Layout};
 use super::discord::{BotSettings, DiscordLink};
+use super::guide::{self, Notify};
 use super::images::ImageFetcher;
 use super::layer;
 use super::media::MediaWatcher;
@@ -139,6 +141,8 @@ const WM_SEARCH: u32 = WM_APP + 11;
 const WM_DIAL_RELEASE: u32 = WM_APP + 12;
 /// Posted when a window came to the front, was moved or was minimised.
 const WM_WINDOWS: u32 = WM_APP + 13;
+/// Posted when a channel is picked in the channel guide.
+const WM_GUIDE: u32 = WM_APP + 14;
 /// How long every widget is covered before Wallflex sleeps.
 const SLEEP_AFTER: Duration = Duration::from_secs(10);
 /// How long a program fills the screen before it counts as a game.
@@ -158,6 +162,8 @@ const DESKTOP_CLASSES: [&str; 2] = ["Progman", "WorkerW"];
 const DISCORD_TOKEN_FILE: &str = "discord-token.json";
 /// File the TV's link and volume are kept in, next to the config.
 const YOUTUBE_FILE: &str = "youtube.json";
+/// Which panels' monitors are off, next to the config.
+const PANELS_FILE: &str = "panels.json";
 /// Shown when the clipboard doesn't hold a link to play.
 const NOT_A_LINK: &str = "NO VIDEO LINK ON THE CLIPBOARD";
 /// Shown when a TV is to play the camera while that's off.
@@ -683,6 +689,10 @@ unsafe extern "system" fn controller_proc(
         }
         WM_SEARCH => {
             on_search();
+            return LRESULT(0);
+        }
+        WM_GUIDE => {
+            on_guide(wparam.0, lparam.0.cast_unsigned());
             return LRESULT(0);
         }
         WM_DESKTOP_HOVER => {
@@ -1505,6 +1515,9 @@ fn rebuild() {
             state.host = Some(host);
             state.surfaces = surfaces;
             state.skip_ticks = 0;
+            let off = panels_off(&state);
+            state.dashboard.screens.set_off(off);
+            state.dashboard.screens.set_places(numbered.panels);
             let moved = state.dashboard.tvs.set_places(numbered.tvs);
             state.dashboard.set_player_widgets(&numbered.players);
             // After the TVs are known, as they may have bars.
@@ -1608,6 +1621,8 @@ fn set_retry_delay() {
 /// being played.
 fn set_mouse_hook(state: &mut State) {
     let clickable = state.settings.discord.is_some()
+        // Its monitor may have a power button.
+        || state.settings.monitor.is_some()
         || state.settings.layouts.iter().any(|layout| {
             layout.widgets.iter().any(|p| {
                 matches!(
@@ -1915,6 +1930,12 @@ fn on_desktop_click(point: POINT) {
         {
             return;
         }
+        if let Some(Action::PanelPower(panel)) = action {
+            state.dashboard.screens.switch(panel);
+            remember_panels(&state);
+            start_power_frames(&mut state);
+            return;
+        }
         let State {
             surfaces,
             dashboard,
@@ -1994,12 +2015,23 @@ fn on_tv_click(state: &mut State, action: &Action, tv: usize) -> bool {
             }
         }
         Action::YoutubeSearch => open_search(state, tv),
+        Action::YoutubeGuide => switch_guide(state, tv),
+        Action::YoutubeMute => {
+            let tv = state.dashboard.tvs.acts_on(tv);
+            state.dashboard.tvs.at_mut(tv).switch_mute();
+            after_turn(state, tv, Knob::Volume);
+        }
         Action::YoutubeBrowse => {
             open_shelf(state, tv, source::YOUTUBE.to_owned());
         }
         Action::YoutubeBack => {
             let tv = state.dashboard.tvs.acts_on(tv);
-            tell_player(state, tv, &Command::Back);
+            if state.dashboard.tvs.at(tv).is_on_stream() {
+                // Its front page, however many streams ago that was.
+                play_on(state, tv);
+            } else {
+                tell_player(state, tv, &Command::Back);
+            }
         }
         Action::YoutubeClose => stop_video(state, tv),
         Action::YoutubePower => switch_power(state, tv),
@@ -2127,6 +2159,7 @@ fn after_turn(state: &mut State, tv: usize, knob: Knob) {
     match knob {
         Knob::Volume => send_volume(state, tv),
         Knob::Channel => {
+            guide::close();
             let tvs = &mut state.dashboard.tvs;
             let ui = tvs.at(tv);
             if ui.is_playing() && !ui.is_mirror() {
@@ -2234,6 +2267,46 @@ fn open_search(state: &mut State, spot: usize) {
     }
 }
 
+/// Opens the channel guide over TV number `tv`, or closes it.
+fn switch_guide(state: &mut State, tv: usize) {
+    if guide::is_open() {
+        guide::close();
+        return;
+    }
+    let Some(&(_, video)) = youtube_spots(state).get(tv) else {
+        return;
+    };
+    let Some(guide) = state.dashboard.tvs.at_mut(tv).guide() else {
+        return;
+    };
+    let owner = CONTROLLER.load(Ordering::Acquire);
+    let notify = Notify {
+        window: HWND(std::ptr::with_exposed_provenance_mut(owner)),
+        message: WM_GUIDE,
+        tv,
+    };
+    let slides = current_level_of(state.governor.as_ref()) != Level::Light;
+    if let Err(error) = guide::open(guide, video, notify, slides) {
+        log!("can't open the channel guide: {error}");
+    }
+}
+
+/// Channel `at` was picked in the guide for TV number `tv`: does what
+/// turning the dial there does.
+fn on_guide(at: usize, tv: usize) {
+    STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        let ui = state.dashboard.tvs.at_mut(tv);
+        // It may have been turned off meanwhile.
+        if ui.is_ready() && ui.pick_channel(at) {
+            after_turn(&mut state, tv, Knob::Channel);
+        }
+        repaint_youtube(&state);
+    });
+}
+
 /// Something was typed in the search box: plays it if it's a link, else
 /// shows `YouTube`'s results for it on the TV.
 fn on_search() {
@@ -2320,6 +2393,7 @@ fn show_on(state: &mut State, tv: usize, address: String) -> bool {
         return false;
     }
     let volume = state.dashboard.tvs.at(tv).volume();
+    let place = Place::of(&address);
     if let Some(player) = player_on(state, tv) {
         // [`sync_players`] tells it if others follow it.
         player.set_role(Role::Alone);
@@ -2330,6 +2404,10 @@ fn show_on(state: &mut State, tv: usize, address: String) -> bool {
     tvs.note_used(tv);
     tvs.at_mut(tv).set_note(None);
     tvs.at_mut(tv).set_playing(true);
+    // So the ones that mirror it don't go there too.
+    if let Some(place @ (Place::Shelf | Place::Streams)) = place {
+        tvs.at_mut(tv).arrive(place);
+    }
     true
 }
 
@@ -2367,6 +2445,7 @@ fn has_player(state: &mut State, tv: usize) -> bool {
 /// playing. If others show the same, one of them takes over.
 fn switch_power(state: &mut State, tv: usize) {
     search::close();
+    guide::close();
     let tvs = &mut state.dashboard.tvs;
     tvs.at_mut(tv).switch_power();
     let mut waits = false;
@@ -2491,13 +2570,13 @@ fn player_at(state: &mut State, point: POINT) -> Option<(&mut Player, POINT)> {
     Some((player, meant.1))
 }
 
-/// Starts the frames of the TVs turning on or off, or in Light jumps to
-/// the end.
+/// Starts the frames of the TVs and panels turning on or off, or in Light
+/// jumps to the end.
 fn start_power_frames(state: &mut State) {
     state.power.frame = Some(Instant::now());
     let level = current_level_of(state.governor.as_ref());
     if level == Level::Light {
-        state.dashboard.tvs.advance_power(Duration::MAX);
+        state.dashboard.advance_power(Duration::MAX);
         finish_power(state);
         return;
     }
@@ -2508,7 +2587,7 @@ fn start_power_frames(state: &mut State) {
     let timer =
         unsafe { SetTimer(Some(hwnd), POWER_TIMER, level.frame_ms(), None) };
     if timer == 0 {
-        state.dashboard.tvs.advance_power(Duration::MAX);
+        state.dashboard.advance_power(Duration::MAX);
         finish_power(state);
     }
 }
@@ -2524,9 +2603,9 @@ fn on_power_frame(hwnd: HWND) {
         let elapsed = now.duration_since(last);
         // Before moving on, so one that just finished is drawn once more.
         for surface in &state.surfaces {
-            surface.invalidate_youtube_power(&state.dashboard);
+            surface.invalidate_power(&state.dashboard);
         }
-        let moving = state.dashboard.tvs.advance_power(elapsed);
+        let moving = state.dashboard.advance_power(elapsed);
         if !moving {
             finish_power(&mut state);
         }
@@ -2545,6 +2624,8 @@ fn finish_power(state: &mut State) {
     play_waiting(state);
     sync_players(state);
     repaint_youtube(state);
+    // A panel shows its readings again.
+    repaint_all(state, |widget| matches!(widget, Widget::Panel(_)));
 }
 
 /// Puts the players back over their TVs after the widgets moved. `moved`
@@ -2727,8 +2808,35 @@ fn repaint_all(state: &State, wanted: impl Fn(Widget) -> bool) {
 
 /// Where the TV's link and volume are kept, if there's a config folder.
 fn youtube_file(state: &State) -> Option<PathBuf> {
+    beside_config(state, YOUTUBE_FILE)
+}
+
+/// The file called `name` next to the config, if there's one.
+fn beside_config(state: &State, name: &str) -> Option<PathBuf> {
     let config = state.config.as_ref()?;
-    config.path.parent().map(|dir| dir.join(YOUTUBE_FILE))
+    config.path.parent().map(|dir| dir.join(name))
+}
+
+/// Where the panels whose monitors were left off are.
+fn panels_off(state: &State) -> BTreeSet<String> {
+    beside_config(state, PANELS_FILE)
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|text| serde_json::from_slice(&text).ok())
+        // There's no file until one is turned off.
+        .unwrap_or_default()
+}
+
+/// Keeps which panels' monitors are off for next time.
+fn remember_panels(state: &State) {
+    let Some(path) = beside_config(state, PANELS_FILE) else {
+        return;
+    };
+    let saved = serde_json::to_vec(state.dashboard.screens.off())
+        .map_err(std::io::Error::from)
+        .and_then(|text| std::fs::write(&path, text));
+    if let Err(error) = saved {
+        log!("can't write {}: {error}", path.display());
+    }
 }
 
 /// Keeps what the TVs are set to for next time.
@@ -2761,6 +2869,7 @@ fn apply_youtube_settings() {
             let tuned = lineup.recall(youtube_file(&state).as_deref());
             let tvs = &mut state.dashboard.tvs;
             tvs.set_tunings(tuned);
+            guide::close();
             tvs.set_channels(lineup.channels.clone());
             state.lineup_applied = Some(lineup);
         }
@@ -2808,7 +2917,7 @@ fn apply_panel_settings() {
         let monitor = settings.monitor.as_ref().and_then(|choice| {
             super::images::load_monitor(choice, |spec| {
                 widths(settings, |widget| {
-                    (widget == Widget::Panel).then_some(spec.width())
+                    matches!(widget, Widget::Panel(_)).then_some(spec.width())
                 })
             })
             .inspect_err(|error| log!("{error}; showing just the panel"))
@@ -2840,7 +2949,7 @@ fn widths(
     settings: &Settings,
     units: impl Fn(Widget) -> Option<f64>,
 ) -> Vec<u32> {
-    let mut widths = std::collections::BTreeSet::new();
+    let mut widths = BTreeSet::new();
     for monitor in monitors::list() {
         let Some(layout) = settings.layout_for(&monitor_info(&monitor)) else {
             continue;

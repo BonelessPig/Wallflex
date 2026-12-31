@@ -226,15 +226,16 @@ impl Painter {
     /// visualizer, guides and clock widgets, which no reading changes.
     pub fn data_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
         self.changed_rects(dashboard, |w| {
-            !matches!(
-                w,
-                Widget::Youtube(..)
-                    | Widget::Visualizer(_)
-                    | Widget::Guides(_)
-                    | Widget::Settings(_)
-                    | Widget::Camera(_)
-                    | Widget::Clock(_)
-            )
+            dashboard.shows_data(w)
+                && !matches!(
+                    w,
+                    Widget::Youtube(..)
+                        | Widget::Visualizer(_)
+                        | Widget::Guides(_)
+                        | Widget::Settings(_)
+                        | Widget::Camera(_)
+                        | Widget::Clock(_)
+                )
         })
     }
 
@@ -291,16 +292,16 @@ impl Painter {
             .any(|s| !dashboard.visualizer_areas(s.placement.widget).is_empty())
     }
 
-    /// The areas of the `YouTube` widgets that change while the TV turns
-    /// on or off, in client pixels.
-    pub fn youtube_power_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
+    /// The areas of the `YouTube` widgets and the panels that change while
+    /// the TV or monitor turns on or off, in client pixels.
+    pub fn power_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
         self.rects_of(|widget| match widget {
             Widget::Youtube(width, set)
                 if dashboard.tvs.at(set.into()).is_switching() =>
             {
                 vec![dashboard.tvs.at(set.into()).power_area(width)]
             }
-            _ => Vec::new(),
+            widget => dashboard.panel_power_areas(widget),
         })
     }
 
@@ -318,6 +319,13 @@ impl Painter {
                 dashboard.tvs.at(tv.into()).highlight_areas(width)
             }
             _ => Vec::new(),
+        })
+    }
+
+    /// The panels' power buttons, in client pixels.
+    pub fn panel_key_rects(&self, dashboard: &Dashboard) -> Vec<RECT> {
+        self.rects_of(|widget| {
+            dashboard.panel_key_area(widget).into_iter().collect()
         })
     }
 
@@ -340,7 +348,8 @@ impl Painter {
                         | Widget::Settings(_)
                         | Widget::Camera(_)
                         | Widget::Youtube(..)
-                )
+                ) || matches!(slot.placement.widget, Widget::Panel(_))
+                    && !slot.hits.is_empty()
             })
             .filter_map(|slot| slot.last)
             .collect()
@@ -740,6 +749,61 @@ pub fn preview(
         u32::try_from(height).ok()?,
         pixels,
     ))
+}
+
+/// A see-through picture drawn off-screen, for a window of its own.
+pub struct Sheet {
+    /// Its pixels.
+    buffer: DibBuffer,
+    /// The fonts and text it has used.
+    fonts: Fonts,
+}
+
+impl Sheet {
+    /// An empty one of this size in pixels.
+    pub fn new(width: i32, height: i32) -> Option<Self> {
+        // SAFETY: a DC for the whole screen, released below.
+        let screen = unsafe { GetDC(None) };
+        if screen.is_invalid() {
+            return None;
+        }
+        let buffer = DibBuffer::new(screen, width, height);
+        // SAFETY: pairs the GetDC above; the result can't usefully be
+        // handled.
+        let _ = unsafe { ReleaseDC(None, screen) };
+        Some(Self {
+            buffer: buffer?,
+            fonts: Fonts::new(ANTIALIASED_QUALITY),
+        })
+    }
+
+    /// Clears it, has `shapes` draw on it and adds the text that returns.
+    pub fn draw(&mut self, shapes: impl FnOnce(&mut Canvas) -> Vec<Label>) {
+        let (width, height) = (self.buffer.width, self.buffer.height);
+        let columns = usize::try_from(width).unwrap_or(0);
+        let rows = usize::try_from(height).unwrap_or(0);
+        let labels = {
+            let pixels = self.buffer.pixels();
+            let Some(mut canvas) = Canvas::new(columns, rows, pixels) else {
+                return;
+            };
+            canvas.clear();
+            shapes(&mut canvas)
+        };
+        let whole = Rect {
+            left: 0,
+            top: 0,
+            right: width,
+            bottom: height,
+        };
+        let (dc, fonts) = (self.buffer.dc, &mut self.fonts);
+        draw_labels_layered(dc, &mut self.buffer, fonts, &labels, whole);
+    }
+
+    /// The DC it can be copied from: premultiplied BGRA.
+    pub fn dc(&self) -> HDC {
+        self.buffer.dc
+    }
 }
 
 /// Pixels per design unit for a monitor `height` pixels tall.
@@ -1654,7 +1718,8 @@ mod tests {
         });
         dashboard.set_players(players.collect());
         if let Some(choice) = &settings.monitor {
-            let widths = |s: &crate::crt::Spec| shown(Widget::Panel, s.width());
+            let widths =
+                |s: &crate::crt::Spec| shown(Widget::Panel(0), s.width());
             dashboard.set_monitor(images::load_monitor(choice, widths).ok());
         }
         if let Some(choice) = &settings.tv {

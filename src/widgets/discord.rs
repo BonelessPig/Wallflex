@@ -217,8 +217,14 @@ pub enum Action {
     YoutubeClose,
     /// The `YouTube` widget: show the same on every TV, or stop that.
     YoutubeMirror,
+    /// The `YouTube` widget: open the channel guide, or close it.
+    YoutubeGuide,
+    /// The `YouTube` widget: mute it, or unmute it.
+    YoutubeMute,
     /// The security camera: turn the PC's camera on or off.
     Camera,
+    /// Turn the computer monitor that shows this panel on or off.
+    PanelPower(u8),
     /// The `YouTube` widget: open the channel's website in a window.
     YoutubeSignIn,
     /// The `YouTube` widget: turn a dial, up or down.
@@ -607,6 +613,9 @@ impl DiscordUi {
             | Action::YoutubeClose
             | Action::YoutubeSignIn
             | Action::YoutubeMirror
+            | Action::YoutubeGuide
+            | Action::YoutubeMute
+            | Action::PanelPower(_)
             | Action::Camera
             | Action::YoutubePower
             | Action::PlayerButton(..)

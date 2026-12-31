@@ -24,6 +24,8 @@ const WHITE_START: f64 = 0.15;
 const NARROWS: f64 = 0.35;
 /// How narrow a hologram gets, and how flat, as shares of its size.
 const FOLDED: (f64, f64) = (0.12, 0.004);
+/// How much of the time the button is pressed in.
+const PRESSED: f64 = 0.35;
 /// The power sign's size, as a share of the button's radius.
 const SIGN: f64 = 0.5;
 /// The sign's line weight, as a share of the button's radius.
@@ -67,6 +69,11 @@ impl Power {
     pub fn switch(&mut self) {
         self.off = !self.off;
         self.left = 1.0 - self.left;
+    }
+
+    /// Whether its button is still going in and out.
+    pub fn is_pressed(self) -> bool {
+        self.left > 1.0 - PRESSED
     }
 
     /// Moves the animation on by `elapsed`. Returns whether there's

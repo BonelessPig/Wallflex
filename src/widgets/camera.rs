@@ -10,7 +10,7 @@ use crate::color::Rgb;
 /// How it looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CameraLook {
-    /// A camera on a wall bracket.
+    /// An old enamelled one on a bracket, looking straight at you.
     #[default]
     Wall,
     /// One in light, above a small projector.
@@ -31,59 +31,109 @@ impl CameraLook {
     }
 }
 
-/// The wall camera's width and height.
-const SIZE: (f64, f64) = (92.0, 78.0);
+/// The old camera's width and height.
+const SIZE: (f64, f64) = (92.0, 100.0);
+/// A colour.
+const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
+    Rgb { r, g, b }
+}
+/// An area.
+const fn area(x0: f64, y0: f64, x1: f64, y1: f64) -> Area {
+    Area { x0, y0, x1, y1 }
+}
 /// A grey.
 const fn grey(level: u8) -> Rgb {
-    Rgb {
-        r: level,
-        g: level,
-        b: level,
-    }
+    rgb(level, level, level)
 }
-/// The bracket: the plate on the wall, the arm's corners and its width.
-const PLATE: Area = Area {
-    x0: 3.0,
-    y0: 34.0,
-    x1: 10.0,
-    y1: 62.0,
-};
-/// The arm from the plate up to the camera.
-const ARM: [(f64, f64); 3] = [(9.0, 48.0), (34.0, 48.0), (34.0, 34.0)];
-/// How thick the arm is, and the lit line along it.
-const ARM_WIDTH: (f64, f64) = (6.0, 1.6);
-/// The body.
-const BODY: Area = Area {
-    x0: 14.0,
-    y0: 11.0,
-    x1: 76.0,
-    y1: 36.0,
-};
-/// The hood over it, which reaches past the lens.
-const HOOD: [(f64, f64); 4] =
-    [(11.0, 7.0), (87.0, 7.0), (87.0, 12.0), (11.0, 13.0)];
-/// The lens' housing.
-const FRONT: Area = Area {
-    x0: 75.0,
-    y0: 13.0,
-    x1: 83.0,
-    y1: 34.0,
-};
-/// The glass at its end.
-const GLASS: Area = Area {
-    x0: 83.0,
-    y0: 16.0,
-    x1: 85.5,
-    y1: 31.0,
-};
-/// The glass' colour.
-const BLUE: Rgb = Rgb {
-    r: 0x5b,
-    g: 0x8d,
-    b: 0xc9,
-};
+/// Parts of the case from back to front: where each is, how round its
+/// corners are, and its colour at the top and at the bottom.
+const CASE: [(Area, f64, Rgb, Rgb); 8] = [
+    // The bracket: its plate, the stem and the knob that locks it.
+    (area(30.0, 1.0, 62.0, 7.0), 2.0, grey(0xb8), grey(0x5e)),
+    (area(41.0, 7.0, 51.0, 19.0), 0.0, grey(0x8e), grey(0x4c)),
+    (area(36.0, 10.0, 56.0, 16.0), 3.0, grey(0xc6), grey(0x56)),
+    // The case, with a dark edge, and the front set into it.
+    (
+        area(5.0, 17.0, 87.0, 82.0),
+        8.0,
+        rgb(0x8a, 0x7f, 0x66),
+        rgb(0x5c, 0x53, 0x40),
+    ),
+    (
+        area(6.0, 18.0, 86.0, 81.0),
+        7.0,
+        rgb(0xf3, 0xec, 0xd8),
+        rgb(0xb7, 0xab, 0x8e),
+    ),
+    (
+        area(11.0, 27.0, 81.0, 77.0),
+        4.0,
+        rgb(0x8f, 0x84, 0x6a),
+        rgb(0xee, 0xe6, 0xd0),
+    ),
+    (
+        area(12.0, 28.0, 80.0, 76.0),
+        3.5,
+        rgb(0xd2, 0xc8, 0xae),
+        rgb(0xc2, 0xb7, 0x9b),
+    ),
+    // The visor's shadow on it.
+    (
+        area(12.0, 28.0, 80.0, 31.0),
+        2.0,
+        rgb(0xa2, 0x97, 0x7c),
+        rgb(0xc6, 0xbb, 0xa0),
+    ),
+];
+/// The lens' middle.
+const LENS: (f64, f64) = (46.0, 53.0);
+/// The lens from the outside in: each ring's radius and colour.
+const BARREL: [(f64, Rgb); 8] = [
+    (22.5, rgb(0x6d, 0x64, 0x50)),
+    (21.8, grey(0xe4)),
+    (20.6, grey(0x9c)),
+    (19.4, grey(0x5a)),
+    (18.4, grey(0x1c)),
+    (16.6, grey(0x34)),
+    (15.8, grey(0x16)),
+    (13.4, grey(0x3c)),
+];
+/// The glass from the outside in, while it's on.
+const GLASS: [(f64, Rgb); 5] = [
+    (12.8, rgb(0x14, 0x1c, 0x34)),
+    (10.6, rgb(0x20, 0x33, 0x5e)),
+    (8.4, rgb(0x2c, 0x2a, 0x5c)),
+    (6.0, rgb(0x16, 0x14, 0x30)),
+    (3.6, rgb(0x04, 0x05, 0x0a)),
+];
+/// Its shutter while it's off: the blades and the lines between them.
+const SHUTTER: (Rgb, Rgb) = (grey(0x2e), grey(0x12));
+/// How many blades that has.
+const BLADES: u32 = 6;
+/// The light on the glass: from its middle, how big and how strong.
+const SHINE: [((f64, f64), f64, f64); 3] = [
+    ((-4.6, -5.0), 2.8, 0.5),
+    ((-1.4, -7.6), 1.1, 0.4),
+    ((4.6, 5.2), 1.7, 0.16),
+];
+/// The screws.
+const SCREWS: [(f64, f64); 3] = [(16.5, 34.5), (16.5, 65.5), (75.5, 71.5)];
+/// A screw's radius, and half its slot.
+const SCREW: (f64, f64) = (1.7, 1.1);
+/// The stripes under the lens: their colours, where the first starts, the
+/// size of each and how far apart they are.
+const STRIPES: [Rgb; 4] = [
+    rgb(0xc2, 0x45, 0x2d),
+    rgb(0xe0, 0xa0, 0x30),
+    rgb(0x4f, 0x8a, 0x54),
+    rgb(0x3a, 0x6e, 0xa5),
+];
+/// Where the first stripe starts and its size.
+const STRIPE: Area = area(15.0, 70.0, 17.4, 73.6);
+/// How far it is from one stripe to the next.
+const STRIPE_STEP: f64 = 3.2;
 /// The lamp: where it is and its radius, and how far its glow reaches.
-const LAMP: ((f64, f64), f64, f64) = ((23.0, 28.0), 2.6, 6.5);
+const LAMP: ((f64, f64), f64, f64) = ((74.5, 35.5), 2.4, 6.5);
 /// The lamp's colours, on and off.
 const LAMP_COLOR: (Rgb, Rgb) = (
     Rgb {
@@ -93,14 +143,14 @@ const LAMP_COLOR: (Rgb, Rgb) = (
     },
     grey(0x4a),
 );
-/// Roundness of the body's corners.
-const CORNER: f64 = 4.0;
 /// How much lighter it is when pointed at.
 const GLOW: f64 = 0.2;
 /// What it says underneath: where and how big.
-const WORDS: ((f64, f64), f64) = ((56.0, 62.0), 11.0);
+const WORDS: ((f64, f64), f64) = ((46.0, 95.0), 11.0);
 /// The hologram's lamp, in the icon's square.
-const LIGHT_LAMP: (f64, f64) = (15.0, 21.0);
+const LIGHT_LAMP: (f64, f64) = (34.0, 16.0);
+/// The hologram's lens: its middle, and the radius of each ring.
+const LIGHT_LENS: ((f64, f64), [f64; 2]) = ((22.0, 25.0), [8.5, 3.5]);
 
 /// The widget's size in design units.
 pub fn size(look: CameraLook) -> (f64, f64) {
@@ -124,7 +174,7 @@ pub fn draw(pen: &mut Pen<'_, '_>, look: CameraLook, on: bool, hovered: bool) {
     }
 }
 
-/// Draws the camera on its bracket.
+/// Draws the old camera, looking at you.
 fn draw_wall(pen: &mut Pen<'_, '_>, on: bool, hovered: bool) {
     let glow = if hovered { GLOW } else { 0.0 };
     let lit = |color| mix(INK, color, glow);
@@ -132,47 +182,89 @@ fn draw_wall(pen: &mut Pen<'_, '_>, on: bool, hovered: bool) {
         color: lit(color),
         alpha: 1.0,
     };
-    pen.line_width(&ARM, ARM_WIDTH.0, solid(grey(0x5a)));
-    pen.line_width(&ARM, ARM_WIDTH.1, solid(grey(0x9a)));
-    pen.shaded_box(PLATE, 2.0, |down| lit(mix(grey(0x48), grey(0x88), down)));
-    pen.shaded_box(BODY, CORNER, |down| lit(mix(grey(0x8c), grey(0xe6), down)));
-    pen.fill(FRONT, solid(grey(0x22)));
-    pen.fill(GLASS, solid(BLUE));
-    pen.polygon(&HOOD, solid(grey(0xf2)));
+    for (part, corner, top, bottom) in CASE {
+        pen.shaded_box(part, corner, |down| lit(mix(bottom, top, down)));
+    }
+    for (x, y) in SCREWS {
+        let (radius, slot) = SCREW;
+        pen.circle((x, y), radius, lit(grey(0x7a)), 1.0);
+        let line = [(x - slot, y - slot), (x + slot, y + slot)];
+        pen.line_width(&line, slot / 2.0, solid(grey(0x3a)));
+    }
+    let mut stripe = STRIPE;
+    for color in STRIPES {
+        pen.fill(stripe, solid(color));
+        stripe.x0 += STRIPE_STEP;
+        stripe.x1 += STRIPE_STEP;
+    }
+    for (radius, color) in BARREL {
+        pen.circle(LENS, radius, lit(color), 1.0);
+    }
+    draw_glass(pen, on);
     draw_lamp(pen, LAMP.0, on);
     if on || hovered {
         let words = if on { "CAMERA ON" } else { "CAMERA OFF" };
         let (at, size) = WORDS;
         pen.text(at, size, 1.0, Align::Center, words);
     }
-    let whole = Area {
-        x0: 0.0,
-        y0: 0.0,
-        x1: SIZE.0,
-        y1: SIZE.1,
-    };
-    pen.hit(whole, Action::Camera);
+    pen.hit(area(0.0, 0.0, SIZE.0, SIZE.1), Action::Camera);
 }
 
-/// Draws the camera as lines this wide.
+/// Draws the glass of its lens, or while it's off the shutter behind that.
+fn draw_glass(pen: &mut Pen<'_, '_>, on: bool) {
+    let (x, y) = LENS;
+    let whole = GLASS.map(|(radius, _)| radius).into_iter();
+    let whole = whole.fold(0.0, f64::max);
+    if on {
+        for (radius, color) in GLASS {
+            pen.circle(LENS, radius, color, 1.0);
+        }
+    } else {
+        let (blade, gap) = SHUTTER;
+        pen.circle(LENS, whole, blade, 1.0);
+        let turn = |blade: u32| {
+            let share = f64::from(blade) / f64::from(BLADES);
+            let (sin, cos) = (share * std::f64::consts::TAU).sin_cos();
+            (x + sin * whole, y - cos * whole)
+        };
+        // Each edge ends partway along the next, as the blades overlap.
+        for n in 0..BLADES {
+            let (from, next) = (turn(n), turn(n.saturating_add(2)));
+            let to =
+                (f64::midpoint(from.0, next.0), f64::midpoint(from.1, next.1));
+            let ink = Paint {
+                color: gap,
+                alpha: 1.0,
+            };
+            pen.line_width(&[from, to], 0.8, ink);
+        }
+    }
+    for ((right, down), radius, alpha) in SHINE {
+        pen.circle((x + right, y + down), radius, INK, alpha);
+    }
+}
+
+/// Draws the camera, looking at you, as lines this wide.
 fn draw_lines(pen: &mut Pen<'_, '_>, width: f64, ink: Paint) {
-    let shapes: [&[(f64, f64)]; 4] = [
-        // The body, the lens, the hood and the arm to the wall.
+    let shapes: [&[(f64, f64)]; 3] = [
+        // The case, the stem and the plate it hangs from.
         &[
-            (9.0, 13.0),
-            (33.0, 13.0),
-            (33.0, 25.0),
-            (9.0, 25.0),
-            (9.0, 13.0),
+            (5.0, 11.0),
+            (39.0, 11.0),
+            (39.0, 39.0),
+            (5.0, 39.0),
+            (5.0, 11.0),
         ],
-        &[(33.0, 15.0), (38.0, 15.0), (38.0, 23.0), (33.0, 23.0)],
-        &[(6.0, 9.0), (41.0, 9.0)],
-        &[(18.0, 25.0), (18.0, 33.0), (5.0, 33.0)],
+        &[(22.0, 11.0), (22.0, 5.0)],
+        &[(14.0, 5.0), (30.0, 5.0)],
     ];
     for line in shapes {
         pen.line_width(line, width, ink);
     }
-    pen.line_width(&[(5.0, 27.0), (5.0, 39.0)], width, ink);
+    let (middle, rings) = LIGHT_LENS;
+    for radius in rings {
+        pen.ring(middle, radius, width, ink.color, ink.alpha);
+    }
 }
 
 /// Draws the lamp at `at`, glowing red while it's `on`.

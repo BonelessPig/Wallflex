@@ -11,6 +11,7 @@ pub mod console;
 mod cover;
 mod desktop;
 mod discord;
+mod guide;
 mod http;
 pub mod images;
 mod layer;

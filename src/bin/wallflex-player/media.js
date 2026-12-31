@@ -13,6 +13,8 @@
   /** Changes undone at once each second, for a page that insists; after
    *  that, only the next look undoes them. */
   const UNDO_MAX = 20;
+  /** How long a stream that was clicked gets to open its page. */
+  const PICK_MS = 5000;
   /** A click on one of these is on a volume control. */
   const VOLUME_CONTROL = ["class", "aria-label", "title", "data-a-target", "data-testid"];
   /** How far up from what was clicked to look for one. */
@@ -55,9 +57,27 @@
 
   function apply(player) {
     if (volume === null) return;
+    if (isStreams()) {
+      hush(player);
+      return;
+    }
     // Muted, it keeps its volume, for the site's own unmute button.
     if (volume > 0 && Math.abs(player.volume - volume) > 0.005) player.volume = volume;
     if (player.muted !== (volume === 0)) player.muted = volume === 0;
+  }
+
+  /** Keeps a stream that YouTube TV starts by itself quiet and still,
+   *  unless it was just clicked: its page is on its way then. */
+  let hushed = 0, picked = -Infinity;
+  function hush(player) {
+    if (performance.now() - picked < PICK_MS) return;
+    if (!player.muted) player.muted = true;
+    if (!player.paused && hushed++ < UNDO_MAX) player.pause();
+  }
+  if (top) {
+    document.addEventListener("click", (e) => {
+      if (e.isTrusted) picked = performance.now();
+    }, true);
   }
 
   function setVolume(value, part) {
@@ -316,7 +336,7 @@
     else parent.postMessage({ wallflexTrack: what }, "*");
   }
   setInterval(() => {
-    undone = 0;
+    undone = hushed = 0;
     if (performance.now() - clicked >= CLICK_MS) media().forEach(apply);
     beat();
     // A page whose video is in a frame hears from the frame.
@@ -324,9 +344,12 @@
     else if (top && !teller?.isConnected) tell("stopped none");
   }, LOOK_MS);
 
-  /** Whether this page is for choosing a video: YouTube's plays previews
-   *  there, which shouldn't fill the screen. */
-  const isShelf = () => location.host === "www.youtube.com"
+  /** Whether this page is for choosing one of YouTube TV's streams. */
+  const isStreams = () => location.host === "tv.youtube.com"
+    && !location.pathname.startsWith("/watch/");
+  /** Whether this page is for choosing what to watch: YouTube plays
+   *  previews there, which shouldn't fill the screen. */
+  const isShelf = () => isStreams() || location.host === "www.youtube.com"
     && !/^\/(watch|shorts|live|embed)\b/.test(location.pathname);
 
   /** The biggest video here (that's playing), if it's big enough to matter. */
@@ -473,9 +496,21 @@
     host.postMessage("search");
   }, true);
 
+  // YouTube TV may go on to the last stream by itself. The TV was set to
+  // the choice, so go back to that, unless it insists.
+  const chose = isStreams();
+  function returnToStreams() {
+    if (!chose || isStreams() || picked > -Infinity) return false;
+    const KEY = "wallflexReturned";
+    if (location.host !== "tv.youtube.com" || sessionStorage[KEY]) return false;
+    sessionStorage[KEY] = "yes";
+    location.replace("/live");
+    return true;
+  }
+
   setInterval(() => {
     if (page !== location.href) left = null;
-    if (isShelf()) return;
+    if (isShelf() || returnToStreams()) return;
     begin();
     if (retries < RETRIES && isSmall()) {
       retries++;

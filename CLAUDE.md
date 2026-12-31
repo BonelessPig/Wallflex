@@ -382,6 +382,19 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   it; others collapse like a picture tube. Bars use the visualizer's
   levels: `Dashboard::visualizer_areas` says what moves with the sound,
   and the capture runs only while that's something (`set_audio`).
+  The middle of each dial (`CAP`) is a button, pushed after the halves so
+  it's on top: `YoutubeMute` (`YoutubeUi::unmuted` keeps the volume while
+  `volume` is 0) and `YoutubeGuide`, the channel guide.
+  `src/widgets/youtube/guide.rs` lays it out and draws it (paper from
+  `assets/guide/paper.svg`, rendered with `render-tv.ps1 paper guide`, or
+  a `pane` for TVs with `glow` buttons), in units of which the video is
+  960 wide; `win32/guide.rs` is its window, topmost and per-pixel alpha
+  like `search.rs`'s box, so the player is never touched. A picked
+  channel comes back as `WM_GUIDE` and does what turning the dial does.
+  YouTube TV (`tv.youtube.com`) is a channel whose pages, but `/watch/`,
+  are for choosing: `Place::Streams`/`Stream`, `isStreams` in `media.js`,
+  which mutes and pauses what the site starts there. The channel stays
+  the source; only mirrors go to the stream's own address.
   Mirroring is a channel, `Source::Mirror` (offered with more than one
   TV; the button tunes the others to it). `Tvs::leader` picks what it
   shows, `Tvs::acts_on` where its clicks and buttons go. The leader's
@@ -400,7 +413,11 @@ Rust lives in `%USERPROFILE%\.cargo\bin`; in Git Bash prepend it to
   never the user's real webcam.
 - `src/skin.rs`: what every look shares (a PNG plus a TOML, built in or
   from a folder next to the config): `Kind`, `Choice`, loading, listing
-  and checking places. `src/tv.rs` is the TVs; `src/deck.rs` the
+  and checking places. A monitor with `power` can be turned off
+  (`src/widgets/screens.rs`, per panel: `Widget::Panel(n)`, numbered as
+  the TVs are; `panels.json`; same frames as the TVs' power). An off
+  panel's readings repaint nothing (`Dashboard::shows_data`).
+  `src/tv.rs` is the TVs; `src/deck.rs` the
   visualizer's players (each widget's `style`, `[visualizer] style` for
   those without; `Widget::Visualizer(n)` is `Settings::players[n - 1]`
   in the settings, but one of its own per widget once numbered, paired

@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use crate::canvas::Area;
 use crate::image::Image;
-use crate::skin::{self, Choice, Kind, area, scaled};
+use crate::skin::{self, Choice, Kind, Spot, area, scaled, spot};
 
 /// The monitors' kind.
 const KIND: Kind = Kind {
@@ -57,6 +57,10 @@ pub struct Spec {
     /// The rows that are repeated to make it taller, from and to, as
     /// shares of the picture's height.
     pub grows: (f64, f64),
+    /// The power button, if it has one, before it's made to fit.
+    power: Option<Area>,
+    /// The lamp that's lit while it's on, likewise.
+    lamp: Option<Spot>,
 }
 
 /// A monitor ready to draw.
@@ -92,6 +96,36 @@ impl Spec {
         let shortest = tall * (1.0 - (self.grows.1 - self.grows.0));
         let around = tall - (self.screen.y1 - self.screen.y0);
         (wide, (around + height).max(shortest))
+    }
+
+    /// Whether it can be turned off.
+    pub fn has_power(&self) -> bool {
+        self.power.is_some()
+    }
+
+    /// How much lower what's under the screen is round a panel `height`
+    /// tall.
+    fn drop(&self, height: f64) -> f64 {
+        self.fitted(height).1 - self.size.1
+    }
+
+    /// Where the power button is round a panel `height` tall.
+    pub fn power(&self, height: f64) -> Option<Area> {
+        let drop = self.drop(height);
+        self.power.map(|key| Area {
+            y0: key.y0 + drop,
+            y1: key.y1 + drop,
+            ..key
+        })
+    }
+
+    /// Where the lamp is round a panel `height` tall.
+    pub fn lamp(&self, height: f64) -> Option<Spot> {
+        let drop = self.drop(height);
+        self.lamp.map(|lamp| Spot {
+            centre: (lamp.centre.0, lamp.centre.1 + drop),
+            ..lamp
+        })
     }
 
     /// The size to decode the picture at when it's shown `pixels` wide.
@@ -136,6 +170,11 @@ struct RawMonitor {
     screen: [u32; 4],
     /// The rows that can be repeated: from and to.
     grows: [u32; 2],
+    /// The power button, under the screen: left, top, width and height.
+    power: Option<[u32; 4]>,
+    /// The lamp that's lit while it's on, under the screen: its middle
+    /// and radius.
+    lamp: Option<[u32; 3]>,
 }
 
 /// Checks a description against its picture.
@@ -147,6 +186,20 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
     if from < screen.y0 || to > screen.y1 || from >= to {
         return Err("grows isn't two rows of the screen, top first".to_owned());
     }
+    let power = raw
+        .power
+        .map(|key| area("power", key, pixels))
+        .transpose()?;
+    let lamp = raw
+        .lamp
+        .map(|lamp| spot("lamp", lamp, pixels))
+        .transpose()?;
+    // They move down as the screen grows.
+    if power.is_some_and(|key| key.y0 < to)
+        || lamp.is_some_and(|lamp| lamp.centre.1 - lamp.radius < to)
+    {
+        return Err("power and lamp must be below the rows in grows".to_owned());
+    }
     // The screen is as wide as the panel.
     let scale = crate::widgets::PANEL_W / (screen.x1 - screen.x0);
     let tall = f64::from(pixels.1);
@@ -156,6 +209,8 @@ fn parse(text: &str, png: &[u8]) -> Result<Spec, String> {
         size: (f64::from(pixels.0) * scale, tall * scale),
         screen: scaled(screen, scale),
         grows: (from / tall, to / tall),
+        power: power.map(|key| scaled(key, scale)),
+        lamp: lamp.map(|lamp| lamp.scaled(scale)),
     })
 }
 
@@ -178,13 +233,15 @@ mod tests {
     #[test]
     fn fits_the_panel() {
         let text = "name = \"M\"\nscreen = [50, 40, 100, 120]\n\
-                    grows = [80, 100]";
+                    grows = [80, 100]\npower = [150, 170, 20, 10]";
         let spec = parse(text, &png(200, 200)).unwrap();
         let unit = PANEL_W / 100.0;
         assert!(near(spec.width(), 200.0 * unit));
         assert!(near(spec.spot().0, 50.0 * unit));
         let height = |panel: f64| spec.fitted(panel).1;
         assert!(near(height(300.0 * unit), 380.0 * unit), "grows");
+        let key = spec.power(300.0 * unit).unwrap();
+        assert!(near(key.y0, 350.0 * unit), "stays at the bottom");
         assert!(near(height(110.0 * unit), 190.0 * unit), "shrinks");
         assert!(near(height(1.0), 180.0 * unit), "only so far");
         assert_eq!(spec.decode_size(100), (100, 100));
@@ -198,6 +255,8 @@ mod tests {
             "screen = [50, 40, 100, 120]\ngrows = [100, 80]",
             "screen = [50, 40, 100, 120]\ngrows = [10, 80]",
             "screen = [50, 40, 100, 120]",
+            "screen = [50, 40, 100, 120]\ngrows = [80, 100]\n\
+             power = [150, 90, 20, 10]",
         ] {
             let text = format!("name = \"M\"\n{text}");
             assert!(parse(&text, &png(200, 200)).is_err(), "{text}");
