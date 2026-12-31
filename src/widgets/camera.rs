@@ -5,7 +5,7 @@
 use super::book::ICON;
 use super::gel::{self, Gel};
 use super::props::ellipse;
-use super::{Action, Align, INK, Pen, projector};
+use super::{Action, Align, INK, Pen, deco, projector};
 use crate::canvas::{Area, Paint, mix};
 use crate::color::Rgb;
 
@@ -17,17 +17,18 @@ pub enum CameraLook {
     Wall,
     /// One in light, above a small projector.
     Hologram,
-    /// A ball of see-through plastic on a stand.
+    /// A ball of see-through plastic on a stand, or a sun of brass.
     Gel(Gel),
 }
 
 impl CameraLook {
     /// Each of them.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Wall,
         Self::Hologram,
         Self::Gel(Gel::Jelly),
         Self::Gel(Gel::Brat),
+        Self::Gel(Gel::Deco),
     ];
 
     /// The one the config calls `style`, if there is one.
@@ -162,8 +163,23 @@ const BALL: ((f64, f64), f64) = ((46.0, 39.0), 35.0);
 const EYE: f64 = 0.86;
 /// The shine on the ball: how far over its middle, and its radii.
 const BALL_SHINE: (f64, f64, f64) = (26.0, 19.0, 6.0);
+/// The Art Deco one's sun, behind the ball: how far its rays reach, long
+/// and short, and how many of each there are.
+const SUN: ((f64, f64), u32) = ((38.0, 33.5), 16);
+/// The rings of its face from the outside in.
+const FACE: [(f64, Rgb); 4] = [
+    (28.5, deco::BRASS.deep),
+    (27.6, deco::BRASS.body),
+    (25.4, deco::EMERALD),
+    (20.8, deco::BRASS.light),
+];
+/// Its steps from the top: half of each one's width, its top and bottom.
+const FEET: [(f64, f64, f64); 3] =
+    [(12.0, 64.0, 72.0), (20.0, 70.0, 77.0), (29.0, 76.0, 83.0)];
 /// Where its lamp is.
 const BALL_LAMP: (f64, f64) = (69.0, 60.0);
+/// Where the Art Deco one's is.
+const SUN_LAMP: (f64, f64) = (46.0, 79.5);
 /// What it stands on.
 const STAND: Area = area(24.0, 68.0, 68.0, 83.0);
 /// The hologram's lamp, in the icon's square.
@@ -184,6 +200,7 @@ pub fn size(look: CameraLook) -> (f64, f64) {
 pub fn draw(pen: &mut Pen<'_, '_>, look: CameraLook, on: bool, hovered: bool) {
     match look {
         CameraLook::Wall => draw_wall(pen, on, hovered),
+        CameraLook::Gel(Gel::Deco) => draw_sun(pen, on, hovered),
         CameraLook::Gel(gel) => draw_ball(pen, gel, on, hovered),
         CameraLook::Hologram => {
             projector::draw(pen, hovered, Action::Camera, draw_lines);
@@ -266,6 +283,46 @@ fn draw_ball(pen: &mut Pen<'_, '_>, gel: Gel, on: bool, hovered: bool) {
     let color = INK;
     pen.polygon(&gloss, Paint { color, alpha: 0.6 });
     draw_lamp(pen, BALL_LAMP, on);
+    draw_words(pen, on, hovered);
+}
+
+/// Draws the same lens in a sun of brass on a stepped foot, looking at
+/// you.
+fn draw_sun(pen: &mut Pen<'_, '_>, on: bool, hovered: bool) {
+    let glow = if hovered { GLOW } else { 0.0 };
+    let lit = |color| mix(INK, color, glow);
+    let (middle, _) = BALL;
+    let (x, y) = middle;
+    for (half, top, bottom) in FEET {
+        let step = area(x - half, top, x + half, bottom);
+        pen.fill(step, deco::solid(lit(deco::BRASS.body)));
+        let inner = area(x - half + 1.2, top + 1.8, x + half - 1.2, bottom);
+        pen.fill(inner, deco::solid(lit(deco::LACQUER)));
+    }
+    let ((long, short), count) = SUN;
+    let half = 0.5 / f64::from(count);
+    let (gold, enamel) = (deco::BRASS.body, deco::EMERALD);
+    let round = (count, (0.0, 1.0));
+    deco::rays(pen, middle, (20.0, long), round, deco::solid(lit(gold)));
+    let between = (count, (half, 1.0 + half));
+    deco::rays(
+        pen,
+        middle,
+        (20.0, short),
+        between,
+        deco::solid(lit(enamel)),
+    );
+    for (radius, color) in FACE {
+        pen.circle(middle, radius, lit(color), 1.0);
+    }
+    let origin = pen.origin;
+    pen.origin.1 += y - LENS.1;
+    for (radius, color) in BARREL {
+        pen.circle(LENS, radius * EYE, lit(color), 1.0);
+    }
+    draw_glass(pen, on);
+    pen.origin = origin;
+    draw_lamp(pen, SUN_LAMP, on);
     draw_words(pen, on, hovered);
 }
 

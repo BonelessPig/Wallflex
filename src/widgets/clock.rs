@@ -1,7 +1,9 @@
 //! The clock widget: the PC's time, in one of several looks, retro
 //! (walnut, a sunburst, a flip clock) or futuristic (a hologram, planets
-//! in orbit, glowing segments), or from the 2000s (see-through plastic).
+//! in orbit, glowing segments), from the 2000s (see-through plastic)
+//! or Art Deco.
 
+mod deco;
 mod digital;
 mod dock;
 mod glow;
@@ -45,11 +47,13 @@ pub enum Look {
     Brat,
     /// A clock with speakers and a pocket player standing in it.
     Dock,
+    /// A stepped tower of lacquer and brass.
+    Deco,
 }
 
 impl Look {
     /// Every one, the usual one first.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Walnut,
         Self::Sunburst,
         Self::Flip,
@@ -59,6 +63,7 @@ impl Look {
         Self::Jelly,
         Self::Brat,
         Self::Dock,
+        Self::Deco,
     ];
 
     /// What the config calls it, and what the settings app does.
@@ -73,6 +78,7 @@ impl Look {
             Self::Jelly => Gel::Jelly.names(),
             Self::Brat => Gel::Brat.names(),
             Self::Dock => ("dock", "Player dock (2000s)"),
+            Self::Deco => Gel::Deco.names(),
         }
     }
 
@@ -148,6 +154,7 @@ pub fn size(look: Look) -> (f64, f64) {
         Look::Segments | Look::Brat => digital::SEGMENTS_SIZE,
         Look::Jelly => jelly::SIZE,
         Look::Dock => dock::SIZE,
+        Look::Deco => deco::SIZE,
     }
 }
 
@@ -186,6 +193,7 @@ pub fn draw(pen: &mut Pen<'_, '_>, look: Look, time: Time) {
         Look::Brat => digital::draw_segments(pen, time, &digital::LCD),
         Look::Jelly => jelly::draw(pen, time),
         Look::Dock => dock::draw(pen, time),
+        Look::Deco => deco::draw(pen, time),
     }
 }
 

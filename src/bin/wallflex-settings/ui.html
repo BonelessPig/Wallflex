@@ -1849,9 +1849,10 @@ function updateWidgetFields(li, wi) {
   ANCHORS.forEach((a, i) => spots[i]?.classList.toggle("on", a === w.anchor));
 }
 
-/** The looks of the 2000s, which every widget has. */
+/** The themes' looks, which every widget has. */
 const GELS = [{ name: "jelly", label: "Jelly (2000s, see-through)" },
-  { name: "brat", label: "Brat (2000s cyber)" }];
+  { name: "brat", label: "Brat (2000s cyber)" },
+  { name: "deco", label: "Art Deco (lacquer and brass)" }];
 /** The other looks of the widgets that open something. */
 const OPENERS = [{ name: "book", label: "Book for a desk or shelf" },
   { name: "hologram", label: "Hologram (futuristic)" }, ...GELS];
@@ -1882,19 +1883,23 @@ const LOOKS = {
     { name: "tube", label: "Glass tube (futuristic)" },
     { name: "terrarium", label: "Plant under a dome (futuristic)" },
     { name: "jelly", label: "Lava lamp (2000s)" },
-    { name: "brat", label: "Plasma ball (2000s cyber)" }] },
+    { name: "brat", label: "Plasma ball (2000s cyber)" },
+    { name: "deco", label: "Fan of glass (Art Deco)" }] },
   mug: { none: "Coffee mug (retro)", of: (w) => w, key: "style",
     list: () => [{ name: "hologram", label: "Glowing cup (futuristic)" },
       { name: "jelly", label: "Pink fizz (2000s)" },
-      { name: "brat", label: "Lime cup (2000s cyber)" }] },
+      { name: "brat", label: "Lime cup (2000s cyber)" },
+      { name: "deco", label: "Champagne (Art Deco)" }] },
   books: { none: "Standing (retro)", of: (w) => w, key: "style", list: () => [
     { name: "pile", label: "In a pile (retro)" },
     { name: "crystals", label: "Crystals (futuristic)" },
     { name: "jelly", label: "Candy disc cases (2000s)" },
-    { name: "brat", label: "Stack of discs (2000s cyber)" }] },
+    { name: "brat", label: "Stack of discs (2000s cyber)" },
+    { name: "deco", label: "Patterned spines (Art Deco)" }] },
   phone: { none: "Rotary (retro)", of: (w) => w, key: "style", list: () => [
     { name: "jelly", label: "See-through (2000s)" },
-    { name: "brat", label: "Flip phone (2000s cyber)" }] },
+    { name: "brat", label: "Flip phone (2000s cyber)" },
+    { name: "deco", label: "Ivory and brass (Art Deco)" }] },
 };
 
 function lookOf(w) {
@@ -2687,15 +2692,20 @@ function sceneCard(scene, shown) {
       el("button", { onclick: () => deleteScene(scene) }, "Delete")));
 }
 
-/** The themes: the look each widget gets, and what it's called. */
+/** Looks from the 2000s that fit both of its themes, which leave them as
+ *  they are. */
+const Y2K = ["dock", "cd-player"];
+/** The themes: the look each widget gets, what it's called, and the looks
+ *  it leaves alone. */
 const THEMES = [
-  { name: "jelly", label: "Jelly", about: "See-through electronics in candy colours" },
-  { name: "brat", label: "Brat", about: "Lime, black and pink, from the cyber 2000s" },
+  { name: "jelly", label: "Jelly", about: "See-through electronics in candy colours", keeps: Y2K },
+  { name: "brat", label: "Brat", about: "Lime, black and pink, from the cyber 2000s", keeps: Y2K },
+  { name: "deco", label: "Art Deco", about: "Lacquer, brass and emerald, from the 1920s", keeps: [] },
 ];
 
-/** The settings `m` with every widget in the theme `name`, in front of
+/** The settings `m` with every widget in this theme, in front of
  *  `image`. Where the widgets are stays the same. */
-function withTheme(m, name, image) {
+function withTheme(m, { name, keeps }, image) {
   const all = JSON.parse(JSON.stringify(m));
   Object.assign(all, { image, image_fit: "fill", transparent: false });
   all.youtube.tv = name;
@@ -2704,21 +2714,18 @@ function withTheme(m, name, image) {
     Object.assign(l, { background: null, imageMode: "inherit", image: "",
       image_fit: null, image_zoom: null, image_offset: [0, 0] });
     for (const w of l.widgets) {
-      if (STYLED.includes(w.kind) && !THEME_KEEPS.includes(w.style)) w.style = name;
+      if (STYLED.includes(w.kind) && !keeps.includes(w.style)) w.style = name;
     }
   }
   return all;
 }
-
-/** Looks that fit every theme, so a theme leaves them as they are. */
-const THEME_KEEPS = ["dock", "cd-player"];
 
 /** Puts a theme on every monitor. */
 async function applyTheme(theme) {
   try {
     const res = await (await api("/api/theme/import", theme.name)).json();
     if (!res.ok) throw new Error(res.error);
-    model = withTheme(model, theme.name, res.path);
+    model = withTheme(model, theme, res.path);
     changed();
     toast(`${theme.label} is on everything. Save to see it on the desktop.`);
   } catch (e) {
@@ -2732,7 +2739,7 @@ function themeSection() {
     el("p", {}, "A theme changes every widget's look and the wallpaper. Your widgets stay "
       + "where they are. Save what's set up now as a scene first to be able to go back to it."),
     ...THEMES.map((theme) => el("div", { class: "card scene" },
-      miniDesk(withTheme(model, theme.name, THEME_PICTURE + theme.name)),
+      miniDesk(withTheme(model, theme, THEME_PICTURE + theme.name)),
       el("div", { class: "title" }, el("h2", {}, theme.label)),
       el("p", {}, theme.about),
       el("div", { class: "wrap" },

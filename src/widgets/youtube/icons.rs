@@ -4,6 +4,7 @@
 use super::{Area, INK, Paint, Pen, QUIET, Rgb};
 use crate::canvas::mix;
 use crate::tv::Buttons;
+use crate::widgets::deco;
 use crate::widgets::gel::{self, Gel, Tint};
 use crate::widgets::props::ellipse;
 
@@ -308,6 +309,17 @@ pub fn draw(
         }
         Buttons::Brat => {
             draw_gel(pen, (centre, half), icon, Gel::Brat, hovered);
+        }
+        Buttons::Deco => {
+            // Lacquer in two rings of brass.
+            let brass = deco::BRASS;
+            pen.circle(centre, half * 0.96, pick((brass.body, INK)), 1.0);
+            pen.circle(centre, half * 0.85, deco::LACQUER, 1.0);
+            let ground = pick((deco::LACQUER, deco::EMERALD));
+            pen.circle(centre, half * 0.78, brass.deep, 1.0);
+            pen.circle(centre, half * 0.72, ground, 1.0);
+            let paint = deco::solid(pick((brass.light, INK)));
+            icon.draw(pen, centre, size, (WEIGHT, paint));
         }
     }
 }

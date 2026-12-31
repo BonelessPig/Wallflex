@@ -51,8 +51,8 @@ wallpaper shows through), with widgets placed by a layout per monitor:
 - **For the desk and shelf:** lamps that switch on and off, a mug to sip
   from, a telephone, and books that each hold a note.
 
-Most have a retro and a futuristic look and two from the 2000s
-(see-through candy plastic, and lime and black). A **theme** puts one of
+Most have a retro and a futuristic look, two from the 2000s (see-through
+candy plastic, and lime and black) and an Art Deco one. A **theme** puts one of
 those on everything, wallpaper included, and **scenes** switch between
 whole setups in a click.
 

@@ -29,18 +29,19 @@ pub enum Look {
     Book,
     /// The icon in light, above a small projector.
     Hologram,
-    /// The icon on a shiny plastic button.
+    /// The icon on a button of plastic, or of lacquer.
     Gel(Gel),
 }
 
 impl Look {
     /// Each of them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Icon,
         Self::Book,
         Self::Hologram,
         Self::Gel(Gel::Jelly),
         Self::Gel(Gel::Brat),
+        Self::Gel(Gel::Deco),
     ];
 
     /// The one the config calls `style`, if there is one.
@@ -212,7 +213,7 @@ mod tests {
     const SIDE: usize = 344;
 
     /// Each widget that opens something, and what a click on it is.
-    fn all() -> [(Widget, Action); 8] {
+    fn all() -> [(Widget, Action); 9] {
         [
             (Widget::Guides(Look::Icon), Action::OpenGuides),
             (Widget::Guides(Look::Book), Action::OpenGuides),
@@ -222,6 +223,7 @@ mod tests {
             (Widget::Settings(Look::Hologram), Action::OpenSettings),
             (Widget::Guides(Look::Gel(Gel::Jelly)), Action::OpenGuides),
             (Widget::Settings(Look::Gel(Gel::Brat)), Action::OpenSettings),
+            (Widget::Guides(Look::Gel(Gel::Deco)), Action::OpenGuides),
         ]
     }
 

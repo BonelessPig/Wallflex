@@ -19,7 +19,7 @@ const KIND: Kind = Kind {
     built_in: &BUILT_IN,
 };
 /// The built-in players: name, description file and picture.
-const BUILT_IN: [skin::BuiltIn; 8] = [
+const BUILT_IN: [skin::BuiltIn; 9] = [
     (
         "turntable",
         include_str!("../assets/players/turntable.toml"),
@@ -59,6 +59,11 @@ const BUILT_IN: [skin::BuiltIn; 8] = [
         "cd-player",
         include_str!("../assets/players/cd-player.toml"),
         include_bytes!("../assets/players/cd-player.png"),
+    ),
+    (
+        "deco",
+        include_str!("../assets/players/deco.toml"),
+        include_bytes!("../assets/players/deco.png"),
     ),
 ];
 /// What's behind a tape or record unless the description says.
@@ -423,6 +428,7 @@ mod tests {
     fn players_have_their_buttons() {
         for (name, buttons) in [
             ("turntable", &[Button::PlayStop][..]),
+            ("deco", &[Button::PlayStop]),
             (
                 "portable",
                 &[Button::Play, Button::Stop, Button::Rewind, Button::Forward],

@@ -9,6 +9,7 @@
 mod book;
 mod camera;
 mod clock;
+mod deco;
 mod discord;
 mod gel;
 mod guides;

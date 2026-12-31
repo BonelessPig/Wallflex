@@ -20,6 +20,8 @@ pub enum Look {
     Cases,
     /// Lime and black ones, lying in a stack.
     Stack,
+    /// Books standing in a row, bound in Art Deco patterns.
+    Deco,
 }
 
 /// The size of a row, a pile and the crystals.
@@ -34,6 +36,21 @@ const ROW: [Standing; 5] = [
     (21.0, 112.0, rgb(0x22, 0x40, 0x5a)),
     (25.0, 118.0, rgb(0x4c, 0x2b, 0x45)),
 ];
+/// The Art Deco ones.
+const DECO: [Standing; 5] = [
+    (24.0, 124.0, rgb(0x0f, 0x5a, 0x4f)),
+    (22.0, 110.0, rgb(0xe6, 0xda, 0xba)),
+    (27.0, 134.0, rgb(0x14, 0x1c, 0x20)),
+    (23.0, 116.0, rgb(0x7c, 0x22, 0x2c)),
+    (25.0, 122.0, rgb(0x15, 0x3a, 0x58)),
+];
+/// The chevrons on their spines: how many, how far apart and how tall
+/// each is, the first one's place as a share of the height, and how wide
+/// the lines are.
+const CHEVRONS: (u8, f64, f64, f64, f64) = (4, 7.0, 6.0, 0.24, 1.6);
+/// The diamond below those: its place as a share of the height, and how
+/// far it reaches up and across.
+const DIAMOND: (f64, f64, f64) = (0.66, 11.0, 5.5);
 /// Where the first of them stands, on what line, and the room between.
 const ROW_AT: (f64, f64, f64) = (18.0, 174.0, 1.0);
 /// How far the last one is from the rest at its foot, and how far over it
@@ -111,7 +128,7 @@ const TIP: (f64, f64, f64) = (20.0, 12.0, 0.56);
 pub fn size(look: Look) -> (f64, f64) {
     let [row, pile, crystals] = SIZES;
     match look {
-        Look::Row | Look::Cases => row,
+        Look::Row | Look::Cases | Look::Deco => row,
         Look::Pile | Look::Stack => pile,
         Look::Crystals => crystals,
     }
@@ -125,6 +142,7 @@ pub fn count(look: Look) -> u8 {
         Look::Crystals => CRYSTALS.len(),
         Look::Cases => CASES.0.len(),
         Look::Stack => STACK.len(),
+        Look::Deco => DECO.len(),
     };
     u8::try_from(count).unwrap_or(u8::MAX)
 }
@@ -141,7 +159,8 @@ pub fn draw(
     let note = |n: u8| notes.get(usize::from(n)).and_then(Option::as_ref);
     let state = |n: u8| (note(n).is_some(), pointed == Some(n));
     let areas = match look {
-        Look::Row => draw_row(pen, state),
+        Look::Row => draw_row(pen, &ROW, false, state),
+        Look::Deco => draw_row(pen, &DECO, true, state),
         Look::Pile => draw_pile(pen, state),
         Look::Crystals => draw_crystals(pen, state),
         Look::Cases => draw_cases(pen, state),
@@ -167,10 +186,37 @@ fn corners(area: Area) -> [(f64, f64); 4] {
     [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 }
 
-/// Draws the standing books. `state` says whether each has a note and is
-/// pointed at. Returns where each is.
+/// A chevron's line.
+type Chevron = [(f64, f64); 3];
+
+/// The gilded patterns on an Art Deco spine: lines for its chevrons, then
+/// the corners of its diamond.
+fn patterns(book: Area) -> (Vec<Chevron>, [(f64, f64); 4]) {
+    let Area { x0, y0, x1, y1 } = book;
+    let (tall, middle) = (y1 - y0, f64::midpoint(x0, x1));
+    let (count, apart, rise, from, _) = CHEVRONS;
+    let chevrons = (0..count).map(|n| {
+        let y = y0 + tall * from + f64::from(n) * apart;
+        [(x0 + 3.0, y + rise), (middle, y), (x1 - 3.0, y + rise)]
+    });
+    let (at, up, across) = DIAMOND;
+    let y = y0 + tall * at;
+    let diamond = [
+        (middle, y - up),
+        (middle + across, y),
+        (middle, y + up),
+        (middle - across, y),
+    ];
+    (chevrons.collect(), diamond)
+}
+
+/// Draws the standing `books`, maybe with Art Deco `patterned` spines.
+/// `state` says whether each has a note and is pointed at. Returns where
+/// each is.
 fn draw_row(
     pen: &mut Pen<'_, '_>,
+    books: &[Standing],
+    patterned: bool,
     state: impl Fn(u8) -> (bool, bool),
 ) -> Vec<Area> {
     let (mut left, floor, gap) = ROW_AT;
@@ -181,8 +227,8 @@ fn draw_row(
         paint(Rgb::BLACK, 0.7),
     );
     let mut areas = Vec::new();
-    for (n, (width, height, color)) in (0..).zip(ROW) {
-        let leans = usize::from(n).saturating_add(1) == ROW.len();
+    for (n, &(width, height, color)) in (0_u8..).zip(books) {
+        let leans = usize::from(n).saturating_add(1) == books.len();
         let (apart, angle) = if leans { LEAN } else { (0.0, 0.0) };
         left += apart;
         let (has_note, pointed) = state(n);
@@ -220,6 +266,15 @@ fn draw_row(
             let y = top + height * share;
             let band = area(left, y, left + width, y + thick);
             part(band, paint(GOLD, 0.85));
+        }
+        if patterned {
+            let (chevrons, diamond) = patterns(book);
+            for line in chevrons {
+                let line = turned(&line, pivot, angle);
+                pen.line_width(&line, CHEVRONS.4, paint(GOLD, 1.0));
+            }
+            let diamond = turned(&diamond, pivot, angle);
+            pen.polygon(&diamond, paint(GOLD, 1.0));
         }
         // Where it leans to counts too.
         let reach = height * angle.abs().sin();

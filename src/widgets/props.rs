@@ -72,25 +72,29 @@ const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
 
 impl Prop {
     /// Each of them, with the config's kind and style for it.
-    pub const ALL: [(Self, &'static str, &'static str); 18] = [
+    pub const ALL: [(Self, &'static str, &'static str); 22] = [
         (Self::Lamp(Lamp::Banker), "lamp", NONE),
         (Self::Lamp(Lamp::Ring), "lamp", "ring"),
         (Self::Lamp(Lamp::Tube), "lamp", "tube"),
         (Self::Lamp(Lamp::Terrarium), "lamp", "terrarium"),
         (Self::Lamp(Lamp::Lava), "lamp", "jelly"),
         (Self::Lamp(Lamp::Plasma), "lamp", "brat"),
+        (Self::Lamp(Lamp::Fan), "lamp", "deco"),
         (Self::Mug(Mug::Mug), "mug", NONE),
         (Self::Mug(Mug::Cup), "mug", "hologram"),
         (Self::Mug(Mug::Tumbler), "mug", "jelly"),
         (Self::Mug(Mug::Lime), "mug", "brat"),
+        (Self::Mug(Mug::Coupe), "mug", "deco"),
         (Self::Books(Books::Row), "books", NONE),
         (Self::Books(Books::Pile), "books", "pile"),
         (Self::Books(Books::Crystals), "books", "crystals"),
         (Self::Books(Books::Cases), "books", "jelly"),
         (Self::Books(Books::Stack), "books", "brat"),
+        (Self::Books(Books::Deco), "books", "deco"),
         (Self::Phone(Phone::Rotary), "phone", NONE),
         (Self::Phone(Phone::Clear), "phone", "jelly"),
         (Self::Phone(Phone::Flip), "phone", "brat"),
+        (Self::Phone(Phone::Ivory), "phone", "deco"),
     ];
 
     /// The one the config calls this; `None` if it isn't one of these

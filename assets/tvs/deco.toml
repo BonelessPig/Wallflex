@@ -1,0 +1,14 @@
+# "Your own TVs" in docs/SETUP.md explains these; positions are in
+# pixels of deco.png.
+name = "Art Deco (lacquer and brass)"
+screen = [117, 309, 960, 540]
+corner = 4
+controls = [99, 888, 996, 60]
+channel_dial = [1277, 378, 63]
+volume_dial = [1277, 561, 63]
+pointer = "#F8E7B0"
+power = [1277, 849, 24]
+bars = [1176, 687, 201, 102]
+bars_lamps = 9
+bars_color = "#E2B64E"
+buttons = "deco"

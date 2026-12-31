@@ -24,7 +24,7 @@ const KIND: Kind = Kind {
     built_in: &BUILT_IN,
 };
 /// The built-in TVs: name, description file and picture.
-const BUILT_IN: [skin::BuiltIn; 4] = [
+const BUILT_IN: [skin::BuiltIn; 5] = [
     (
         "vintage",
         include_str!("../assets/tvs/vintage.toml"),
@@ -44,6 +44,11 @@ const BUILT_IN: [skin::BuiltIn; 4] = [
         "brat",
         include_str!("../assets/tvs/brat.toml"),
         include_bytes!("../assets/tvs/brat.png"),
+    ),
+    (
+        "deco",
+        include_str!("../assets/tvs/deco.toml"),
+        include_bytes!("../assets/tvs/deco.png"),
     ),
 ];
 /// Heights a screen may have, as shares of its width. `YouTube` wants
@@ -71,6 +76,8 @@ pub enum Buttons {
     Jelly,
     /// Lime ones.
     Brat,
+    /// Black lacquer in rings of brass.
+    Deco,
 }
 
 impl Buttons {
@@ -82,6 +89,7 @@ impl Buttons {
             Self::Glow => Some(Glass::Hologram),
             Self::Jelly => Some(Glass::Gel(Gel::Jelly)),
             Self::Brat => Some(Glass::Gel(Gel::Brat)),
+            Self::Deco => Some(Glass::Gel(Gel::Deco)),
         }
     }
 }
@@ -280,8 +288,8 @@ struct RawTv {
     backing: Option<u8>,
     /// The colour of the dials' pointers, `"#RRGGBB"`.
     pointer: Option<String>,
-    /// How the buttons look: `"plain"`, `"ivory"`, `"glow"`, `"jelly"` or
-    /// `"brat"`.
+    /// How the buttons look: `"plain"`, `"ivory"`, `"glow"`, `"jelly"`,
+    /// `"brat"` or `"deco"`.
     #[serde(default)]
     buttons: Buttons,
 }
@@ -440,7 +448,9 @@ mod tests {
         choice.set_base_dir(&dir);
         let loaded = load(&choice).map(|s| s.spec.label);
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(names, ["vintage", "hologram", "jelly", "brat", "mine"]);
+        let built_in = ["vintage", "hologram", "jelly", "brat", "deco"];
+        assert_eq!(names[..built_in.len()], built_in);
+        assert_eq!(names[built_in.len()..], ["mine"]);
         assert_eq!(loaded, Ok("Mine".to_owned()));
     }
 }

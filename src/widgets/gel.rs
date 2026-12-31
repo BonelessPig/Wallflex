@@ -1,19 +1,22 @@
 //! The looks of the 2000s: see-through plastic with a shine on it, in
 //! candy colours ("jelly") or in lime and black ("brat"). What's here
-//! draws the plastic; each widget says what it makes of it.
+//! draws the plastic; each widget says what it makes of it. A third look
+//! goes the same ways but is of black lacquer and brass: see `deco.rs`.
 
 use super::book::ICON;
-use super::{Action, Align, INK, Pen, whole};
+use super::{Action, Align, INK, Pen, deco, whole};
 use crate::canvas::{Area, Paint, mix};
 use crate::color::Rgb;
 
-/// Which of the two.
+/// Which of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gel {
     /// Candy colours, another for each widget.
     Jelly,
     /// Lime with black and pink.
     Brat,
+    /// Art Deco: no plastic, but black lacquer and brass.
+    Deco,
 }
 
 /// A colour of plastic: where it's lit, on the whole, and in the shade.
@@ -165,14 +168,15 @@ const CORNER_STEPS: u8 = 8;
 pub const BUTTON_SIZE: (f64, f64) = (BUTTON.0, BUTTON.0);
 
 impl Gel {
-    /// Both.
-    pub const ALL: [Self; 2] = [Self::Jelly, Self::Brat];
+    /// Each of them.
+    pub const ALL: [Self; 3] = [Self::Jelly, Self::Brat, Self::Deco];
 
     /// What the config calls it, and what the settings app does.
     pub fn names(self) -> (&'static str, &'static str) {
         match self {
             Self::Jelly => ("jelly", "Jelly (2000s, see-through)"),
             Self::Brat => ("brat", "Brat (2000s cyber)"),
+            Self::Deco => ("deco", "Art Deco (lacquer and brass)"),
         }
     }
 
@@ -186,6 +190,7 @@ impl Gel {
         match self {
             Self::Jelly => own,
             Self::Brat => LIME,
+            Self::Deco => deco::BRASS,
         }
     }
 
@@ -194,6 +199,7 @@ impl Gel {
         match self {
             Self::Jelly => mix(tint.deep, Rgb::BLACK, SCREEN_SHADE),
             Self::Brat => NIGHT,
+            Self::Deco => deco::LACQUER,
         }
     }
 
@@ -201,7 +207,7 @@ impl Gel {
     pub fn print(self) -> Rgb {
         match self {
             Self::Jelly => INK,
-            Self::Brat => NIGHT,
+            Self::Brat | Self::Deco => NIGHT,
         }
     }
 }
@@ -283,6 +289,10 @@ pub(super) fn draw_pane(
     if width <= 0.0 || height <= 0.0 {
         return;
     }
+    if gel == Gel::Deco {
+        deco::draw_pane(pen, (width, height));
+        return;
+    }
     let tint = gel.tint(own);
     let (room, corner, rim, screen_corner) = PANE;
     let all = Area {
@@ -356,6 +366,7 @@ fn draw_sign(pen: &mut Pen<'_, '_>, gel: Gel, (x, y): (f64, f64)) {
             let foot = (x, y + words * 0.27);
             pen.text_in(color, foot, words, 1.0, Align::Center, "brat");
         }
+        Gel::Deco => deco::draw_sun(pen, (x, y)),
     }
 }
 
@@ -385,6 +396,10 @@ pub(super) fn draw_button(
     action: Action,
     icon: impl Fn(&mut Pen<'_, '_>, f64, Paint),
 ) {
+    if gel == Gel::Deco {
+        deco::draw_button(pen, hovered, action, icon);
+        return;
+    }
     let (size, face, corner) = BUTTON;
     let mut tint = gel.tint(own);
     if hovered {

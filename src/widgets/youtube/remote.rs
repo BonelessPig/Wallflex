@@ -160,7 +160,7 @@ pub fn draw_lying(pen: &mut Pen<'_, '_>, area: Area, look: Gel, hovered: bool) {
     pen.glow(shadow, radii, Paint { color, alpha: 0.6 });
     for (from, to, own) in BUMPS {
         let tint = match look {
-            Gel::Jelly => own,
+            Gel::Jelly | Gel::Deco => own,
             Gel::Brat => DARK,
         };
         let bump = Area {
@@ -245,7 +245,8 @@ impl YoutubeUi {
         })
     }
 
-    /// The plastic its remote is made of.
+    /// The plastic its remote is made of. There's none in Art Deco: that
+    /// TV has dials.
     pub(super) fn gel(&self) -> Gel {
         let glass = self.tv.as_deref().and_then(|tv| tv.spec.buttons.glass());
         match glass {
@@ -294,7 +295,7 @@ impl Remote {
     /// Its picture, with the hand.
     pub fn picture(&self) -> &'static [u8] {
         match self.look {
-            Gel::Jelly => JELLY,
+            Gel::Jelly | Gel::Deco => JELLY,
             Gel::Brat => BRAT,
         }
     }

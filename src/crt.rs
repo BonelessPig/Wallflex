@@ -19,7 +19,7 @@ const KIND: Kind = Kind {
     built_in: &BUILT_IN,
 };
 /// The built-in monitors: name, description file and picture.
-const BUILT_IN: [skin::BuiltIn; 4] = [
+const BUILT_IN: [skin::BuiltIn; 5] = [
     (
         "crt",
         include_str!("../assets/monitors/crt.toml"),
@@ -39,6 +39,11 @@ const BUILT_IN: [skin::BuiltIn; 4] = [
         "brat",
         include_str!("../assets/monitors/brat.toml"),
         include_bytes!("../assets/monitors/brat.png"),
+    ),
+    (
+        "deco",
+        include_str!("../assets/monitors/deco.toml"),
+        include_bytes!("../assets/monitors/deco.png"),
     ),
 ];
 /// How much bigger than it is a picture may be shown.

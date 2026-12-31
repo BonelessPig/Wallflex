@@ -11,11 +11,13 @@ pub enum Look {
     Clear,
     /// A lime flip phone.
     Flip,
+    /// An ivory one with a dial, from the 1930s.
+    Ivory,
 }
 
 /// Room to rattle on each side.
 const ROOM: f64 = 4.0;
-/// Where the two for a desk go.
+/// Where the ones for a desk go.
 const DESK: Area = area(ROOM, 0.0, 236.0 + ROOM, 158.0);
 /// Where the flip phone goes.
 const FLIP: Area = area(ROOM, 0.0, 110.0 + ROOM, 198.0);
@@ -30,6 +32,9 @@ pub fn art(look: Look) -> Art {
             include_bytes!("../../../assets/props/clear-phone.png"),
             DESK,
         ),
+        Look::Ivory => {
+            (include_bytes!("../../../assets/props/deco-phone.png"), DESK)
+        }
         Look::Flip => {
             (include_bytes!("../../../assets/props/flip-phone.png"), FLIP)
         }

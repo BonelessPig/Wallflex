@@ -16,6 +16,8 @@ pub enum Look {
     Tumbler,
     /// A lime one.
     Lime,
+    /// A champagne glass.
+    Coupe,
 }
 
 /// How many sips are in one.
@@ -63,6 +65,7 @@ pub fn art(look: Look) -> Art {
             Look::Lime => {
                 include_bytes!("../../../assets/props/lime-cup.png")
             }
+            Look::Coupe => include_bytes!("../../../assets/props/coupe.png"),
         },
         area: area(x - half, y - half, x + half, y + half),
     }
@@ -75,6 +78,7 @@ fn colors(look: Look) -> (Rgb, Rgb) {
         Look::Cup => (rgb(0x0d, 0x12, 0x19), rgb(0x5f, 0xf4, 0xff)),
         Look::Tumbler => (rgb(0xc4, 0xdf, 0xea), rgb(0xff, 0x6a, 0x9c)),
         Look::Lime => (rgb(0x3f, 0x66, 0x00), rgb(0xc8, 0xff, 0x2e)),
+        Look::Coupe => (rgb(0xb9, 0xcd, 0xc4), rgb(0xf0, 0xc9, 0x5c)),
     }
 }
 
@@ -129,7 +133,8 @@ pub fn draw(
         let share = smaller * (0.6 + 0.4 * level);
         oval((1.0 - level) * deep * 0.4, share, drink);
     }
-    if sip.is_none() {
+    // Champagne is cold.
+    if sip.is_none() && look != Look::Coupe {
         draw_steam(pen, level);
     }
 }

@@ -1,6 +1,6 @@
 //! The lights: a banker's lamp, a ring of light, light held in a glass
-//! tube, a plant under a dome that's lit from below, a lava lamp and a
-//! plasma ball. Their pictures show them off; the light is drawn over that.
+//! tube, a plant under a dome that's lit from below, a lava lamp, a
+//! plasma ball and a fan of glass. Their pictures show them off; the light is drawn over that.
 
 use super::{Area, Art, Pen, Rgb, area, ellipse, rgb};
 use crate::canvas::{Paint, mix};
@@ -20,6 +20,8 @@ pub enum Look {
     Lava,
     /// Sparks in a ball.
     Plasma,
+    /// An Art Deco fan of frosted glass.
+    Fan,
 }
 
 /// What one is made of. Places are in units, from the middle of its foot,
@@ -103,6 +105,20 @@ const SPARKS: [(f64, [f64; 4]); 9] = [
 const SPARK_LINES: [(f64, f64, f64); 3] =
     [(7.0, 0.0, 0.16), (3.2, 0.2, 0.5), (1.2, 0.85, 1.0)];
 
+/// The fan's glass: the point it spreads from, where a petal starts, how
+/// far its round end's middle is, how wide it is as a share of a turn, and
+/// how many there are.
+const FAN: ((f64, f64), f64, f64, f64, u32) =
+    ((0.0, -96.0), 24.0, 98.0, 24.0 / 360.0, 7);
+/// How much of a petal is glass, the rest being brass.
+const PANE: f64 = 0.9;
+/// A petal's light, the whole of it first and then its heart: how much of
+/// it, colour and opacity.
+const PETAL: [(f64, Rgb, f64); 3] =
+    [(1.0, WARM, 0.8), (0.74, BULB, 0.5), (0.4, WHITE, 0.35)];
+/// Points along a petal's round end.
+const PETAL_STEPS: u32 = 8;
+
 /// What `look` is made of.
 const fn spec(look: Look) -> Spec {
     match look {
@@ -147,6 +163,13 @@ const fn spec(look: Look) -> Spec {
             room: area(-130.0, -270.0, 130.0, 16.0),
             glow: ((0.0, -146.0), (130.0, 122.0), PINK.0, 0.4),
             body: area(-80.0, -226.0, 80.0, 4.0),
+        },
+        Look::Fan => Spec {
+            png: include_bytes!("../../../assets/props/deco-lamp.png"),
+            picture: area(-122.0, -238.0, 122.0, 14.0),
+            room: area(-150.0, -270.0, 150.0, 16.0),
+            glow: ((0.0, -135.0), (150.0, 135.0), WARM, 0.45),
+            body: area(-118.0, -216.0, 118.0, 4.0),
         },
     }
 }
@@ -194,7 +217,7 @@ pub fn draw_glow(pen: &mut Pen<'_, '_>, look: Look, light: f64) {
         alpha: alpha * light,
     };
     pen.glow(at(middle), radii, paint(color, alpha));
-    if look == Look::Banker {
+    if matches!(look, Look::Banker | Look::Fan) {
         let (middle, radii, alpha) = POOL;
         pen.glow(at(middle), radii, paint(WARM, alpha));
     }
@@ -258,7 +281,42 @@ pub fn draw_light(pen: &mut Pen<'_, '_>, look: Look, light: f64) {
             let (middle, core, _) = BALL;
             pen.glow(at(middle), (core * 2.4, core * 2.4), paint(WHITE, 0.9));
         }
+        Look::Fan => {
+            for petal in 0..FAN.4 {
+                for (share, color, alpha) in PETAL {
+                    let glass = petal_at(petal, share).map(at).collect();
+                    let glass: Vec<_> = glass;
+                    pen.polygon(&glass, paint(color, alpha));
+                }
+            }
+        }
     }
+}
+
+/// The outline of one of the fan's petals, or of the `share` of it round
+/// its middle.
+fn petal_at(petal: u32, share: f64) -> impl Iterator<Item = (f64, f64)> {
+    let ((x, y), start, end, each, count) = FAN;
+    let middle = f64::from(petal) - f64::from(count.saturating_sub(1)) / 2.0;
+    let turn = |share: f64| (share * std::f64::consts::TAU).sin_cos();
+    let (sin, cos) = turn(middle * each);
+    // `along` the petal from the fan's point, and `aside` from its middle.
+    let place = move |along: f64, aside: f64| {
+        (x + sin * along + cos * aside, y - cos * along + sin * aside)
+    };
+    let (half_sin, half_cos) = turn(each / 2.0);
+    let wide = share * PANE;
+    let first = start + (end - start) * (1.0 - share) / 2.0;
+    let last = end - (end - start) * (1.0 - share) / 3.0;
+    let foot = first * half_sin * wide;
+    let round = (0..=PETAL_STEPS).map(move |step| {
+        let share = f64::from(step) / f64::from(PETAL_STEPS);
+        let (up, across) = (share * std::f64::consts::PI).sin_cos();
+        let radius = last * half_sin * wide;
+        place(last * half_cos + up * radius, across * radius)
+    });
+    let feet = [-foot, foot].map(|aside| place(first * half_cos, aside));
+    round.chain(feet)
 }
 
 /// Draws one spark in the plasma ball. `at` says where a place is in the

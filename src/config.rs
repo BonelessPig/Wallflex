@@ -1108,13 +1108,15 @@ fn parse_widget(
         }
         ("camera", None) => Widget::Camera(
             CameraLook::named(raw.style.as_deref()).ok_or_else(|| {
-                "style isn't \"hologram\", \"jelly\", \"brat\" or \"none\""
+                "style isn't \"hologram\", \"jelly\", \"brat\", \"deco\" or \
+                 \"none\""
                     .to_owned()
             })?,
         ),
         ("weather", None) => Widget::Weather(
             WeatherLook::named(raw.style.as_deref()).ok_or_else(|| {
-                "style isn't \"newspaper\", \"hologram\", \"jelly\" or \"brat\""
+                "style isn't \"newspaper\", \"hologram\", \"jelly\", \
+                 \"brat\" or \"deco\""
                     .to_owned()
             })?,
         ),
@@ -1180,7 +1182,8 @@ fn parse_widget(
 /// The look a guides or settings widget's `style` asks for.
 fn book_look(style: Option<&str>) -> Result<BookLook, String> {
     BookLook::named(style).ok_or_else(|| {
-        "style isn't \"book\", \"hologram\", \"jelly\", \"brat\" or \"none\""
+        "style isn't \"book\", \"hologram\", \"jelly\", \"brat\", \"deco\" \
+         or \"none\""
             .to_owned()
     })
 }
@@ -1617,6 +1620,7 @@ x = 5";
         assert!(is("style = \"book\"", BookLook::Book));
         assert!(is("style = \"hologram\"", BookLook::Hologram));
         assert!(is("style = \"jelly\"", BookLook::Gel(Gel::Jelly)));
+        assert!(is("style = \"deco\"", BookLook::Gel(Gel::Deco)));
         assert!(kind("style = \"cassette\"").is_err());
     }
 

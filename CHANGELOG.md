@@ -14,8 +14,12 @@ patch number (0.x.**y**) for fixes only.
   electronics in candy colours, and `brat`, lime with black and pink.
   Among them are a click-wheel player, a lava lamp, a plasma ball, a flip
   phone and stacks of disc cases.
-- **Themes** in the settings app's Scenes tab: one click puts either look
-  on every widget, with a wallpaper to match.
+- An Art Deco look for every widget, `deco`: black lacquer, stepped brass
+  and emerald. Among them are a TV with a sunrise on its roof, a
+  gramophone, a skyscraper clock, a lamp with a fan of glass, an ivory
+  telephone and a glass of champagne.
+- **Themes** in the settings app's Scenes tab: one click puts one of these
+  looks on every widget, with a wallpaper to match.
 - A portable CD player for the visualizer (`style = "cd-player"`), whose
   disc you can take out and scratch.
 - A digital clock with speakers and a pocket music player standing in it

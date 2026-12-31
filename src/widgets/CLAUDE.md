@@ -88,6 +88,11 @@
   that draws itself carries the `Gel` in its look; `Prop`s and PNG looks
   have pictures. Our own shapes only: no real maker's logo or device.
   `Buttons::glass` says what a TV's channel guide is drawn on.
+- `src/widgets/deco.rs`: the Art Deco look, `Gel::Deco`. It isn't plastic,
+  but goes through `Gel` so every widget offers it; `gel.rs` hands its
+  pane and button over. Its sign is a rising sun. Its TV has dials, so it
+  has no remote. The lamp's petals are drawn twice, in `deco-lamp.svg` and
+  by `FAN` in `props/lamp.rs`: change both.
 - `src/widgets/youtube/remote.rs`: the remote of the TVs with a `remote`
   place in their TOML, which then have no buttons in their row. There
   `draw_lying` draws it from the side, unless it's in the hand

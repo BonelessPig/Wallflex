@@ -104,6 +104,22 @@ pub const BRAT: Style = Style {
     },
 };
 
+/// Brass and ivory on the Art Deco pane.
+pub const DECO: Style = Style {
+    ground: None,
+    ink: rgb(0xF3, 0xE9, 0xD0),
+    quiet: rgb(0xB4, 0xBF, 0xA6),
+    title: rgb(0xF8, 0xE7, 0xB0),
+    rule: rgb(0xD4, 0xA6, 0x46),
+    icons: Colors {
+        sun: rgb(0xE8, 0xB8, 0x4C),
+        moon: rgb(0xF8, 0xE7, 0xB0),
+        cloud: rgb(0xEC, 0xE6, 0xD6),
+        drops: rgb(0x4F, 0xC4, 0xAE),
+        outline: None,
+    },
+};
+
 /// Where the big icon is, and its radius.
 const ICON: ((f64, f64), f64) = ((62.0, 86.0), 42.0);
 /// The temperature: left, baseline and size.

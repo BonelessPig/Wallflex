@@ -58,7 +58,7 @@ const IMPORT_PATH: &str = "/api/library/import";
 const LIBRARY_FILE_PATH: &str = "/api/library/file";
 /// The themes' pictures: what the page calls each, its name in the
 /// library, and the picture.
-const THEMES: [(&str, &str, &[u8]); 2] = [
+const THEMES: [(&str, &str, &[u8]); 3] = [
     (
         "jelly",
         "Jelly.jpg",
@@ -68,6 +68,11 @@ const THEMES: [(&str, &str, &[u8]); 2] = [
         "brat",
         "Brat.jpg",
         include_bytes!("../../../assets/wallpapers/brat.jpg"),
+    ),
+    (
+        "deco",
+        "Art Deco.jpg",
+        include_bytes!("../../../assets/wallpapers/deco.jpg"),
     ),
 ];
 /// The header naming an imported picture (percent-encoded), relative to

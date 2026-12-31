@@ -29,11 +29,12 @@ pub enum Look {
 impl Look {
     /// Every look, for tests.
     #[cfg(test)]
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::Paper,
         Self::Pane(Glass::Hologram),
         Self::Pane(Glass::Gel(Gel::Jelly)),
         Self::Pane(Glass::Gel(Gel::Brat)),
+        Self::Pane(Glass::Gel(Gel::Deco)),
     ];
 
     /// The look called `style` in the config, if there's one.
@@ -75,6 +76,7 @@ pub(super) fn draw(
                 Glass::Hologram => &board::GLOW,
                 Glass::Gel(Gel::Jelly) => &board::JELLY,
                 Glass::Gel(Gel::Brat) => &board::BRAT,
+                Glass::Gel(Gel::Deco) => &board::DECO,
             };
             board::draw(pen, inside, (weather, twelve), style);
         }
