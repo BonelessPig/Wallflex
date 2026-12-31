@@ -253,11 +253,10 @@ impl Tvs {
                 self.at_mut(at).stop_following(leads);
                 continue;
             };
-            let [Some(tv), Some(leader)] =
-                self.list.get_disjoint_mut([at, leader]).map_or_else(
-                    |_| [None, None],
-                    |tvs| tvs.map(|(_, tv)| Some(tv)),
-                )
+            let [Some(tv), Some(leader)] = self
+                .list
+                .get_disjoint_mut([at, leader])
+                .map_or([None, None], |tvs| tvs.map(|(_, tv)| Some(tv)))
             else {
                 continue;
             };
