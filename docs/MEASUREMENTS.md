@@ -155,3 +155,9 @@ The look costs far more than the widget: a pane is drawn again under every
 glide frame. Keeping it between frames, as the panel's monitors keep their
 picture, would be the next thing to save. A full reading took 3.0 ms and a
 quick one 0.6 ms, about 0.5% of a core altogether, once for all widgets.
+
+Players that work music apps (2 Jan 2027, release builds, the user's setup:
+two monitors, pictures, 15 widgets; 25 s each, Apple Music open): no
+measurable cost. Private memory 37.7 MB before and 36.8 after, working set
+99 and 112 MB, CPU 0.45% and 0.26% of the whole. One sample each, and the
+CPU depends on what's playing, so the differences are noise.
