@@ -27,8 +27,12 @@ $w.Write([int]($n * 2))
 $w.Write((New-Object byte[] ($n * 2))); $w.Close()
 $null = [Windows.Media.Playback.MediaPlayer,Windows.Media.Playback,ContentType=WindowsRuntime]
 $null = [Windows.Media.Core.MediaSource,Windows.Media.Core,ContentType=WindowsRuntime]
-$item = New-Object Windows.Media.Playback.MediaPlaybackItem ([Windows.Media.Core.MediaSource]::CreateFromUri([Uri]$Wav))
-$p = $item.GetDisplayProperties(); $p.Type = 'Music'; $p.MusicProperties.Title = 'Silence'; $p.MusicProperties.Artist = 'Test'
+$source = [Windows.Media.Core.MediaSource]::CreateFromUri([Uri]$Wav)
+$item = New-Object Windows.Media.Playback.MediaPlaybackItem $source
+$p = $item.GetDisplayProperties()
+$p.Type = 'Music'
+$p.MusicProperties.Title = 'Silence'
+$p.MusicProperties.Artist = 'Test'
 $item.ApplyDisplayProperties($p)
 $player = New-Object Windows.Media.Playback.MediaPlayer
 $player.Source = $item
