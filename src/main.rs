@@ -35,6 +35,7 @@ mod skin;
 mod source;
 mod text;
 mod tv;
+mod update;
 mod weather;
 mod widgets;
 mod win32;

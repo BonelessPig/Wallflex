@@ -50,6 +50,7 @@ use super::sensors::Sensors;
 use super::startup;
 use super::surface::{self, Surface};
 use super::tray::{self, Choice, Tray};
+use super::update::Checker;
 use super::usage::{self, CpuMeter};
 use super::weather::Fetcher;
 use super::{class_name, clipboard, monitors, struct_size};
@@ -275,6 +276,8 @@ struct State {
     media: Option<MediaWatcher>,
     /// Gets the forecast, while something shows it.
     weather: Fetcher,
+    /// Knows whether a newer Wallflex is out.
+    updates: Checker,
     /// When the last visualizer frame was (for a scrolling title).
     visualizer_frame: Option<Instant>,
     /// Reused buffer for the latest samples.
@@ -1218,6 +1221,10 @@ fn on_sensor_tick() -> (bool, bool) {
             *settings = new;
         }
         refresh_weather(&mut state);
+        if !state.quiet.game {
+            let on = state.settings.check_for_updates;
+            state.updates.tick(on);
+        }
         (changed, true)
     })
 }
@@ -2151,7 +2158,11 @@ fn on_tray(hwnd: HWND, lparam: LPARAM) {
     if event != WM_RBUTTONUP && event != WM_LBUTTONUP {
         return;
     }
-    let Some(choice) = tray::show_menu(hwnd, startup::is_enabled()) else {
+    // Not borrowed while the menu is up: the timers go on meanwhile.
+    let update = STATE
+        .with(|state| state.try_borrow().ok().and_then(|s| s.updates.newest()));
+    let Some(choice) = tray::show_menu(hwnd, startup::is_enabled(), update)
+    else {
         return;
     };
     let config = STATE.with(|state| {
@@ -2184,6 +2195,11 @@ fn on_tray(hwnd: HWND, lparam: LPARAM) {
             }
         }
         Choice::Quit => post_to_controller(WM_CLOSE),
+        Choice::Update => {
+            if let Some(version) = update {
+                tvs::open_in_browser(&version.page());
+            }
+        }
     }
 }
 

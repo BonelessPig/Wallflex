@@ -918,6 +918,7 @@ function fromConfig(c) {
     image: c.image ?? "",
     image_fit: fitOf(c.image_fit) || "fill",
     performance: c.performance || "smooth",
+    updates: c.check_for_updates ?? true,
     layouts: (c.layout || []).map((l) => ({
       monitor: l.monitor ?? "*",
       size: l.size ?? 1,
@@ -1014,6 +1015,7 @@ function toToml(m) {
   if (m.image.trim()) out.push(`image = ${str(m.image.trim())}`);
   if (m.image_fit !== "fill") out.push(`image_fit = ${str(m.image_fit)}`);
   out.push(`performance = ${str(m.performance)}`);
+  if (!m.updates) out.push("check_for_updates = false");
   for (const l of m.layouts) {
     out.push("", "[[layout]]", `monitor = ${str(l.monitor)}`, `size = ${num(l.size)}`);
     if (l.background != null) out.push(`background = ${str(l.background)}`);
@@ -3180,6 +3182,10 @@ function paneGeneral() {
     perf("light", "Light", "Little movement, to use as little of the PC as possible"),
     el("h2", { id: "discord" }, "Discord"),
     ...discordFields(),
+    el("h2", {}, "Updates"),
+    checkbox("Check for a newer version", "Asks GitHub once a day. If there's one, the tray "
+      + "menu has an item that opens its page; nothing installs by itself.",
+      () => model.updates, (v) => { model.updates = v; }),
     el("h2", {}, "Settings file"),
     el("p", {}, el("code", {}, filePath)),
     el("p", {}, "Each save keeps the one before it as config.toml.bak."),
@@ -3205,7 +3211,7 @@ const SCENE_NAME_MAX = 60;
 /** Only what a scene keeps: not what belongs to the PC or its owner, and
  *  never the Discord sign-in. */
 function sceneToml(m) {
-  return toToml({ ...m, performance: "smooth", channels: [], discordOn: false,
+  return toToml({ ...m, performance: "smooth", updates: true, channels: [], discordOn: false,
     wind: WIND_DEFAULT, stop: STOP_DEFAULT, works: WORKS_DEFAULT,
     youtube: { ...m.youtube, link: "", hand: HAND_DEFAULT },
     weather: { place: "", latitude: null, longitude: null, units: "" },
@@ -3215,7 +3221,7 @@ function sceneToml(m) {
 /** The settings `m`, looking as `scene` does. */
 function withScene(m, scene) {
   const look = JSON.parse(JSON.stringify(scene.model));
-  return { ...look, performance: m.performance, channels: m.channels,
+  return { ...look, performance: m.performance, updates: m.updates, channels: m.channels,
     discordOn: m.discordOn, discord: m.discord,
     wind: m.wind, stop: m.stop, works: m.works, weather: m.weather,
     youtube: { ...look.youtube, link: m.youtube.link, hand: m.youtube.hand },

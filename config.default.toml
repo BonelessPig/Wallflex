@@ -28,6 +28,11 @@ background = "#000000"
 # Wallflex keeps itself under 120 MB of memory.
 performance = "smooth"
 
+# Ask GitHub once a day whether there's a newer Wallflex. If there is, the
+# tray menu has an item that opens its page; nothing is downloaded or
+# installed by itself. false never asks.
+check_for_updates = true
+
 # One [[layout]] per monitor setup. Each monitor uses the first layout
 # whose "monitor" matches it:
 #   "*"          every monitor

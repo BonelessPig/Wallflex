@@ -8,6 +8,13 @@ patch number (0.x.**y**) for fixes only.
 
 ## [Unreleased]
 
+### Added
+
+- Wallflex asks GitHub once a day whether there's a **newer version**. If
+  there is, the tray menu has an item that opens its page; nothing is
+  downloaded or installed by itself. Turn it off on the General tab, or
+  with `check_for_updates = false`.
+
 ## [0.10.0] - 2027-01-02
 
 ### Added

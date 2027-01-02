@@ -1,5 +1,5 @@
-//! The notification-area (tray) icon and its menu: open the settings
-//! or the log, start with Windows, quit. The icon is the app icon
+//! The notification-area (tray) icon and its menu: get a newer version,
+//! open the settings or the log, start with Windows, quit. The icon is the app icon
 //! embedded in the exe (see `src/icon.rs`).
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
@@ -15,10 +15,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SM_CXSMICON, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD,
     TPM_RIGHTBUTTON, TrackPopupMenu, WM_NULL,
 };
-use windows::core::{PCWSTR, w};
+use windows::core::{HSTRING, PCWSTR, w};
 
 use super::struct_size;
 use crate::log;
+use crate::update::Version;
 
 /// The icon's id among this window's tray icons.
 const TRAY_ID: u32 = 1;
@@ -40,15 +41,18 @@ pub enum Choice {
     Startup,
     /// Quit Wallflex.
     Quit,
+    /// Open the newer version's page.
+    Update,
 }
 
 impl Choice {
     /// Every choice, with its menu id.
-    const ALL: [(Self, usize); 4] = [
+    const ALL: [(Self, usize); 5] = [
         (Self::Settings, 1),
         (Self::Log, 2),
         (Self::Startup, 3),
         (Self::Quit, 4),
+        (Self::Update, 5),
     ];
 
     /// The menu id.
@@ -128,11 +132,25 @@ impl Drop for Tray {
 }
 
 /// Shows the tray menu at the pointer and returns the choice, if any.
-/// `startup` says whether "Start with Windows" is ticked.
-pub fn show_menu(hwnd: HWND, startup: bool) -> Option<Choice> {
+/// `startup` says whether "Start with Windows" is ticked, and `update` is
+/// the newer version to offer, if there is one.
+pub fn show_menu(
+    hwnd: HWND,
+    startup: bool,
+    update: Option<Version>,
+) -> Option<Choice> {
     // SAFETY: a new, empty menu, destroyed below.
     let menu = unsafe { CreatePopupMenu() }.ok()?;
     let tick = if startup { MF_CHECKED } else { MF_UNCHECKED };
+    let get = update.map(|version| {
+        HSTRING::from(format!("Get Wallflex {version} (opens GitHub)"))
+    });
+    let offer = get.iter().flat_map(|label| {
+        [
+            (Some(Choice::Update), PCWSTR(label.as_ptr())),
+            (None, PCWSTR::null()),
+        ]
+    });
     let items: [(Option<Choice>, PCWSTR); 5] = [
         (Some(Choice::Settings), w!("Open settings")),
         (Some(Choice::Log), w!("Open log")),
@@ -140,14 +158,15 @@ pub fn show_menu(hwnd: HWND, startup: bool) -> Option<Choice> {
         (None, PCWSTR::null()),
         (Some(Choice::Quit), w!("Quit Wallflex")),
     ];
-    for (choice, label) in items {
+    for (choice, label) in offer.chain(items) {
         let flags = match choice {
             Some(Choice::Startup) => MF_STRING | tick,
             Some(_) => MF_STRING,
             None => MF_SEPARATOR,
         };
         let id = choice.map_or(0, Choice::id);
-        // SAFETY: the menu is valid and the labels are constants.
+        // SAFETY: the menu is valid and the labels are constants, or
+        // `get`, which outlives the call; the menu keeps a copy.
         if let Err(error) = unsafe { AppendMenuW(menu, flags, id, label) } {
             log!("tray menu: {error}");
         }

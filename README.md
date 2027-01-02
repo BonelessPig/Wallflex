@@ -69,7 +69,9 @@ height, so the widgets look the same at any resolution.
 ## Tray icon
 
 Wallflex puts an icon in the notification area (Windows 11 hides it
-under **^** at first). Its menu opens the settings or the log, turns
+under **^** at first). Its menu says when a newer version is out
+(asked of GitHub once a day, unless `check_for_updates = false`), opens
+the settings or the log, turns
 **Start with Windows** on or off (a value under the current user's
 `Run` key, no admin), and quits.
 

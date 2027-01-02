@@ -111,6 +111,12 @@
   `wallflex-settings.exe` if installed); `app.rs` handles the choices and
   re-adds the icon when Explorer restarts. `startup.rs`: "Start with
   Windows" as an HKCU `Run` value.
+- `update.rs` (+ safe `src/update.rs`): asks GitHub for the latest release
+  a minute after starting, then daily (hourly after a failure), on a
+  thread that ends with the answer. Driven by the full sensor tick, so it
+  rests during games and while asleep. The tray item's link is built from
+  the version numbers, never taken from the answer. Ask for real with
+  `cargo test asks_github -- --ignored`.
 - `mouse.rs`: the WH_MOUSE_LL hook runs on its own thread that only
   pumps messages. Windows waits for low-level hooks before moving the
   cursor, so a hook on the painting thread lagged the mouse badly

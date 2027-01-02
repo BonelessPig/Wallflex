@@ -80,6 +80,8 @@ pub struct Settings {
     pub monitor: Option<skin::Choice>,
     /// Where the weather is for, and its units.
     pub weather: weather::Settings,
+    /// Whether to ask GitHub once a day if there's a newer Wallflex.
+    pub check_for_updates: bool,
 }
 
 /// The `[discord]` section: your Discord application's details.
@@ -458,6 +460,7 @@ impl Default for Settings {
             controls: Controls::default(),
             monitor: None,
             weather: weather::Settings::default(),
+            check_for_updates: true,
         }
     }
 }
@@ -491,6 +494,8 @@ struct RawConfig {
     discord: Option<RawDiscord>,
     /// `"smooth"` or `"light"`.
     performance: Option<String>,
+    /// Whether to look for a newer version; yes if left out.
+    check_for_updates: Option<bool>,
     /// `[network]` table.
     network: Option<RawNetwork>,
     /// `[panel]` table.
@@ -802,6 +807,7 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
         controls,
         monitor,
         weather,
+        check_for_updates: raw.check_for_updates.unwrap_or(true),
     })
 }
 
@@ -1367,6 +1373,14 @@ mod tests {
             height,
             primary,
         }
+    }
+
+    #[test]
+    fn checking_for_updates_can_be_turned_off() {
+        assert!(parse("").unwrap().check_for_updates);
+        let off = parse("check_for_updates = false").unwrap();
+        assert!(!off.check_for_updates);
+        assert!(parse("check_for_updates = \"no\"").is_err());
     }
 
     #[test]
