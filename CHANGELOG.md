@@ -8,6 +8,8 @@ patch number (0.x.**y**) for fixes only.
 
 ## [Unreleased]
 
+## [0.12.0] - 2027-01-02
+
 ### Added
 
 - **Update in one click**: when a newer version is out, **Update to
@@ -552,7 +554,8 @@ The first release.
 - Tray menu (settings, log, start with Windows, quit), `--preview` to
   render widgets to a BMP, and a setup guide for friends.
 
-[Unreleased]: https://github.com/BonelessPig/Wallflex/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/BonelessPig/Wallflex/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/BonelessPig/Wallflex/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/BonelessPig/Wallflex/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/BonelessPig/Wallflex/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/BonelessPig/Wallflex/compare/v0.8.0...v0.9.0
