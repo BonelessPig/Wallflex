@@ -27,7 +27,7 @@ pub mod sensors;
 mod startup;
 mod surface;
 mod tray;
-mod update;
+pub mod update;
 mod usage;
 mod wallpaper;
 mod weather;

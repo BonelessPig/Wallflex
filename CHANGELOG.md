@@ -14,6 +14,8 @@ patch number (0.x.**y**) for fixes only.
   there is, the tray menu has an item that opens its page; nothing is
   downloaded or installed by itself. Turn it off on the General tab, or
   with `check_for_updates = false`.
+- The settings' General tab shows **which version you have**, with a
+  button to check for a newer one right away.
 
 ## [0.10.0] - 2027-01-02
 

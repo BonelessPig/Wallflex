@@ -331,6 +331,7 @@ fn route(shared: &Shared, request: &Request) -> Response {
         ("POST", "/api/open-site") => {
             Response::json(200, &shared.open_site(body.trim()))
         }
+        ("POST", "/api/update") => Response::json(200, &shared.update()),
         ("GET", "/api/library") => Response::json(200, &shared.library()),
         ("GET", LIBRARY_FILE_PATH) => {
             let name = request.param("n").and_then(percent_decode);
@@ -720,6 +721,22 @@ impl Shared {
         match self.run(&[OsStr::new("--open-site"), OsStr::new(link)]) {
             Ok(ran) if ran.ok => json!({ "ok": true }),
             Ok(ran) => json!({ "ok": false, "error": ran.stdout }),
+            Err(error) => json!({ "ok": false, "error": error }),
+        }
+    }
+
+    /// Has Wallflex ask GitHub for a newer version: its `version` and
+    /// `page`, null if there's none.
+    fn update(&self) -> Value {
+        let found = self
+            .run(&[OsStr::new("--check-update")])
+            .and_then(|ran| if ran.ok { Ok(ran) } else { Err(ran.stderr) })
+            .and_then(|ran| {
+                serde_json::from_str::<Value>(&ran.stdout)
+                    .map_err(|e| e.to_string())
+            });
+        match found {
+            Ok(newest) => json!({ "ok": true, "newest": newest }),
             Err(error) => json!({ "ok": false, "error": error }),
         }
     }

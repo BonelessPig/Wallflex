@@ -88,6 +88,7 @@ fn main() -> ExitCode {
             println!("{}", info(&options));
             ExitCode::SUCCESS
         }
+        Command::CheckUpdate => check_update(),
         Command::Diagnose => {
             println!("{}", win32::app::diagnose());
             ExitCode::SUCCESS
@@ -206,6 +207,25 @@ fn check(options: &Options) -> ExitCode {
     }
 }
 
+/// `--check-update`: prints the newer version and its page as JSON, both
+/// null if this is the newest.
+fn check_update() -> ExitCode {
+    match win32::update::fetch() {
+        Ok(newest) => {
+            let answer = serde_json::json!({
+                "version": newest.map(|version| version.to_string()),
+                "page": newest.map(update::Version::page),
+            });
+            println!("{answer}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// `--open-site`: opens a channel's website in a window, to sign in.
 fn open_site(link: &str) -> ExitCode {
     let opened = source::Source::parse(link)
@@ -278,6 +298,7 @@ fn info(options: &Options) -> serde_json::Value {
         })
         .collect();
     serde_json::json!({
+        "version": update::CURRENT,
         "monitors": monitors, "gpus": gpus, "tvs": tvs, "players": players,
         "panels": panels, "looks": looks_info(), "styles": styles_info(),
         "materials": materials_info(base_dir(options).as_deref()),

@@ -13,6 +13,8 @@ pub const PATH: &str = "/repos/BonelessPig/Wallflex/releases/latest";
 /// What GitHub asks requests to say.
 pub const HEADERS: &str = "Accept: application/vnd.github+json\r\n\
                            X-GitHub-Api-Version: 2022-11-28";
+/// This copy's version.
+pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 /// The page of a release, up to its version.
 const PAGE: &str = "https://github.com/BonelessPig/Wallflex/releases/tag/v";
 
@@ -68,7 +70,7 @@ struct Release {
 ///
 /// A message when the answer can't be read.
 pub fn newer(body: &[u8]) -> Result<Option<Version>, String> {
-    newer_than(env!("CARGO_PKG_VERSION"), body)
+    newer_than(CURRENT, body)
 }
 
 /// [`newer`], for a copy whose version is `current`.

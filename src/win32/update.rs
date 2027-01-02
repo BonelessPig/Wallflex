@@ -108,8 +108,13 @@ impl Checker {
     }
 }
 
-/// Asks GitHub. Nothing about the PC or its owner is sent.
-fn fetch() -> Found {
+/// Asks GitHub for the newer version, if there is one. Blocks. Nothing
+/// about the PC or its owner is sent.
+///
+/// # Errors
+///
+/// A message when GitHub can't be reached or its answer can't be read.
+pub fn fetch() -> Found {
     let answer =
         http::request("GET", update::HOST, update::PATH, update::HEADERS, &[])?;
     match answer.status {

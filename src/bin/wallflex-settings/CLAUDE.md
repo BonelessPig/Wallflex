@@ -12,7 +12,7 @@ its stdin closes, so with the reader however that ends. `--window` and
 `server.rs` serves `ui.html` on `127.0.0.1:<random port>`; API calls
 need the token from the page's address (`X-Wallflex-Token`) and a
 matching `Host`. It never validates or renders itself: it runs
-`wallflex.exe --check`, `--info` and `--preview 1000 <dir> --widget
+`wallflex.exe --check`, `--info`, `--check-update` and `--preview 1000 <dir> --widget
 all --config <draft>` next to it, so it can't disagree with the
 app. Saving checks first, refuses if the file's stamp changed since
 loading (409), keeps `config.toml.bak` and swaps the file in by

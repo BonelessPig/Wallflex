@@ -40,8 +40,9 @@ Click or right-click the Wallflex icon:
 - **Get Wallflex X.Y.Z** is there when a newer version is out. It opens
   that version's page on GitHub, where you can read what's new and
   download the setup. Wallflex asks GitHub about this once a day; to stop
-  that, untick **Check for a newer version** on the settings' **General**
-  tab, or set `check_for_updates = false`.
+  that, untick **Check every day** on the settings' **General** tab, or set
+  `check_for_updates = false`. The same tab shows which version you have,
+  and **Check for updates** there asks right away.
 - **Open settings** opens the settings app, if you installed it.
   Otherwise it opens `config.toml` (in Notepad if nothing else is set
   up for `.toml` files).

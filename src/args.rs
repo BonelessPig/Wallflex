@@ -26,7 +26,9 @@ Options:
                     discord-inbox; or all, with FILE a folder to save
                     each widget in as <kind>.bmp
   --check           check the settings file, print what's wrong, exit
-  --info            print the monitors, GPUs and TVs as JSON, then exit
+  --info            print the version, monitors, GPUs and TVs as JSON,
+                    then exit
+  --check-update    ask GitHub for a newer version, print it as JSON, exit
   --open-site <LINK>
                     open a channel's website in a window, to sign in
   --diagnose        print how the desktop windows are laid out, then exit
@@ -53,8 +55,11 @@ pub enum Command {
     },
     /// Check the settings file and say what's wrong with it.
     Check,
-    /// Print the monitors, GPUs and TVs as JSON, for the settings app.
+    /// Print the version, monitors, GPUs and TVs as JSON, for the
+    /// settings app.
     Info,
+    /// Print as JSON whether there's a newer version, for the settings app.
+    CheckUpdate,
     /// Open a channel's website in a window, to sign in.
     OpenSite(String),
     /// Print the help text.
@@ -250,6 +255,7 @@ where
             "--quit" => options.command = Command::Quit,
             "--check" => options.command = Command::Check,
             "--info" => options.command = Command::Info,
+            "--check-update" => options.command = Command::CheckUpdate,
             "-h" | "--help" => options.command = Command::Help,
             _ => return Err(ArgError::Unknown(arg)),
         }
@@ -293,6 +299,7 @@ mod tests {
         assert_eq!(command(&["--sensors"]), Ok(Command::Sensors));
         assert_eq!(command(&["--check"]), Ok(Command::Check));
         assert_eq!(command(&["--info"]), Ok(Command::Info));
+        assert_eq!(command(&["--check-update"]), Ok(Command::CheckUpdate));
         assert_eq!(
             command(&["--open-site", "x"]),
             Ok(Command::OpenSite("x".to_owned()))
