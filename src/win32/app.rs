@@ -61,6 +61,7 @@ use crate::deck::Button;
 use crate::discord::session::Credentials;
 use crate::geometry::{Point, Rect};
 use crate::log;
+use crate::media::{AppCommand, AppState, Target};
 use crate::pace::{GLIDE_MS, Governor, Level};
 use crate::player::{self, Command, Report, Role};
 use crate::source::{self, Follow, Lineup, Place, Source};
@@ -82,7 +83,7 @@ use pace::{
 use tvs::{
     after_turn, on_guide, on_player_end, on_player_report, on_power_frame,
     on_remote, on_search, on_tuning_frame, on_youtube_click, place_players,
-    player_at, send_volume, start_power_frames, start_tuning_frames,
+    player_at, send_volume, start_power_frames, start_tuning_frames, tell_app,
     tell_player, turn_knob, youtube_spot_at,
 };
 
@@ -340,6 +341,8 @@ struct Held {
     middle: Point,
     /// The number of the TV it works.
     tv: usize,
+    /// It's a record that works the music app instead.
+    app: bool,
 }
 
 /// The config file and when it was last loaded.
@@ -982,10 +985,16 @@ fn set_audio(state: &mut State) {
     if let Some(audio) = &state.audio {
         audio.keep_history(state.dashboard.has_records());
     }
+    let works = state.settings.controls.works;
+    state.dashboard.set_works(works);
+    if state.media.as_ref().is_some_and(|m| m.works() != works) {
+        state.media = None;
+    }
     if !media {
         state.media = None;
+        state.dashboard.set_app(None);
     } else if state.media.is_none() {
-        state.media = Some(MediaWatcher::start(notify, WM_MEDIA));
+        state.media = Some(MediaWatcher::start(notify, WM_MEDIA, works));
     }
 }
 
@@ -1036,12 +1045,18 @@ fn repaint_weather(state: &State) {
     repaint_all(state, |widget| state.dashboard.shows_weather(widget));
 }
 
-/// What's playing changed: shows it under the visualizer.
+/// What's playing changed: shows it under the visualizer, and has the
+/// players' buttons follow the music app.
 fn on_media_change() {
     STATE.with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else {
             return;
         };
+        let app = state.media.as_ref().and_then(MediaWatcher::take_app);
+        if let Some(AppState(app)) = app {
+            state.dashboard.set_app(app);
+            start_tuning_frames(&state);
+        }
         let Some(change) = state.media.as_ref().and_then(MediaWatcher::take)
         else {
             return;
@@ -1605,16 +1620,22 @@ fn on_drag(from: POINT, point: POINT) {
             let Some((hold, grip)) = on else {
                 return false;
             };
-            let tv = match hold {
-                Hold::Dial(_) => youtube_spot_at(&state, from).unwrap_or(0),
-                Hold::Record(look) => state.dashboard.tv_for(look),
+            let dashboard = &state.dashboard;
+            let (tv, app) = match hold {
+                Hold::Dial(_) => {
+                    (youtube_spot_at(&state, from).unwrap_or(0), false)
+                }
+                Hold::Record(look) => (
+                    dashboard.tv_for(look),
+                    dashboard.target_for(look) == Target::App,
+                ),
             };
             // Kept even if it can't be turned, so it's only tried once.
             let middle = grip.rect.center();
-            state.held = Some(Held { middle, tv });
+            state.held = Some(Held { middle, tv, app });
             let turns = match hold {
                 Hold::Dial(knob) => state.dashboard.tvs.at_mut(tv).grab(knob),
-                Hold::Record(look) => hold_record(&mut state, look, tv),
+                Hold::Record(look) => hold_record(&mut state, look),
             };
             if turns {
                 turn_held(&mut state, from);
@@ -1629,28 +1650,36 @@ fn on_drag(from: POINT, point: POINT) {
     }
 }
 
-/// Takes hold of the record on the player numbered `look`: TV number `tv`,
-/// which it works, waits while it's scratched. Returns whether there's one.
-fn hold_record(state: &mut State, look: u8, tv: usize) -> bool {
+/// Takes hold of the record on the player numbered `look`: the TV or app
+/// it works waits while it's scratched. Returns whether there's one.
+fn hold_record(state: &mut State, look: u8) -> bool {
     if !state.dashboard.hold_record(look) {
         return false;
     }
     let sound = state.audio.as_ref().map(AudioTap::history);
     state.scratch = sound.map(Scratch::start);
-    tell_player(state, tv, &Command::Grab);
+    match state.held {
+        Some(Held { app: true, .. }) => tell_app(state, AppCommand::Grab),
+        Some(Held { tv, .. }) => tell_player(state, tv, &Command::Grab),
+        None => {}
+    }
     true
 }
 
-/// Lets go of what's held, if anything is: a record's TV plays on from
-/// where it was turned to. Returns the dial it was and the number of its
+/// Lets go of what's held, if anything is: a record's TV or app plays on
+/// from where it was turned to. Returns the dial it was and the number of its
 /// TV, if it's set to something else now.
 fn let_go(state: &mut State) -> Option<(usize, Knob)> {
     state.scratch = None;
     let turned = state.dashboard.release_record();
-    let tv = state.held.take()?.tv;
+    let Held { tv, app, .. } = state.held.take()?;
     if let Some(seconds) = turned {
         let moved = super::paint::round_px(seconds * 1_000.0);
-        tell_player(state, tv, &Command::LetGo(moved));
+        if app {
+            tell_app(state, AppCommand::LetGo(moved));
+        } else {
+            tell_player(state, tv, &Command::LetGo(moved));
+        }
     }
     let knob = state.dashboard.tvs.at_mut(tv).release()?;
     Some((tv, knob))
@@ -1658,7 +1687,7 @@ fn let_go(state: &mut State) -> Option<(usize, Knob)> {
 
 /// Turns the dial or record being dragged to where the mouse is.
 fn turn_held(state: &mut State, point: POINT) {
-    let Some(Held { middle, tv }) = state.held else {
+    let Some(Held { middle, tv, .. }) = state.held else {
         return;
     };
     let offset = (

@@ -10,6 +10,11 @@ patch number (0.x.**y**) for fixes only.
 
 ### Added
 
+- The record and tape players work **music apps**: Spotify, Apple Music,
+  SoundCloud in a browser, and anything else in Windows' media controls.
+  Play, stop, rewind, fast forward and scratching go to whatever is
+  playing, and the tonearm follows the song. `works` in `[visualizer]`, or
+  the settings, keeps them to the TV or to apps.
 - The settings show each widget's **impact**: about how much CPU it takes in
   its look and size, on its monitor. Point at it to read when it works, and
   what happens behind other windows, during full-screen games and videos,

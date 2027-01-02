@@ -12,6 +12,7 @@ use crate::backdrop::{Backdrop, Background, Fit, Wallpaper};
 use crate::color::Rgb;
 use crate::deck::{Controls, Stop, Wind};
 use crate::geometry::Rect;
+use crate::media::Works;
 use crate::pace::Mode;
 use crate::skin;
 use crate::source::{Channel, Lineup, Source};
@@ -531,6 +532,8 @@ struct RawVisualizer {
     wind: Option<String>,
     /// What stop does: `"pause"` or `"close"`.
     stop: Option<String>,
+    /// What the buttons work: `"playing"`, `"tv"` or `"app"`.
+    works: Option<String>,
 }
 
 /// A `[[channel]]` as written.
@@ -728,6 +731,7 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
     let controls = Controls {
         wind: parse_wind(visualizer.wind.as_deref()).map_err(ConfigError)?,
         stop: parse_stop(visualizer.stop.as_deref()).map_err(ConfigError)?,
+        works: parse_works(visualizer.works.as_deref()).map_err(ConfigError)?,
     };
     let mut looks = Looks {
         usual: parse_look(style.as_deref())
@@ -861,6 +865,18 @@ fn parse_stop(stop: Option<&str>) -> Result<Stop, String> {
         Some("close") => Ok(Stop::Close),
         Some(other) => Err(format!(
             "visualizer: stop: '{other}' isn't \"pause\" or \"close\""
+        )),
+    }
+}
+
+/// Parses `[visualizer] works`, if given.
+fn parse_works(works: Option<&str>) -> Result<Works, String> {
+    match works {
+        None | Some("playing") => Ok(Works::Playing),
+        Some("tv") => Ok(Works::Tv),
+        Some("app") => Ok(Works::App),
+        Some(other) => Err(format!(
+            "visualizer: works: '{other}' isn't \"playing\", \"tv\" or \"app\""
         )),
     }
 }
@@ -1666,6 +1682,7 @@ x = 5";
     #[test]
     fn each_visualizer_has_its_style() {
         use crate::deck::{Controls, Stop, Wind};
+        use crate::media::Works;
 
         let read = |usual: &str, styles: &[&str]| {
             let mut text = usual.to_owned();
@@ -1698,6 +1715,14 @@ x = 5";
         assert_eq!((own.wind, own.stop), (Wind::Fast, Stop::Close));
         assert!(parse("[visualizer]\nstop = \"x\"").is_err());
         assert!(parse("[visualizer]\nwind = \"x\"").is_err());
+        let works = |to: &str| {
+            let text = format!("[visualizer]\nworks = \"{to}\"");
+            parse(&text).map(|settings| settings.controls.works)
+        };
+        assert_eq!(works("playing").unwrap(), Works::Playing);
+        assert_eq!(works("tv").unwrap(), Works::Tv);
+        assert_eq!(works("app").unwrap(), Works::App);
+        assert!(works("x").is_err());
         let usual = "[visualizer]\nstyle = \"turntable\"";
         let (numbers, names) = read(usual, &["", plain, deck]);
         assert_eq!(numbers, [1, 0, 2], "the usual one, unless it says");

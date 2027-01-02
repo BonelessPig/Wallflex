@@ -161,6 +161,9 @@
   `visualizer::Running` (from `YoutubeUi::running`) holds play in while
   the TV plays, stop while it doesn't, or the key it winds with; none
   while ejected.
+  What a player works, its TV or the music app, is `Works::target`
+  (`src/media.rs`), asked by `Dashboard::target_for`; its `running` and
+  `track_for` go by it, so the buttons and arm follow either.
   Rewind and fast forward do what `[visualizer] wind` says
   (`deck::Wind`; `stop` likewise, `deck::Stop`). `media.js`
   does the player's `CONTROLS`; "fast" back is repeated seeks, as

@@ -762,6 +762,8 @@ const NET_MIN = 10, NET_MAX = 300, NET_DEFAULT = 30;
 const WIND_DEFAULT = "skip";
 /** What stop does, likewise. */
 const STOP_DEFAULT = "pause";
+/** What the players' buttons work, likewise. */
+const WORKS_DEFAULT = "playing";
 /** YouTube widget width range and default, in units, and its button row. */
 const YT_MIN = 330, YT_MAX = 1700, YT_DEFAULT = 400, YT_ROW = 24;
 /** The TV round the YouTube video by default, and having none. */
@@ -942,6 +944,7 @@ function fromConfig(c) {
     network: { seconds: n.seconds ?? NET_DEFAULT, max_mbps: n.max_mbps ?? null },
     wind: c.visualizer?.wind ?? WIND_DEFAULT,
     stop: c.visualizer?.stop ?? STOP_DEFAULT,
+    works: c.visualizer?.works ?? WORKS_DEFAULT,
     channels: (c.channel || []).map((ch) => ({ name: ch.name ?? "", link: ch.link ?? "" })),
     youtube: { link: c.youtube?.link ?? "", tv: c.youtube?.tv ?? TV_DEFAULT,
       hand: handColor(c.youtube?.hand), ...readColors(c.youtube || {}) },
@@ -1045,6 +1048,7 @@ function toToml(m) {
   const buttons = [];
   if (m.wind !== WIND_DEFAULT) buttons.push(`wind = ${str(m.wind)}`);
   if (m.stop !== STOP_DEFAULT) buttons.push(`stop = ${str(m.stop)}`);
+  if (m.works !== WORKS_DEFAULT) buttons.push(`works = ${str(m.works)}`);
   if (buttons.length) out.push("", "[visualizer]", ...buttons);
   const yt = [];
   if (m.youtube.link.trim()) yt.push(`link = ${str(m.youtube.link.trim())}`);
@@ -2802,18 +2806,25 @@ function networkFields() {
 /** What the players' buttons do, where there's a choice, for all of them. */
 function buttonFields(w) {
   const player = (info.players || []).find((p) => p.name === w.style);
-  if (!player?.stops && !player?.winds) return [];
+  if (!player) return [];
   const choice = (key) => (value, label, help) =>
     radio(key, model[key] === value, () => { model[key] = value; }, label, help);
-  const wind = choice("wind"), stop = choice("stop");
+  const wind = choice("wind"), stop = choice("stop"), works = choice("works");
   return [fold("buttons", "What the buttons do, on every player", false,
+    el("div", { class: "field" }, el("label", {}, "What they work"),
+      works("playing", "Whatever is playing",
+        "A music app, a browser or the TV; the TV if both play"),
+      works("tv", "Only the TV"),
+      works("app", "Only music apps and browsers", "Spotify or Apple Music, say")),
     player.stops && el("div", { class: "field" }, el("label", {}, "Stop"),
-      stop("pause", "Pauses the TV"),
-      stop("close", "Closes the video", "Play starts it again; frees its memory")),
+      stop("pause", "Pauses it"),
+      stop("close", "Closes the TV's video",
+        "Play starts it again; frees its memory. Apps only pause")),
     player.winds && el("div", { class: "field" }, el("label", {}, "Rewind and fast forward"),
       wind("skip", "Skip 10 seconds"),
-      wind("fast", "Wind like a real tape", "Click again, or Play, to stop"),
-      wind("video", "Previous or next video",
+      wind("fast", "Wind like a real tape",
+        "Click again, or Play, to stop. Apps skip 10 seconds"),
+      wind("video", "Previous or next song or video",
         "Where there isn't one, back to the start or on 10 seconds")))];
 }
 
@@ -3192,7 +3203,7 @@ const SCENE_NAME_MAX = 60;
  *  never the Discord sign-in. */
 function sceneToml(m) {
   return toToml({ ...m, performance: "smooth", channels: [], discordOn: false,
-    wind: WIND_DEFAULT, stop: STOP_DEFAULT,
+    wind: WIND_DEFAULT, stop: STOP_DEFAULT, works: WORKS_DEFAULT,
     youtube: { ...m.youtube, link: "", hand: HAND_DEFAULT },
     weather: { place: "", latitude: null, longitude: null, units: "" },
     network: { seconds: m.network.seconds, max_mbps: null } });
@@ -3203,7 +3214,7 @@ function withScene(m, scene) {
   const look = JSON.parse(JSON.stringify(scene.model));
   return { ...look, performance: m.performance, channels: m.channels,
     discordOn: m.discordOn, discord: m.discord,
-    wind: m.wind, stop: m.stop, weather: m.weather,
+    wind: m.wind, stop: m.stop, works: m.works, weather: m.weather,
     youtube: { ...look.youtube, link: m.youtube.link, hand: m.youtube.hand },
     network: { seconds: look.network.seconds, max_mbps: m.network.max_mbps } };
 }

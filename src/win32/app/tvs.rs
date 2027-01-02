@@ -2,14 +2,15 @@
 //! and off.
 
 use super::{
-    Action, Button, CAMERA_OFF, CONTROLLER, Command, Duration, Follow, HWND,
-    InHand, Instant, KillTimer, Knob, Level, NO_MIRROR, NO_PLAYER, NOT_A_LINK,
-    Notify, Ordering, PCWSTR, POINT, POWER_TIMER, Place, Player, Press,
-    Pressed, Rect, Report, Role, STATE, SW_SHOWNORMAL, SetTimer, ShellExecuteW,
-    Source, State, TUNING_TIMER, Turn, WM_GUIDE, WM_PLAYER, WM_PLAYER_REPORT,
-    WM_REMOTE, WM_SEARCH, Widget, check_sound, clipboard, fetch_thumbnail,
-    guide, log, open_window, pace::current_level_of, refresh_weather,
-    remember_tuned, repaint_all, repaint_youtube, search, set_audio, source, w,
+    Action, AppCommand, Button, CAMERA_OFF, CONTROLLER, Command, Duration,
+    Follow, HWND, InHand, Instant, KillTimer, Knob, Level, NO_MIRROR,
+    NO_PLAYER, NOT_A_LINK, Notify, Ordering, PCWSTR, POINT, POWER_TIMER, Place,
+    Player, Press, Pressed, Rect, Report, Role, STATE, SW_SHOWNORMAL, SetTimer,
+    ShellExecuteW, Source, State, TUNING_TIMER, Target, Turn, WM_GUIDE,
+    WM_PLAYER, WM_PLAYER_REPORT, WM_REMOTE, WM_SEARCH, Widget, check_sound,
+    clipboard, fetch_thumbnail, guide, log, open_window,
+    pace::current_level_of, refresh_weather, remember_tuned, repaint_all,
+    repaint_youtube, search, set_audio, source, w,
 };
 
 /// Handles a click at `point` on something that works the TVs. Returns
@@ -143,6 +144,13 @@ pub(super) fn tell_player(state: &mut State, tv: usize, command: &Command) {
     }
 }
 
+/// Has the music app do `command`.
+pub(super) fn tell_app(state: &State, command: AppCommand) {
+    if let Some(media) = &state.media {
+        media.send(command);
+    }
+}
+
 /// Stops what TV number `tv` shows, wherever that's from: the still
 /// picture shows again.
 pub(super) fn stop_video(state: &mut State, tv: usize) {
@@ -158,7 +166,8 @@ pub(super) fn eject(state: &mut State, look: u8) {
     set_audio(state);
 }
 
-/// Works its TV for a button of the record or tape player numbered `look`.
+/// Works the TV or the music app, whichever it is now, for a button of
+/// the record or tape player numbered `look`.
 pub(super) fn press_button(state: &mut State, look: u8, button: Button) {
     let loaded = state.dashboard.is_loaded(look);
     let button = match button {
@@ -175,10 +184,19 @@ pub(super) fn press_button(state: &mut State, look: u8, button: Button) {
         Button::Rewind | Button::Forward if !loaded => return,
         button => button,
     };
+    let controls = state.settings.controls;
+    state.dashboard.note_targets();
+    if state.dashboard.target_for(look) == Target::App {
+        let playing = state.dashboard.app_plays();
+        if let Some(command) = AppCommand::of(button, controls, playing) {
+            tell_app(state, command);
+            state.dashboard.expect_app(command);
+        }
+        return;
+    }
     if state.dashboard.tvs.count() == 0 {
         return;
     }
-    let controls = state.settings.controls;
     let tv = state.dashboard.tv_for(look);
     match state.dashboard.tvs.at_mut(tv).press(button, controls) {
         Press::Nothing => {}

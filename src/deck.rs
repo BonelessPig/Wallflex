@@ -10,6 +10,7 @@ use serde::Deserialize;
 use crate::canvas::Area;
 use crate::color::Rgb;
 use crate::image::Image;
+use crate::media::Works;
 use crate::skin::{
     self, Choice, Dress, Kind, Meter, Spot, area, built_in, color, scaled, spot,
 };
@@ -144,6 +145,8 @@ pub struct Controls {
     pub wind: Wind,
     /// Stop, and the button that both plays and stops.
     pub stop: Stop,
+    /// What all of them work: the TV or a music app.
+    pub works: Works,
 }
 
 /// Where a button is.

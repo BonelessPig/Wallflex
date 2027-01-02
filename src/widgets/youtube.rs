@@ -596,7 +596,7 @@ impl YoutubeUi {
     /// What a player's `button` should do to it now.
     /// `controls` is what they're set to do.
     pub fn press(&mut self, button: Button, controls: Controls) -> Press {
-        let Controls { wind, stop } = controls;
+        let Controls { wind, stop, .. } = controls;
         let stops = match button {
             Button::Eject => return Press::Nothing,
             Button::Rewind => return self.wind(false, wind),

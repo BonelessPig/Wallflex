@@ -80,6 +80,8 @@ use std::time::Duration;
 
 use crate::canvas::{Area, Canvas, Paint};
 use crate::color::Rgb;
+use crate::media::{AppCommand, Target, Works};
+use crate::player::Track;
 use crate::sensors::{Network, PERCENT_MAX, Snapshot, u64_to_f64};
 
 /// Design units per monitor height.
@@ -572,6 +574,14 @@ pub struct Dashboard {
     /// The TV on the monitor of each record and tape player, by the
     /// player's number less one.
     pairs: Vec<Option<usize>>,
+    /// The music app the players can work, if one has something on.
+    app: Option<Track>,
+    /// Whether a record that works it is held.
+    app_held: bool,
+    /// What the players are set to work.
+    works: Works,
+    /// What each player worked last, plain bars first.
+    targets: Vec<Target>,
 }
 
 /// Which parts the panel shows (the config's `[panel]`). By default
@@ -889,11 +899,9 @@ impl Dashboard {
         elapsed: Duration,
     ) {
         self.visualizer.feed(samples, rate, elapsed);
+        self.note_targets();
         let last = u8::try_from(self.pairs.len()).unwrap_or(u8::MAX);
-        let looks = 0..=last;
-        let tracks: Vec<_> = looks
-            .map(|look| self.tvs.at(self.tv_for(look)).track())
-            .collect();
+        let tracks: Vec<_> = (0..=last).map(|l| self.track_for(l)).collect();
         let track = |look| tracks.get(usize::from(look)).copied();
         self.visualizer
             .advance(elapsed, |look| track(look).unwrap_or_default());
@@ -921,9 +929,69 @@ impl Dashboard {
         pair.map_or_else(|| self.tvs.current(), |tv| self.tvs.acts_on(tv))
     }
 
-    /// What the TV that player `look` works is doing.
+    /// Whether player `look` works its TV or the music app now.
+    pub fn target_for(&self, look: u8) -> Target {
+        let tv = (self.tvs.count() > 0)
+            .then(|| self.tvs.at(self.tv_for(look)).running().plays);
+        let app = self.app.map(|app| app.playing);
+        let last = self.targets.get(usize::from(look)).copied();
+        self.works.target(tv, app, last.unwrap_or_default())
+    }
+
+    /// Remembers what each player works, for when nothing plays.
+    pub fn note_targets(&mut self) {
+        let last = u8::try_from(self.pairs.len()).unwrap_or(u8::MAX);
+        self.targets = (0..=last).map(|l| self.target_for(l)).collect();
+    }
+
+    /// Sets what the players work.
+    pub fn set_works(&mut self, works: Works) {
+        self.works = works;
+    }
+
+    /// Whether the music app plays.
+    pub fn app_plays(&self) -> bool {
+        self.app.is_some_and(|app| app.playing)
+    }
+
+    /// The music app plays, pauses or moves along, or there's none. While
+    /// its record is held it only waits, so that doesn't count.
+    pub fn set_app(&mut self, app: Option<Track>) {
+        if !self.app_held {
+            self.app = app;
+            self.note_targets();
+        }
+    }
+
+    /// The music app was told to do `command`: shows it at once. It says
+    /// itself what it did a moment later.
+    pub fn expect_app(&mut self, command: AppCommand) {
+        if let Some(app) = self.app.as_mut() {
+            match command {
+                AppCommand::Play => app.playing = true,
+                AppCommand::Pause => app.playing = false,
+                _ => {}
+            }
+        }
+    }
+
+    /// How far along what player `look` works is.
+    fn track_for(&self, look: u8) -> Track {
+        match self.target_for(look) {
+            Target::Tv => self.tvs.at(self.tv_for(look)).track(),
+            Target::App => self.app.unwrap_or_default(),
+        }
+    }
+
+    /// What the TV or app that player `look` works is doing.
     fn running(&self, look: u8) -> visualizer::Running {
-        self.tvs.at(self.tv_for(look)).running()
+        match self.target_for(look) {
+            Target::Tv => self.tvs.at(self.tv_for(look)).running(),
+            Target::App => visualizer::Running {
+                plays: self.app_plays(),
+                winding: 0,
+            },
+        }
     }
 
     /// Puts the panel on a computer monitor, or not (`None`).
@@ -1114,8 +1182,13 @@ impl Dashboard {
     /// whether there's one.
     pub fn hold_record(&mut self, look: u8) -> bool {
         let held = self.visualizer.hold(look);
-        let tv = self.tv_for(look);
-        self.tvs.at_mut(tv).hold(held);
+        match self.target_for(look) {
+            Target::Tv => {
+                let tv = self.tv_for(look);
+                self.tvs.at_mut(tv).hold(held);
+            }
+            Target::App => self.app_held = held,
+        }
         held
     }
 
@@ -1129,6 +1202,7 @@ impl Dashboard {
     /// Lets go of the record. Returns how many seconds it was turned on.
     pub fn release_record(&mut self) -> Option<f64> {
         self.tvs.let_go();
+        self.app_held = false;
         self.visualizer.release()
     }
 

@@ -70,7 +70,18 @@
   others), and on a new song decodes its thumbnail (WIC via
   `CreateStreamOverRandomAccessStream`, cropped square). It posts
   `WM_MEDIA`; the visualizer shows art left of the bars and the title
-  (scrolling in a clipped box when long) and artist underneath.
+  (scrolling in a clipped box when long) and artist underneath. The
+  thread also has the music app do what the players' buttons say
+  (`AppCommand`; the thread wakes for one at once) and reports whether it
+  plays and how far along it is (`take_app`), which repaints nothing by
+  itself. Our own player's session has the app id `msedgewebview2.exe`,
+  as any other WebView2 app's would: it's shown, but never worked as an
+  app. Never log titles or artists. Apps say where they are late: up to
+  5 s after a seek, and not at all while paused, so `Watch::sent` keeps
+  where they were sent until they do. Apple Music's app can't seek (its
+  rewind and fast forward change song) and gives "artist — album" as the
+  artist. Test with `cargo test works_an_app -- --ignored`, which plays
+  silence (`tools\silent-session.ps1`) and leaves other apps alone.
 - Covered widgets (`cover.rs`, `check_cover` in `app.rs`): at any
   level, a widget whose middle shows an app window covering all of it
   (`WindowFromPoint`; layered windows don't count) isn't drawn and its

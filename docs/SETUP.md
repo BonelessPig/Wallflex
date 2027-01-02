@@ -185,9 +185,18 @@ Each visualizer has its own.
 `style` in a `[visualizer]` section is for the ones that don't have
 their own.
 
-The players can be used, too. Their buttons work the TV on the same
-monitor, or if there's none, the one you used last. Each player is its
-own: taking the tape out of one leaves the others as they are.
+The players can be used, too. Their buttons work whatever is playing:
+
+- **A music app**, such as Spotify or Apple Music, or a page in your
+  browser, such as SoundCloud. Any app works that shows in Windows' own
+  media controls (by the volume slider). There's nothing to sign in to.
+- **The TV** on the same monitor, or if there's none, the one you used
+  last.
+
+If both play, they work the TV; if neither does, whichever played last.
+To have them always work one of the two, change it in the settings app, or
+with `works = "tv"` or `"app"` in a `[visualizer]` section. Each player is
+its own: taking the tape out of one leaves the others as they are.
 
 - **Play** turns it on and plays what it's set to, or carries on if it's
   paused, and **Stop** pauses it. The record player's button does both.
@@ -196,7 +205,9 @@ own: taking the tape out of one leaves the others as they are.
 - **Rewind and fast forward** (`cassette`, `portable`, `jelly`, `brat` and
   `cd-player`) skip 10 seconds. To have them wind like a real tape until you click again, or
   go to the previous or next video, change it in the settings app, or
-  with `wind = "fast"` or `"video"` in a `[visualizer]` section.
+  with `wind = "fast"` or `"video"` in a `[visualizer]` section. Apps
+  can't be wound, so there "fast" skips too, and one that can't skip, such
+  as Apple Music's, goes to the previous or next song.
 - **Eject**, or clicking the tape itself, takes the tape out and turns
   that visualizer off; the TV plays on. On the record player click the
   arm, on the hologram and the CD player the disc. Click again, or Play, to put it back.

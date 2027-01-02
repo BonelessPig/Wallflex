@@ -181,12 +181,16 @@ y = 64
 # `wind` is what the tape players' rewind and fast forward buttons do to
 # the TV: "skip" 10 seconds, wind "fast" like a real tape until clicked
 # again, or go to the previous or next "video". `stop` is what stopping
-# does: "pause" it, or "close" it (which frees its memory).
+# does: "pause" it, or "close" it (which frees its memory). `works` is
+# what the buttons work: whatever is "playing" (the TV, or a music app or
+# browser; the TV if both play), only the "tv", or only the "app". Apps
+# can't be wound or closed: they skip 10 seconds and pause.
 #
 # [visualizer]
 # style = "turntable"
 # wind = "skip"
 # stop = "pause"
+# works = "playing"
 
 # The network graph shows the last 30 seconds; `seconds` changes that
 # (10 to 300). It turns from green to red as download speed nears your
