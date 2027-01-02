@@ -112,6 +112,8 @@ mod tests {
                 scale: 1.0,
                 background: Rgb::BLACK,
                 origin: (0.0, 0.0),
+                colors: crate::widgets::Colors::default(),
+                dye: None,
                 labels: Vec::new(),
                 hits: Vec::new(),
             };

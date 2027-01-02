@@ -245,8 +245,8 @@ fn draw_words(pen: &mut Pen<'_, '_>, on: bool, hovered: bool) {
 /// you.
 fn draw_ball(pen: &mut Pen<'_, '_>, gel: Gel, on: bool, hovered: bool) {
     let glow = if hovered { GLOW } else { 0.0 };
-    let tint = gel.tint(gel::BERRY);
-    let foot = gel.tint(gel::BLUE);
+    let tint = pen.colors.tint(gel, gel::BERRY);
+    let foot = pen.colors.tint(gel, gel::BLUE);
     gel::plastic(pen, STAND, 5.0, foot, 0.85);
     let (middle, radius) = BALL;
     let (x, y) = middle;

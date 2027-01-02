@@ -98,6 +98,15 @@
   they're decoded (`skin::Dress`): each pixel moves as the nearest of the
   look's colours do. A colour of the pictures that isn't in `Own::dye`
   stays as it is.
+- `src/widgets/colors.rs`: the colours people choose for what a look is made
+  of (`Colors`: `plastic`, `wood`, `liquid`, `light`). `materials` says what
+  each look has, and the settings app asks it through `--info`. Vector
+  panes and buttons take the tint as it is, so they cost nothing more;
+  pictures are dyed once, as they're decoded (`*_dye`); only clocks, disc
+  books and a lamp's light are dyed while drawing (`Pen::dye`). A dye moves
+  only the colours near its ramp's, so a new look needs its picture's own
+  (`*_BOARD`), or parts keep the old colour. Check with `--widget all`,
+  which also draws each coloured widget as `<name><Colors::name()>.bmp`.
 - `src/widgets/pen.rs` is what widgets draw with (units to pixels), and
   `src/widgets/readings.rs` draws the CPU, network, GPUs and info.
 - `src/widgets/deco.rs`: the Art Deco look, `Gel::Deco`. It isn't plastic,

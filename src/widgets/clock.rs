@@ -220,7 +220,8 @@ pub fn draw(pen: &mut Pen<'_, '_>, look: Look, time: Time) {
         Look::Gel(Gel::Deco) => deco::draw(pen, time),
         Look::Gel(gel) => {
             if let Some(boards) = gel.boards() {
-                rustic::draw(pen, time, boards);
+                let boards = pen.colors.on(boards);
+                rustic::draw(pen, time, &boards);
             }
         }
     }

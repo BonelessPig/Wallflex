@@ -164,8 +164,8 @@ impl Spec {
 pub fn load(choice: &Choice) -> Result<Source, String> {
     choice.load(&KIND, |files| {
         let mut spec = parse(&files.text, &files.png)?;
-        if let Some(dress) = &files.dress {
-            spec.label.clone_from(&dress.own.label);
+        if let Some(own) = files.dress.as_ref().and_then(|d| d.own) {
+            spec.label.clone_from(&own.label);
         }
         Ok(Source {
             spec,

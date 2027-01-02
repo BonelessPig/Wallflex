@@ -1,12 +1,14 @@
 //! The pen the widgets draw with: shapes in design units, and text kept
 //! for GDI.
 
+use super::colors::Colors;
 use super::{
     Action, Align, BLOCK_MARGIN, Face, Hit, INK, Label, NET_DASH, WEIGHT,
     snap_area,
 };
 use crate::canvas::{Area, Canvas, Paint, mix};
 use crate::color::Rgb;
+use crate::dye::Dye;
 
 /// Draws in design units onto a canvas at a scale, collecting labels.
 pub(super) struct Pen<'a, 'b> {
@@ -19,13 +21,30 @@ pub(super) struct Pen<'a, 'b> {
     /// Where (0, 0) is, in units: lets each widget draw in its own
     /// coordinates inside the panel.
     pub(super) origin: (f64, f64),
+    /// The colours the widget has instead of its look's own.
+    pub(super) colors: Colors,
+    /// What changes the colour of every shape, if anything does.
+    pub(super) dye: Option<Dye>,
     /// Text collected for GDI.
     pub(super) labels: Vec<Label>,
     /// Clickable areas collected.
     pub(super) hits: Vec<Hit>,
 }
 
+/// `paint`, after the `dye` if there's one.
+fn dyed(dye: Option<&Dye>, paint: Paint) -> Paint {
+    dye.map_or(paint, |dye| Paint {
+        color: dye.color(paint.color),
+        ..paint
+    })
+}
+
 impl Pen<'_, '_> {
+    /// What `paint` comes to after the dye, if there's one.
+    fn ink(&self, paint: Paint) -> Paint {
+        dyed(self.dye.as_ref(), paint)
+    }
+
     /// Whether anything drawn in `area` (units, from the origin), give
     /// or take `BLOCK_MARGIN`, would show inside the canvas's clip.
     pub(super) fn reaches(&self, area: Area) -> bool {
@@ -69,6 +88,7 @@ impl Pen<'_, '_> {
     /// Fills an area, snapped to whole pixels (see [`snap_area`]).
     pub(super) fn fill(&mut self, area: Area, paint: Paint) {
         let area = snap_area(self.px(area));
+        let paint = self.ink(paint);
         self.canvas.fill_rect(area, paint);
     }
 
@@ -81,9 +101,10 @@ impl Pen<'_, '_> {
     ) {
         let px = snap_area(self.px(area));
         let (scale, oy) = (self.scale, self.origin.1);
-        self.canvas.fill_rect_rows(px, |y| Paint {
-            color: color_at(y / scale - oy),
-            alpha: 1.0,
+        let dye = self.dye.as_ref();
+        self.canvas.fill_rect_rows(px, |y| {
+            let color = color_at(y / scale - oy);
+            dyed(dye, Paint { color, alpha: 1.0 })
         });
     }
 
@@ -139,6 +160,7 @@ impl Pen<'_, '_> {
     ) {
         let centre = self.point(centre);
         let (radius, width) = (radius * self.scale, width * self.scale);
+        let paint = self.ink(paint);
         self.canvas.arc(centre, radius, width, fraction, paint);
     }
 
@@ -171,6 +193,7 @@ impl Pen<'_, '_> {
     /// A graph's line through points sorted left to right.
     pub(super) fn line(&mut self, points: &[(f64, f64)], paint: Paint) {
         let (points, weight) = (self.points(points), self.weight());
+        let paint = self.ink(paint);
         self.canvas.graph_line(&points, weight, paint);
     }
 
@@ -183,9 +206,10 @@ impl Pen<'_, '_> {
     ) {
         let (points, weight) = (self.points(points), self.weight());
         let (scale, oy) = (self.scale, self.origin.1);
-        self.canvas.graph_line_rows(&points, weight, |y| Paint {
-            color: color_at(y / scale - oy),
-            alpha: 1.0,
+        let dye = self.dye.as_ref();
+        self.canvas.graph_line_rows(&points, weight, |y| {
+            let color = color_at(y / scale - oy);
+            dyed(dye, Paint { color, alpha: 1.0 })
         });
     }
 
@@ -229,6 +253,7 @@ impl Pen<'_, '_> {
     ) {
         let weight = self.weight();
         let centre = self.point((cx, cy));
+        let paint = self.ink(paint);
         self.canvas
             .arc(centre, radius * self.scale, weight, fraction, paint);
     }
@@ -249,14 +274,9 @@ impl Pen<'_, '_> {
     ) {
         let centre = self.point(centre);
         let radius = radius * self.scale;
+        let paint = self.ink(Paint { color, alpha });
         // A ring as wide as the radius, centred halfway out, is a disc.
-        self.canvas.arc(
-            centre,
-            radius / 2.0,
-            radius,
-            1.0,
-            Paint { color, alpha },
-        );
+        self.canvas.arc(centre, radius / 2.0, radius, 1.0, paint);
     }
 
     /// An image clipped to a circle.
@@ -307,6 +327,7 @@ impl Pen<'_, '_> {
     ) {
         let centre = self.point(centre);
         let s = self.scale;
+        let paint = self.ink(paint);
         self.canvas.glow(centre, (across * s, down * s), paint);
     }
 
@@ -397,6 +418,7 @@ impl Pen<'_, '_> {
     /// A filled shape with these corners.
     pub(super) fn polygon(&mut self, corners: &[(f64, f64)], paint: Paint) {
         let corners = self.points(corners);
+        let paint = self.ink(paint);
         self.canvas.polygon(&corners, paint);
     }
 
@@ -424,12 +446,9 @@ impl Pen<'_, '_> {
     ) {
         let centre = self.point(centre);
         let s = self.scale;
-        self.canvas.fill_rounded(
-            centre,
-            half * s,
-            corner * s,
-            Paint { color, alpha },
-        );
+        let paint = self.ink(Paint { color, alpha });
+        self.canvas
+            .fill_rounded(centre, half * s, corner * s, paint);
     }
 
     /// A circle outline `width` units wide.
@@ -443,13 +462,9 @@ impl Pen<'_, '_> {
     ) {
         let centre = self.point(centre);
         let width = (width * self.scale).max(1.0);
-        self.canvas.arc(
-            centre,
-            radius * self.scale,
-            width,
-            1.0,
-            Paint { color, alpha },
-        );
+        let paint = self.ink(Paint { color, alpha });
+        self.canvas
+            .arc(centre, radius * self.scale, width, 1.0, paint);
     }
 
     /// A line `width` units wide.
@@ -461,6 +476,7 @@ impl Pen<'_, '_> {
     ) {
         let points = self.points(points);
         let width = (width * self.scale).max(1.0);
+        let paint = self.ink(paint);
         self.canvas.polyline(&points, width, paint);
     }
 

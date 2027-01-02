@@ -31,6 +31,24 @@ pub enum Look {
     Pineapple,
 }
 
+impl Look {
+    /// Its light's colour and that of the lava, if it isn't a bulb's or a
+    /// flame's.
+    pub fn own_light(self) -> Option<(Rgb, Rgb)> {
+        match self {
+            Self::Ring => Some((CYAN, CYAN)),
+            Self::Tube => Some((VIOLET, VIOLET)),
+            Self::Terrarium => Some((GREEN, GREEN)),
+            Self::Lava | Self::Plasma => Some(PINK),
+            Self::Banker
+            | Self::Fan
+            | Self::Lantern
+            | Self::Oil
+            | Self::Pineapple => None,
+        }
+    }
+}
+
 /// What one is made of. Places are in units, from the middle of its foot,
 /// down being positive.
 struct Spec {

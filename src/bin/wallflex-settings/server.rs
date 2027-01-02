@@ -57,59 +57,58 @@ const IMPORT_PATH: &str = "/api/library/import";
 /// Where the page loads library pictures from (`<img>` can't send the
 /// token header, so it's in the address).
 const LIBRARY_FILE_PATH: &str = "/api/library/file";
-/// The themes' pictures: what the page calls each, its name in the
-/// library, and the picture.
-const THEMES: [(&str, &str, &[u8]); 10] = [
-    (
-        "vintage",
-        "Vintage.jpg",
-        include_bytes!("../../../assets/wallpapers/vintage.jpg"),
-    ),
-    (
-        "vintage-ultrawide",
-        "Vintage ultrawide.jpg",
-        include_bytes!("../../../assets/wallpapers/vintage-ultrawide.jpg"),
-    ),
-    (
-        "futuristic",
-        "Futuristic.jpg",
-        include_bytes!("../../../assets/wallpapers/futuristic.jpg"),
-    ),
-    (
-        "futuristic-ultrawide",
-        "Futuristic ultrawide.jpg",
-        include_bytes!("../../../assets/wallpapers/futuristic-ultrawide.jpg"),
-    ),
-    (
-        "jelly",
-        "Jelly.jpg",
-        include_bytes!("../../../assets/wallpapers/jelly.jpg"),
-    ),
-    (
-        "brat",
-        "Brat.jpg",
-        include_bytes!("../../../assets/wallpapers/brat.jpg"),
-    ),
-    (
-        "deco",
-        "Art Deco.jpg",
-        include_bytes!("../../../assets/wallpapers/deco.jpg"),
-    ),
-    (
-        "pirate",
-        "Pirate.jpg",
-        include_bytes!("../../../assets/wallpapers/pirate.jpg"),
-    ),
-    (
-        "west",
-        "Wild West.jpg",
-        include_bytes!("../../../assets/wallpapers/west.jpg"),
-    ),
-    (
-        "beach",
-        "Beach.jpg",
-        include_bytes!("../../../assets/wallpapers/beach.jpg"),
-    ),
+/// A theme's picture: what the page calls it (its file's name in
+/// `assets/wallpapers`), its name in the library, and the picture.
+macro_rules! wallpaper {
+    ($name:literal, $file:literal) => {
+        (
+            $name,
+            $file,
+            include_bytes!(concat!(
+                "../../../assets/wallpapers/",
+                $name,
+                ".jpg"
+            )),
+        )
+    };
+}
+
+/// The themes' pictures. The page's `BACKGROUNDS` lists them too.
+const THEMES: [(&str, &str, &[u8]); 34] = [
+    wallpaper!("vintage", "Vintage.jpg"),
+    wallpaper!("vintage-ultrawide", "Vintage ultrawide.jpg"),
+    wallpaper!("vintage-bookcase", "Vintage bookcase.jpg"),
+    wallpaper!("vintage-desk", "Vintage desk.jpg"),
+    wallpaper!("vintage-stripes", "Vintage stripes.jpg"),
+    wallpaper!("futuristic", "Futuristic.jpg"),
+    wallpaper!("futuristic-ultrawide", "Futuristic ultrawide.jpg"),
+    wallpaper!("futuristic-shelves", "Futuristic shelves.jpg"),
+    wallpaper!("futuristic-bridge", "Futuristic bridge.jpg"),
+    wallpaper!("futuristic-horizon", "Futuristic horizon.jpg"),
+    wallpaper!("jelly", "Jelly.jpg"),
+    wallpaper!("jelly-shelves", "Jelly shelves.jpg"),
+    wallpaper!("jelly-waves", "Jelly waves.jpg"),
+    wallpaper!("jelly-rainbow", "Jelly rainbow.jpg"),
+    wallpaper!("brat", "Brat.jpg"),
+    wallpaper!("brat-shelves", "Brat shelves.jpg"),
+    wallpaper!("brat-checks", "Brat checks.jpg"),
+    wallpaper!("brat-club", "Brat club.jpg"),
+    wallpaper!("deco", "Art Deco.jpg"),
+    wallpaper!("deco-library", "Art Deco library.jpg"),
+    wallpaper!("deco-desk", "Art Deco desk.jpg"),
+    wallpaper!("deco-fans", "Art Deco fans.jpg"),
+    wallpaper!("pirate", "Pirate.jpg"),
+    wallpaper!("pirate-hold", "Pirate hold.jpg"),
+    wallpaper!("pirate-cabin", "Pirate cabin.jpg"),
+    wallpaper!("pirate-map", "Pirate map.jpg"),
+    wallpaper!("west", "Wild West.jpg"),
+    wallpaper!("west-saloon", "Wild West saloon.jpg"),
+    wallpaper!("west-campfire", "Wild West campfire.jpg"),
+    wallpaper!("west-blanket", "Wild West blanket.jpg"),
+    wallpaper!("beach", "Beach.jpg"),
+    wallpaper!("beach-shelves", "Beach shelves.jpg"),
+    wallpaper!("beach-hut", "Beach hut.jpg"),
+    wallpaper!("beach-sunset", "Beach sunset.jpg"),
 ];
 /// The header naming an imported picture (percent-encoded), relative to
 /// the library.
@@ -940,6 +939,23 @@ mod tests {
             assert!(picture.starts_with(&[0xFF, 0xD8, 0xFF]));
         }
         assert!(theme("../config").is_none());
+    }
+
+    #[test]
+    fn the_page_offers_every_background() {
+        let page = include_str!("ui.html");
+        for (name, ..) in THEMES {
+            let Some((of, background)) = name.split_once('-') else {
+                continue;
+            };
+            let listed = page
+                .lines()
+                .find(|line| line.starts_with(&format!("  {of}: [[\"\"")))
+                .is_some_and(|line| {
+                    line.contains(&format!("[\"{background}\""))
+                });
+            assert!(listed || background == "ultrawide", "{name}");
+        }
     }
 
     #[test]

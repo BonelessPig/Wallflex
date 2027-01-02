@@ -137,3 +137,21 @@ Lava lamp (31 Dec 2026, release build): 1.7 ms a frame for two lamps, one
 on a 4K and one on an ultrawide monitor, so at 16 frames a second about 3%
 of one core while both are lit and seen, and nothing otherwise
 (`bench_setup`, "lava").
+
+Every widget alone (2 Jan 2027, release build, 4K, size 1, Smooth, 12
+threads; `bench_widgets`, drawing only), in percent of one core:
+
+| Widget | Plain | Other looks |
+| --- | --- | --- |
+| CPU | 0.35 | 5.2 (hologram) to 12.4 (jelly) |
+| Network | 0.32 | 5.9 to 14.1 |
+| Two GPUs | 0.57 | 3.4 to 7.4 |
+| Panel | 1.07 | 2.6 to 3.1 |
+| Visualizer, with sound | 0.32 | 0.6 to 9.2 (turntable, deco and wood) |
+| Clock | | 0.01 to 0.59 |
+| Lava lamp, lit | | 1.9 |
+
+The look costs far more than the widget: a pane is drawn again under every
+glide frame. Keeping it between frames, as the panel's monitors keep their
+picture, would be the next thing to save. A full reading took 3.0 ms and a
+quick one 0.6 ms, about 0.5% of a core altogether, once for all widgets.

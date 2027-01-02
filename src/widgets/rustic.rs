@@ -6,11 +6,13 @@
 use serde::Deserialize;
 
 use super::book::ICON;
+use super::colors::ramp;
 use super::gel::{self, Gel, Tint, inset, outline};
 use super::props::ellipse;
 use super::{Action, INK, Pen, whole};
 use crate::canvas::{Area, Paint, mix, solid};
 use crate::color::{Rgb, rgb};
+use crate::dye::Ramp;
 
 /// What's round a pane's edge, and with that whose look it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,6 +187,21 @@ pub fn of(gel: Gel) -> Option<&'static Boards> {
         Gel::Own(own) => Some(&own.boards),
         Gel::Jelly | Gel::Brat | Gel::Deco => None,
     }
+}
+
+/// The colours of `from`, each with what it is in `to`.
+pub fn ramps(from: &Boards, to: &Boards) -> Vec<(Ramp, Ramp)> {
+    let flat = |color: Rgb| [color; 3];
+    let accent = |(body, edge): (Rgb, Rgb)| [edge, body, body];
+    vec![
+        (ramp(from.wood), ramp(to.wood)),
+        (ramp(from.metal), ramp(to.metal)),
+        (accent(from.accent), accent(to.accent)),
+        (flat(from.button.0), flat(to.button.0)),
+        (flat(from.button.1), flat(to.button.1)),
+        (flat(from.screen), flat(to.screen)),
+        (flat(from.light), flat(to.light)),
+    ]
 }
 
 /// The point `out` from `middle`, `turn` of the way round from the top.

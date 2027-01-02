@@ -34,7 +34,7 @@ use crate::image::Image;
 use crate::log;
 use crate::skin::{self, Choice, Dress};
 use crate::tv::{self, Tv};
-use crate::widgets::{self, Own, Prop};
+use crate::widgets::{self, Colors, Prop, Shown};
 
 /// Hosts images may come from, and the size theirs are decoded at.
 /// Discord serves 64 px avatars; `YouTube`'s 480x360 thumbnails have
@@ -228,7 +228,12 @@ pub fn load_tv(
         spec.decode_size(pixels_wide(&spec)),
         dye(dress.as_ref()),
     )?;
-    Ok(Tv { spec, image })
+    let colors = choice.colors();
+    Ok(Tv {
+        spec,
+        image,
+        colors,
+    })
 }
 
 /// Reads the record or tape player the config asks for, with its picture
@@ -278,17 +283,16 @@ pub fn load_monitor(
 /// pixels they're shown at, `widths(prop, units wide)`. One that can't be
 /// read is logged and left out.
 pub fn load_props(
-    props: impl IntoIterator<Item = Prop>,
+    props: impl IntoIterator<Item = (Prop, Colors)>,
     widths: impl Fn(Prop, f64) -> Vec<u32>,
-) -> Vec<(Prop, Vec<Image>)> {
-    let load = |prop: Prop| {
+) -> Vec<Shown> {
+    let load = |(prop, colors): (Prop, Colors)| {
         let art = prop.art()?;
         let widths = widths(prop, art.area.x1 - art.area.x0);
         if widths.is_empty() {
             return None;
         }
-        let dye = prop.dress().filter(|_| art.png.is_built_in());
-        let dye = dye.and_then(Own::dye);
+        let dye = colors.prop_dye(prop).filter(|_| art.png.is_built_in());
         let decode = |png: &[u8]| {
             let size = skin::picture_size(png)?;
             let sizes = widths.iter().map(|w| skin::decode_size(size, *w));
@@ -300,14 +304,14 @@ pub fn load_props(
         let images = images
             .inspect_err(|error| log!("{}: {error}", prop.kind()))
             .ok()?;
-        Some((prop, images))
+        Some(((prop, colors), images))
     };
     props.into_iter().filter_map(load).collect()
 }
 
 /// Something in a hand, and which parts of its `picture` are skin
 /// (`mask`), at `size` pixels, the hand in the colour `skin` unless it's
-/// as drawn.
+/// as drawn, and the rest recoloured by `dye`.
 ///
 /// # Errors
 ///
@@ -316,8 +320,9 @@ pub fn load_held(
     (picture, mask): (&[u8], &[u8]),
     size: (u32, u32),
     skin: Option<Rgb>,
+    dye: Option<&Dye>,
 ) -> Result<Image, String> {
-    let mut held = decode_look(picture, size)?;
+    let mut held = decode_dressed(picture, size, dye)?;
     if let Some(color) = skin {
         let skin = decode_look(mask, size)?;
         widgets::color_hand(&mut held, &skin, color);

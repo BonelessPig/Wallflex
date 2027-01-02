@@ -17,7 +17,8 @@ all --config <draft>` next to it, so it can't disagree with the
 app. Saving checks first, refuses if the file's stamp changed since
 loading (409), keeps `config.toml.bak` and swaps the file in by
 rename. The page heartbeats; the app exits ~4 s after the window
-closes (5 min of silence otherwise). The page never says "layout" or
+closes (5 min of silence otherwise). Replacing a scene always asks (`replaceScene`): updating the last one by a
+click on the way to another once lost a user's setup. The page never says "layout" or
 "unit": it's organised by monitor (`selMon`; `sharedNote` splits or
 copies a setup, `spareLayouts` are ones no monitor uses), and a
 widget's options, `[panel]` and `[network]` included, are in its own
@@ -42,7 +43,7 @@ only route allowed a body over 1 MB, and only with the token) and
 deletes. `library::resolve` checks every name (plain parts, at most
 4 folders deep, a picture extension) so nothing outside is touched;
 a taken name gets ` (2)`, an identical file is reused. `scenes.rs`
-keeps the **Scenes** tab's saved setups in `scenes.json` next to the
+keeps the scenes (saved setups, on the **Themes** tab) in `scenes.json` next to the
 config (`GET`/`POST /api/scenes`, with a stamp like the config's):
 each is a name and TOML of the layouts, backgrounds, `[panel]`, TV
 look and graph seconds. It refuses a `[discord]` table, so secrets
@@ -54,7 +55,14 @@ a second wallpaper for ultrawides, whose desk "fill" would cut off.
 The pictures (`assets/wallpapers/`, drawn
 with `render-tv.ps1 <name> wallpapers`) are in this exe only, and
 `POST /api/theme/import` copies one into the library when it's used.
-"Your styles" there makes and edits `Styles\<name>\style.toml`
+A theme's other backgrounds are in `BACKGROUNDS` and `THEMES` (server.rs),
+which a test holds together; clicking one while the theme is on changes the
+wallpaper only. Each theme has one with shelves or a desk. They have no
+ultrawide picture, so what matters stays out of the top and bottom eighth.
+The cards show small copies made one at a time (`loadBackThumb`): 32 full
+4K pictures would take about 1 GB. In the shelf ones the boards are at 470
+and 841 of 1080.
+"Make your own theme" there (the page calls a style a theme) makes and edits `Styles\<name>\style.toml`
 (`styles.rs`; `POST /api/style/save` and `/open`): the page sends only what
 differs from the look it starts from, whatever else is in the file stays,
 and `--check` judges it in a scratch folder first. The page lists no looks
@@ -72,3 +80,14 @@ curl (copy the token from its output).
 (`findPlaces`), which asks Open-Meteo's geocoding straight from the page;
 `http.rs`'s content security policy names that one host. `model.weather`
 is the PC's, not a scene's.
+
+A widget's colours (`materialFields`, `plastic`, `wood`, `liquid`, `light`)
+are offered by what `--info`'s `materials` says its look is made of; a
+preview's name then ends in `colorName`, which must equal `Colors::name`.
+
+A widget's impact (`impactBadge`, `impactTip`) is worked out in the page
+from `COSTS`, percent of one core per look, which `bench_widgets`
+(`src/win32/paint.rs`) prints: run it again after changing how a widget is
+drawn or adding a look. It's scaled by pixels drawn. What the box says
+about games, covered widgets and monitors mirrors `src/win32/app/pace.rs`
+and `cover.rs`; change both. The box is a popover, to be above dialogs.

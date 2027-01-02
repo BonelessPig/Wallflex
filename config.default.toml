@@ -93,6 +93,11 @@ size = 1.0
 # (the Wild West) and "beach" (bamboo and straw), and the name of any style
 # in the Styles folder next to this file (STYLES.md says how to make one);
 # the TV's and the panel's are set in [youtube] and [panel].
+# What a look is made of can have another colour: plastic = "#3FA9FF" for
+# the see-through plastic of "jelly" and "brat", wood = "oak" (or
+# "whitewashed", "maple", "pine", "driftwood", "teak", "cherry", "walnut",
+# "mahogany", "ebony" or a colour) for the looks with wood, liquid for a
+# lava lamp's wax or a mug's drink, and light for a lamp's light.
 # "size" makes just that widget bigger or smaller (0.25 to 4; 1 if left
 # out), on top of the layout's.
 [[layout.widget]]
@@ -158,6 +163,8 @@ y = 64
 # one at the beach, "beach", or on one of your own: its name in the Monitors
 # folder next to this file (SETUP.md says how to make one). "none" if
 # left out.
+#
+# `plastic` and `wood` change its colours, as a widget's do.
 #
 # [panel]
 # style = "crt"

@@ -10,6 +10,7 @@ use std::time::SystemTime;
 
 use serde::Deserialize;
 
+use super::colors::Colors;
 use super::gel::{Gel, Tint};
 use super::rustic::{self, Boards, Sign};
 use super::{ClockLook, Prop};
@@ -202,7 +203,7 @@ fn not_one(part: &str, name: &str, names: &[&str]) -> String {
 }
 
 /// `body` with its shade and where it's lit.
-fn shaded(body: Rgb) -> Tint {
+pub(super) fn shaded(body: Rgb) -> Tint {
     let white = super::INK;
     Tint {
         light: mix(white, body, SHADING.0),
@@ -329,22 +330,9 @@ impl Own {
     }
 
     /// What recolours the pictures of the look it starts from, if it has
-    /// other colours.
-    pub fn dye(&self) -> Option<Dye> {
-        let from = rustic::of(self.like)?;
-        let to = &self.boards;
-        let ramp = |tint: Tint| [tint.deep, tint.body, tint.light];
-        let flat = |color: Rgb| [color; 3];
-        let accent = |(body, edge): (Rgb, Rgb)| [edge, body, body];
-        Dye::new(vec![
-            (ramp(from.wood), ramp(to.wood)),
-            (ramp(from.metal), ramp(to.metal)),
-            (accent(from.accent), accent(to.accent)),
-            (flat(from.button.0), flat(to.button.0)),
-            (flat(from.button.1), flat(to.button.1)),
-            (flat(from.screen), flat(to.screen)),
-            (flat(from.light), flat(to.light)),
-        ])
+    /// other colours, or the widget has `colors` of its own.
+    pub fn dye(&self, colors: Colors) -> Option<Dye> {
+        colors.boards_dye(rustic::of(self.like)?, &self.boards)
     }
 }
 
@@ -502,7 +490,10 @@ mod tests {
     fn a_name_is_enough() {
         let own = read("name = \"Plain\"").unwrap();
         assert_eq!((own.label.as_str(), own.like), ("Plain", Gel::Pirate));
-        assert!(own.dye().is_none(), "nothing to recolour");
+        assert!(
+            own.dye(super::Colors::default()).is_none(),
+            "nothing to recolour"
+        );
         assert!(own.wallpaper().is_none());
     }
 
@@ -532,7 +523,10 @@ mod tests {
         assert_eq!(boards.sign, Sign::None);
         let west = super::rustic::WEST;
         assert_eq!(boards.metal, west.metal, "the others stay");
-        let new = own.dye().unwrap().color(west.wood.body);
+        let new = own
+            .dye(super::Colors::default())
+            .unwrap()
+            .color(west.wood.body);
         assert!(new.b > new.r, "{new:?}");
     }
 

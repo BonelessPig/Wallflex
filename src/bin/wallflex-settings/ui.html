@@ -261,7 +261,7 @@ input[type=checkbox], input[type=radio], input[type=range] {
 }
 .callout button { margin: 8px 6px 0 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-.chips button { text-align: left; padding: 6px 12px; flex: 1 0 auto; }
+.chips button { padding: 5px 12px; flex: 1 0 auto; }
 .chips button.on {
   border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent);
 }
@@ -272,31 +272,58 @@ input[type=checkbox], input[type=radio], input[type=range] {
 .title { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
 #pane .title h2 { margin: 0; flex: 1; }
 .back { display: inline-block; margin-bottom: 12px; }
-.items { display: flex; flex-direction: column; gap: 6px; }
+.items { display: flex; flex-direction: column; gap: 4px; }
 .item {
   display: flex; align-items: center; gap: 12px; text-align: left;
-  padding: 6px 12px 6px 6px; width: 100%;
+  padding: 4px 12px 4px 4px; width: 100%;
 }
 .item::after { content: "\203A"; color: var(--muted); font-size: 18px; }
 .item:hover:not(:disabled) { border-color: var(--accent); }
+/* What a widget costs the PC: a meter and a few words. */
+.impact {
+  display: flex; align-items: center; gap: 6px; width: fit-content;
+  margin-top: 2px; color: var(--muted); font-size: 12px; cursor: help;
+}
+button.impact { margin: 0 0 12px; padding: 4px 10px; }
+.meter { display: inline-flex; gap: 2px; align-items: flex-end; flex: none; }
+.meter i { width: 3px; height: 10px; border-radius: 1px; background: var(--line); }
+.meter i.on { background: var(--accent); }
+.meter.m3 i.on { background: var(--warn); }
+.meter.m4 i.on { background: var(--bad); }
+#impact {
+  position: fixed; inset: auto; margin: 0; width: min(380px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px); overflow: hidden; padding: 12px 14px;
+  pointer-events: none; font-size: 12px; line-height: 1.4;
+  background: var(--raised); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+#impact p { margin: 6px 0; color: var(--muted); }
+#impact dl { margin: 0; }
+#impact dt { margin-top: 6px; font-weight: 600; }
+#impact dd { margin: 0; }
 /* Widgets are drawn for a dark background, in the light theme too. */
 .pic {
   background: #14171b; border-radius: 4px; flex: none; overflow: hidden;
   display: grid; place-items: center; color: #9aa1ab; font-size: 11px;
 }
 .pic img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.item .pic { width: 60px; height: 44px; padding: 3px; }
-.item .pic img { height: 38px; }
-.tones { display: flex; gap: 8px; margin: 8px 0; }
+.item .pic { width: 52px; height: 36px; padding: 3px; }
+.item .pic img { height: 30px; }
+.tones { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .tones button { width: 34px; height: 34px; padding: 0; border-radius: 50%; }
+.tones button.own { background: linear-gradient(135deg, transparent 46%, currentColor 47%,
+  currentColor 53%, transparent 54%); }
+.tones button.wood { background-image: repeating-linear-gradient(97deg, #0000 0 4px,
+  #0003 4px 5px, #0000 5px 9px, #fff2 9px 10px); }
 .tones button.on { outline: 2px solid var(--accent); outline-offset: 2px; }
-.looks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.looks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .looks button {
   padding: 4px; display: flex; flex-direction: column; gap: 4px;
   font-size: 12px; line-height: 1.3; text-align: center; align-items: center;
 }
-.looks .pic { width: 100%; height: 76px; padding: 6px; }
-.looks .pic img { height: 64px; }
+.looks .pic { width: 100%; height: 58px; padding: 4px; }
+.looks .pic img { height: 50px; }
+.more { margin-top: 8px; font-size: 13px; }
 .looks button.on, .seg button.on {
   border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent);
 }
@@ -315,6 +342,7 @@ input[type=checkbox], input[type=radio], input[type=range] {
 .check input { margin-top: 3px; }
 .indent { margin-left: 24px; }
 .range { display: flex; gap: 8px; align-items: center; }
+.row .range { flex: 1; min-width: 0; }
 .range input[type=range] { flex: 1; min-width: 0; }
 .field { margin: 10px 0; }
 .field > label:not(.check) {
@@ -334,15 +362,37 @@ summary:hover { color: var(--text); }
 }
 .card .row:first-child { margin-top: 0; }
 .card .row:last-child { margin-bottom: 0; }
-.scene .mini {
-  position: relative; display: block; width: 100%; padding: 0; margin: 0 0 8px;
-  background: var(--bg); overflow: hidden; border: none;
+/* Themes and scenes: a small picture of the desk each; click it to use it. */
+.cards {
+  display: grid; gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
 }
+.scene { padding: 0; margin: 0; overflow: hidden; }
 .scene.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.scene .use {
+  display: block; width: 100%; padding: 6px 6px 8px; text-align: left;
+  border: none; border-radius: 0; background: none;
+}
+.scene .use:hover:not(:disabled) { background: var(--hover); }
+.scene .use:disabled { opacity: 1; color: inherit; }
+.scene .mini {
+  position: relative; display: block; margin: 0 auto 6px; overflow: hidden;
+}
+.scene .name { display: block; padding: 0 2px; font-weight: 600; overflow-wrap: anywhere; }
+.scene .name small { color: var(--accent); font-weight: 400; margin-left: 4px; }
+.backs {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 0 8px 8px;
+}
+.backs button {
+  padding: 0; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 4px;
+}
+.backs img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.backs img:not([src]) { visibility: hidden; }
+.backs button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.scene .acts { display: flex; gap: 12px; padding: 0 8px 8px; font-size: 12px; }
+.scene .acts button { font-size: 12px; }
 .mini span { position: absolute; overflow: hidden; border-radius: 2px; }
 .mini img { position: absolute; max-width: none; }
-.scene .title small { color: var(--accent); }
-.scene .title h2 { overflow-wrap: anywhere; }
 .wrap { display: flex; flex-wrap: wrap; gap: 6px; }
 .steps { margin: 0; padding-left: 20px; }
 .steps li { margin-bottom: 14px; }
@@ -641,6 +691,7 @@ body.framed[data-corner="bottom-right"] #pane { padding-bottom: 48px; }
   </button>
   <div id="caption" aria-hidden="true"></div>
 </div>
+<div id="impact" popover="manual" role="tooltip"></div>
 <div id="look">
   <div class="label">Theme (the guides use it too)</div>
   <div id="themes"></div>
@@ -651,7 +702,7 @@ body.framed[data-corner="bottom-right"] #pane { padding-bottom: 48px; }
   <div class="status" id="status">Loading…</div>
   <button id="undo" class="icon" disabled title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
   <button id="redo" class="icon" disabled title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
-  <button id="revert" disabled title="Go back to the last save">Discard changes</button>
+  <button id="revert" disabled title="Go back to the last save">Discard</button>
   <button id="save" class="primary" disabled title="Save (Ctrl+S)">Save</button>
 </header>
 <div id="banner"></div>
@@ -670,10 +721,9 @@ body.framed[data-corner="bottom-right"] #pane { padding-bottom: 48px; }
   <aside>
     <nav id="tabs">
       <button data-tab="widgets" class="on">Widgets</button>
+      <button data-tab="themes">Themes</button>
       <button data-tab="background">Background</button>
-      <button data-tab="scenes">Scenes</button>
       <button data-tab="channels">Channels</button>
-      <button data-tab="discord">Discord</button>
       <button data-tab="general">General</button>
     </nav>
     <div id="pane"></div>
@@ -806,7 +856,7 @@ let savedToml = "";
 let stamp = "none";
 /** Monitors, GPUs and the widgets' looks from `wallflex --info`. */
 let info = { monitors: [], gpus: [], tvs: [], players: [], panels: [], looks: {},
-  styles: { all: [], broken: [] } };
+  styles: { all: [], broken: [] }, materials: {}, woods: [] };
 /** Default settings, for "Reset to defaults". */
 let defaults = null;
 /** Preview pictures by widget name: { url, w, h }. */
@@ -880,20 +930,21 @@ function fromConfig(c) {
         return { kind: w.kind, anchor, x: w.x ?? dx, y: w.y ?? dy, gpu: w.gpu ?? 1,
           width: w.width ?? YT_DEFAULT, size: w.size ?? 1,
           // Once there was one look for all of them.
-          style: w.style ?? (w.kind === "visualizer" && c.visualizer?.style || LOOK_NONE) };
+          style: w.style ?? (w.kind === "visualizer" && c.visualizer?.style || LOOK_NONE),
+          ...readColors(w) };
       }),
     })),
     panel: {
       cpu: p.cpu ?? true, network: p.network ?? true,
       ram: p.ram ?? true, ssd: p.ssd ?? true,
-      gpus: p.gpus ?? null, style: p.style ?? LOOK_NONE,
+      gpus: p.gpus ?? null, style: p.style ?? LOOK_NONE, ...readColors(p),
     },
     network: { seconds: n.seconds ?? NET_DEFAULT, max_mbps: n.max_mbps ?? null },
     wind: c.visualizer?.wind ?? WIND_DEFAULT,
     stop: c.visualizer?.stop ?? STOP_DEFAULT,
     channels: (c.channel || []).map((ch) => ({ name: ch.name ?? "", link: ch.link ?? "" })),
     youtube: { link: c.youtube?.link ?? "", tv: c.youtube?.tv ?? TV_DEFAULT,
-      hand: handColor(c.youtube?.hand) },
+      hand: handColor(c.youtube?.hand), ...readColors(c.youtube || {}) },
     weather: { place: c.weather?.place ?? "", latitude: c.weather?.latitude ?? null,
       longitude: c.weather?.longitude ?? null, units: c.weather?.units ?? "" },
     discordOn: !!d,
@@ -903,6 +954,37 @@ function fromConfig(c) {
       friends: d?.friends ?? [],
     },
   };
+}
+
+/** What a look can have in another colour, in the order they're in a picture's name, with
+ *  the letter they have there. */
+const MATERIALS = [["plastic", "p"], ["wood", "w"], ["liquid", "q"], ["light", "l"]];
+/** The kinds that share one look, which has the colours. */
+const SHARED_LOOKS = ["panel", "youtube"];
+
+/** The colours in a table of the settings file: "" for as the look has it. */
+function readColors(table) {
+  const read = (name) => {
+    const text = String(table[name] ?? "").trim();
+    return /^#?[0-9a-f]{6}$/i.test(text) ? `#${text.replace("#", "").toUpperCase()}` : text;
+  };
+  return Object.fromEntries(MATERIALS.map(([name]) => [name, read(name)]));
+}
+
+/** The colours `of` a widget of this kind has that its look can show. */
+function colorsOn(of, kind, look) {
+  const can = info.materials?.[kind]?.[look] || [];
+  return MATERIALS.filter(([name]) => of[name] && can.includes(name));
+}
+
+function colorLines(of, kind, look) {
+  return colorsOn(of, kind, look).map(([name]) => `${name} = ${str(of[name])}`);
+}
+
+/** What's after a picture's name for these colours: Colors::name in colors.rs. */
+function colorName(of, kind, look) {
+  return colorsOn(of, kind, look)
+    .map(([name, letter]) => `_${letter}${of[name].replace("#", "").toLowerCase()}`).join("");
 }
 
 /** A TOML string: JSON's escapes are valid TOML, apart from DEL. */
@@ -942,6 +1024,7 @@ function toToml(m) {
       if (w.kind === "gpu") out.push(`gpu = ${Math.max(1, Math.round(w.gpu))}`);
       if (w.kind === "youtube" && w.width !== YT_DEFAULT) out.push(`width = ${w.width}`);
       if (STYLED.includes(w.kind) && w.style !== LOOK_NONE) out.push(`style = ${str(w.style)}`);
+      if (!SHARED_LOOKS.includes(w.kind)) out.push(...colorLines(w, w.kind, w.style));
       if (w.size !== 1) out.push(`size = ${num(w.size)}`);
       out.push(`anchor = ${str(w.anchor)}`, `x = ${num(w.x)}`, `y = ${num(w.y)}`);
     }
@@ -949,6 +1032,7 @@ function toToml(m) {
   const p = m.panel;
   const panel = [];
   if (p.style !== LOOK_NONE) panel.push(`style = ${str(p.style)}`);
+  panel.push(...colorLines(p, "panel", p.style));
   for (const k of ["cpu", "network", "ram", "ssd"]) {
     if (!p[k]) panel.push(`${k} = false`);
   }
@@ -965,6 +1049,7 @@ function toToml(m) {
   const yt = [];
   if (m.youtube.link.trim()) yt.push(`link = ${str(m.youtube.link.trim())}`);
   if (m.youtube.tv !== TV_DEFAULT) yt.push(`tv = ${str(m.youtube.tv)}`);
+  yt.push(...colorLines(m.youtube, "youtube", m.youtube.tv));
   if (m.youtube.hand !== HAND_DEFAULT) yt.push(`hand = ${str(m.youtube.hand)}`);
   if (yt.length) out.push("", "[youtube]", ...yt);
   for (const ch of m.channels) {
@@ -1026,7 +1111,16 @@ function monitorScale(mon, layout) {
 /** The name of a widget's preview, in the look it has or in `look`. */
 function imageName(w, look = lookOf(w)) {
   const plain = w.kind === "gpu" ? `gpu${Math.round(w.gpu)}` : w.kind;
-  return look === LOOK_NONE ? plain : `${plain}-${look}`;
+  const name = look === LOOK_NONE ? plain : `${plain}-${look}`;
+  return look === lookOf(w) ? name + colorName(LOOKS[w.kind].of(w), w.kind, look) : name;
+}
+
+/** The ends colorName gives a name. */
+const COLOR_NAME = /(_p[0-9a-f]{6})?(_w([a-z]+|[0-9a-f]{6}))?(_q[0-9a-f]{6})?(_l[0-9a-f]{6})?$/;
+
+/** The picture of this name, or until it's drawn the one in the look's own colours. */
+function imageOf(name) {
+  return images[name] || images[name.replace(COLOR_NAME, "")];
 }
 
 /** A widget's size in units, and whether it's known to be empty. */
@@ -1039,7 +1133,7 @@ function unitSize(w) {
     const row = !tv || tv.row ? YT_ROW : 0;
     return { w: w.width * width, h: w.width * height + row, empty: false };
   }
-  const img = images[imageName(w)];
+  const img = imageOf(imageName(w));
   const player = w.kind === "visualizer"
     && (info.players || []).find((p) => p.name === w.style);
   if (!img && player) return { w: player.size[0], h: player.size[1], empty: false };
@@ -1371,7 +1465,7 @@ function renderDesk() {
       const r = placeWidget(mon, layout, w);
       const we = document.createElement("div");
       const isSel = li === selected.layout && wi === selected.widget;
-      const img = images[imageName(w)];
+      const img = imageOf(imageName(w));
       we.className = "widget" + (isSel ? " selected" : "") + (img ? "" : " ghost")
         + (r.empty ? " empty" : "");
       Object.assign(we.style, {
@@ -1738,15 +1832,15 @@ function focusables(pane) {
 function renderPane() {
   if (pressing) { paneStale = true; return; }
   paneStale = false;
+  hideImpact();
   const pane = $("pane");
   const scroll = pane.scrollTop;
   const before = focusables(pane);
   const at = before.indexOf(tabbing ? changing : document.activeElement);
   const was = at < 0 ? 0 : before.length;
   pane.textContent = "";
-  const build = { widgets: paneWidgets, background: paneBackground, scenes: paneScenes,
-    channels: paneChannels,
-    discord: paneDiscord, general: paneGeneral }[tab];
+  const build = { widgets: paneWidgets, background: paneBackground, themes: paneThemes,
+    channels: paneChannels, general: paneGeneral }[tab];
   pane.append(...build().flat().filter(Boolean));
   pane.scrollTop = scroll;
   // The same controls again: keep the keyboard where it was.
@@ -1813,8 +1907,8 @@ function monitorChips(first = null) {
     monitorOrder().map((mi) => {
       const m = info.monitors[mi];
       return el("button", { class: !all && mi === selMon ? "on" : "",
-        onclick: () => pickMonitor(mi) }, monitorName(m),
-        el("small", {}, monitorSize(m) + (m.primary ? ", main" : "")));
+        title: monitorSize(m), onclick: () => pickMonitor(mi) },
+        monitorName(m) + (m.primary ? " (main)" : ""));
     }),
     spareLayouts().map((li) => el("button",
       { class: "spare" + (!all && selMon < 0 && li === selected.layout ? " on" : ""),
@@ -1918,25 +2012,263 @@ function previewPic(name) {
 }
 
 function fillPreview(box) {
-  const img = images[box.dataset.preview];
+  const img = imageOf(box.dataset.preview);
   box.replaceChildren(img ? el("img", { src: img.url, alt: "" }) : previewsLoaded ? "–" : "…");
 }
 
 /** Puts newly drawn previews in the side panel and the gallery. */
 function showPreviews() {
-  if (tab === "scenes") renderPane();
+  if (tab === "themes") renderPane();
   for (const box of document.querySelectorAll("[data-preview]")) fillPreview(box);
 }
 
 /** Puts pictures that have loaded in the Background tab. */
 function showPickedPictures() {
-  if (tab === "scenes") renderPane();
+  if (tab === "themes") renderPane();
   for (const box of document.querySelectorAll("[data-picture]")) {
     const pic = pictures[box.dataset.picture];
     box.replaceChildren(!box.dataset.picture ? "No picture" : pic === "failed" ? "Can't open it"
       : pic?.url ? el("img", { src: pic.url, alt: "" }) : "…");
   }
 }
+
+// ---- What a widget costs the PC ----
+
+/** What each widget costs in each look, in percent of one CPU core, as
+ *  `bench_widgets` (src/win32/paint.rs) measured them alone on a 4K monitor:
+ *  [with Smooth animation, with Light] while it can be seen, or for the ones
+ *  in COST_WHILE one number, for only while that's so. Looks that aren't
+ *  here cost nothing to speak of. */
+const COSTS = {
+  cpu: { none: [0.35, 0.01], jelly: [12.36, 0.8], brat: [12.12, 0.79], deco: [10.83, 0.66],
+    pirate: [8.42, 0.59], west: [8.66, 0.53], beach: [7.38, 0.45], hologram: [5.17, 0.38] },
+  network: { none: [0.32, 0.01], jelly: [14, 0.84], brat: [14.13, 0.88], deco: [12.44, 0.72],
+    pirate: [9.57, 0.61], west: [9.48, 0.56], beach: [8.59, 0.48], hologram: [5.94, 0.41] },
+  gpus: { none: [0.57, 0.05], jelly: [7.36, 1.66], brat: [7.41, 1.65], deco: [6.58, 1.35],
+    pirate: [5.2, 1.21], west: [5.04, 1.08], beach: [4.51, 0.88], hologram: [3.35, 0.75] },
+  gpu: { none: [0.26, 0.02], jelly: [3.57, 0.76], brat: [3.48, 0.75], deco: [3.31, 0.62],
+    pirate: [2.59, 0.54], west: [2.47, 0.51], beach: [2.4, 0.46], hologram: [1.66, 0.38] },
+  info: { none: [0.08, 0.01], jelly: [1.15, 0.6], brat: [1.12, 0.58], deco: [0.96, 0.47],
+    pirate: [0.88, 0.47], west: [0.8, 0.42], beach: [0.69, 0.34], hologram: [0.61, 0.36] },
+  discord: { none: [0.05, 0.05], jelly: [2.22, 2.22], brat: [2.23, 2.23], deco: [1.84, 1.84],
+    pirate: [1.54, 1.54], west: [1.43, 1.43], beach: [1.2, 1.2], hologram: [0.95, 0.95] },
+  visualizer: { none: 0.32, jelly: 0.74, brat: 0.6, deco: 8.81, pirate: 8.56, west: 9.19,
+    beach: 8.64, hologram: 2.84, turntable: 9.14, portable: 1.16, cassette: 1.78,
+    "eight-track": 0.95, "cd-player": 1.49 },
+  clock: { none: [0.59, 0.59], jelly: [0.49, 0.49], brat: [0.03, 0.03], deco: [0.43, 0.43],
+    pirate: [0.27, 0.27], west: [0.26, 0.26], beach: [0.27, 0.27], sunburst: [0.32, 0.32],
+    flip: [0.01, 0.01], hologram: [0.48, 0.48], orbit: [0.37, 0.37], segments: [0.05, 0.05],
+    dock: [0.02, 0.02] },
+  lamp: { jelly: 1.94 },
+  panel: { none: [1.07, 0.09], jelly: [2.87, 0.39], brat: [2.64, 0.35], deco: [2.89, 0.35],
+    pirate: [2.83, 0.35], west: [2.65, 0.35], beach: [2.65, 0.34], hologram: [2.84, 0.3],
+    crt: [3.14, 0.35] },
+  youtube: { deco: 0.47, pirate: 0.47, west: 0.51, beach: 0.48, hologram: 0.31, vintage: 0.58 },
+};
+/** The same for the parts of a plain panel; `gpus` is for one card. */
+const PART_COSTS = { cpu: 0.26, network: 0.16, ram: 0.09, ssd: 0, gpus: 0.28 };
+/** When the widgets that aren't always at work are. */
+const COST_WHILE = { visualizer: "while music plays", youtube: "while playing",
+  lamp: "while lit" };
+/** Pixels per unit, and graphics cards, where that was measured. */
+const COSTS_SCALE = 2.16, COSTS_CARDS = 2;
+/** A TV's browser while it plays: percent of one core, and MB of memory
+ *  (docs/MEASUREMENTS.md). */
+const BROWSER_CORE = 15.6, BROWSER_MB = 320;
+/** The amounts' names, and the percent of one core each goes up to. */
+const IMPACTS = [["Almost none", 0.02], ["Very low", 1], ["Low", 4], ["Medium", 10],
+  ["High", Infinity]];
+/** How many cores Windows shows, to give a share of the whole CPU. */
+const THREADS = navigator.hardwareConcurrency || 8;
+
+/** A widget's cost in percent of one core on layout `l`, in `look`. */
+function coreCost(w, l, look = lookOf(w)) {
+  const light = model.performance === "light";
+  const costs = COSTS[w.kind];
+  if (!costs) return 0;
+  // A look of the user's own costs about what the dearest does, but most
+  // lamps keep still and a TV's bars hardly count.
+  const dearest = Object.values(costs).sort((a, b) => (b[0] ?? b) - (a[0] ?? a))[0];
+  const cost = costs[look] ?? (["lamp", "youtube"].includes(w.kind) ? 0 : dearest);
+  const mon = info.monitors[selMon];
+  const scale = mon && l ? monitorScale(mon, l) * w.size : COSTS_SCALE;
+  // The cost is pixels drawn, so it goes by the area.
+  const area = (scale / COSTS_SCALE) ** 2;
+  const cards = model.panel.gpus?.length ?? info.gpus.length;
+  if (w.kind === "youtube") {
+    return BROWSER_CORE + cost * area * (w.width / YT_DEFAULT) ** 2 * (light ? 0.5 : 1);
+  }
+  if (w.kind === "lamp") return light ? 0 : cost * area;
+  if (w.kind === "visualizer") return cost * area * (light ? 0.5 : 1);
+  const now = cost[light ? 1 : 0] * area;
+  if (w.kind === "gpus") return now * cards / COSTS_CARDS;
+  if (w.kind === "panel") {
+    const all = ["cpu", "network", "ram", "ssd"].reduce((n, k) => n + PART_COSTS[k], 0);
+    const shown = ["cpu", "network", "ram", "ssd"]
+      .reduce((n, k) => n + (model.panel[k] ? PART_COSTS[k] : 0), 0);
+    return now * (shown + PART_COSTS.gpus * cards) / (all + PART_COSTS.gpus * COSTS_CARDS);
+  }
+  return now;
+}
+
+/** Percent of one core as a share of this PC's whole CPU, in words. */
+function cpuShare(core) {
+  const share = core / THREADS;
+  if (share < 0.01) return "under 0.01% CPU";
+  return `${share.toFixed(share < 0.1 ? 2 : 1)}% CPU`;
+}
+
+/** A cost's step in IMPACTS. */
+function impactStep(core) {
+  return IMPACTS.findIndex(([, most]) => core < most);
+}
+
+/** A widget's impact in a few words. */
+function impactWords(w, l, look) {
+  const core = coreCost(w, l, look), step = impactStep(core);
+  if (step === 0) return IMPACTS[0][0];
+  const when = COST_WHILE[w.kind];
+  return `${IMPACTS[step][0]} · ${cpuShare(core)}${when ? ` ${when}` : ""}`;
+}
+
+/** The impact as a small meter and words; pointing at it says more. */
+function impactBadge(w, l, tag = "span") {
+  const step = impactStep(coreCost(w, l));
+  const badge = el(tag, { class: "impact" },
+    el("span", { class: `meter m${step}`, ariaHidden: "true" },
+      [1, 2, 3, 4].map((n) => el("i", { class: n <= step ? "on" : "" }))),
+    `Impact: ${impactWords(w, l)}`);
+  badge.impact = () => impactTip(w, l);
+  return badge;
+}
+
+/** When a widget does something, by kind. */
+function whenItWorks(w) {
+  const light = model.performance === "light";
+  const quick = light ? "Once a second, with no animation."
+    : "All the time it's in view. The CPU and network are read four times a second and the "
+      + "rest once a second, and the bars glide in between, up to 32 times a second.";
+  const slow = light ? "Once a second, with no animation."
+    : "All the time it's in view. It's read once a second, and the bars glide in between, "
+      + "16 times a second.";
+  return {
+    panel: quick, cpu: quick, network: quick, gpus: slow, gpu: slow, info: slow,
+    discord: "Redrawn once a second while it's in view, and when something happens in "
+      + "Discord.",
+    visualizer: "Only while the PC plays sound. In silence it draws nothing, and only looks "
+      + "every 2 seconds for what's playing.",
+    youtube: "Only while the TV is on with something open: that runs a browser, which is "
+      + "nearly all of the cost. Paused, it still holds its memory. Turning the TV off "
+      + "closes the browser.",
+    clock: "All the time it's in view, but only when its hands or digits move: once a second "
+      + "at most.",
+    weather: "Redrawn when there's a new forecast, every 30 minutes.",
+    camera: "Only once you click it. The camera's picture then shows on the TV, which costs "
+      + "what a playing TV does.",
+    guides: "Only when you click it. The guides are a program of their own, which takes "
+      + "memory while it's open.",
+    settings: "Only when you click it. This window is a program of its own, which takes "
+      + "memory while it's open.",
+    lamp: COSTS.lamp[lookOf(w)]
+      ? light ? "Only when you click it: the lava keeps still with Light animation."
+        : "While it's lit the lava flows, 16 times a second. Off, it draws nothing."
+      : "Only when you click it. It costs the same lit or not.",
+    books: "Only when you point at a book or click one.",
+  }[w.kind] || "Only for a moment when you click it.";
+}
+
+/** What a widget does during a full-screen game. */
+function inGame(w) {
+  const reads = "Behind the game it isn't drawn. On your other monitors it updates once a "
+    + "second with no animation.";
+  const still = "It can't be clicked until the game ends, and draws nothing.";
+  return {
+    panel: reads, cpu: reads, network: reads, gpus: reads, gpu: reads, info: reads,
+    discord: "Behind the game it isn't drawn. On your other monitors it still updates, but "
+      + "can't be clicked. It stays connected to Discord.",
+    visualizer: "It stops on every monitor, and Wallflex stops listening to the sound.",
+    youtube: "It isn't stopped: on another monitor the video plays on, and behind the game "
+      + "its sound does. Turn the TV off first to give the game everything.",
+    clock: "Behind the game it isn't drawn. On your other monitors it keeps time.",
+    weather: "No new forecasts until the game ends.",
+    lamp: COSTS.lamp[lookOf(w)] ? `The lava keeps still on every monitor. ${still}` : still,
+  }[w.kind] || still;
+}
+
+/** The whole story of a widget's impact: [heading, text] each. */
+function impactFacts(w) {
+  const tv = w.kind === "youtube", idle = !COSTS[w.kind];
+  return [
+    ["When", whenItWorks(w)],
+    ["Behind other windows", tv
+      ? "The picture stops and the browser gives back memory, but the sound plays on, at "
+        + "somewhat less CPU."
+      : "A window that covers all of it stops it being drawn. Once every widget has been "
+        + "covered for 10 seconds, Wallflex stops its readings too."],
+    ["Full-screen game", inGame(w)],
+    ["Full-screen video", "Browsers and video players don't count as games, so widgets on your "
+      + "other monitors carry on as usual."],
+    ["Several monitors", tv
+      ? "Each TV that's on has a browser of its own, one that mirrors another too: two cost "
+        + "twice as much."
+      : idle ? "Each monitor's copy is its own, and costs next to nothing."
+        : "Each monitor's copy is drawn on its own, and a sharper monitor or a bigger size "
+          + "costs more. This is for the monitor picked here."],
+    ["Graphics cards", tv
+      ? "The browser plays the video on a graphics card. With several, Windows and the "
+        + "browser pick which: not always the one the monitor is plugged into."
+      : "Wallflex draws with the CPU. A graphics card only puts the changed desktop on the "
+        + "screen, usually the one that monitor is plugged into."
+        + (["panel", "gpus", "gpu"].includes(w.kind)
+          ? " Reading the cards gives them no work, however many there are." : "")],
+    tv && ["Memory", `About ${BROWSER_MB} MB for each TV that's on.`],
+  ].filter(Boolean);
+}
+
+/** What's in the box about a widget's impact. */
+function impactTip(w, l) {
+  const core = coreCost(w, l), some = impactStep(core) > 0;
+  return [
+    el("b", {}, `${kindLabel(w)}: ${impactWords(w, l)}`),
+    some && el("p", {}, `That's ${core < 0.1 ? "under 0.1" : core.toFixed(1)}% of one core, `
+      + "estimated for this look, size and monitor from measurements on one PC. "
+      + `"High" starts at ${cpuShare(IMPACTS[3][1])} on this PC.`),
+    el("dl", {}, impactFacts(w).map(([name, text]) => [el("dt", {}, name), el("dd", {}, text)])
+      .flat()),
+    el("p", {}, "Wallflex also reads the sensors, once for all widgets and even with none "
+      + "that show them. When the PC's CPU or memory is 90% used, it drops its animations."),
+  ];
+}
+
+/** Shows the box about `badge`, next to it and inside the window. */
+function showImpact(badge) {
+  const tip = $("impact");
+  tip.replaceChildren(...badge.impact().filter(Boolean));
+  // Again on top, as a dialog may have opened since.
+  if (tip.matches(":popover-open")) tip.hidePopover();
+  tip.showPopover();
+  const at = badge.getBoundingClientRect(), box = tip.getBoundingClientRect();
+  const below = at.bottom + TIP_GAP, above = at.top - TIP_GAP - box.height;
+  const fits = below + box.height <= innerHeight - TIP_GAP;
+  const top = fits ? below : above >= TIP_GAP ? above : innerHeight - TIP_GAP - box.height;
+  const left = clamp(at.left, TIP_GAP, innerWidth - TIP_GAP - box.width, TIP_GAP);
+  tip.style.top = `${Math.max(TIP_GAP, top)}px`;
+  tip.style.left = `${Math.max(TIP_GAP, left)}px`;
+}
+
+/** Keeps the amount of the widget being edited right while a slider moves. */
+function updateImpact() {
+  const l = model.layouts[selected.layout], w = l?.widgets[selected.widget];
+  if (w) $("pane").querySelector("button.impact")?.replaceWith(impactBadge(w, l, "button"));
+}
+
+function hideImpact() {
+  const tip = $("impact");
+  if (tip.matches(":popover-open")) tip.hidePopover();
+}
+
+/** Space round the box about a widget's impact, in pixels. */
+const TIP_GAP = 8;
 
 // ---- Widgets tab ----
 
@@ -1951,11 +2283,9 @@ function paneWidgets() {
   out.push(l.widgets.length
     ? el("div", { class: "items" }, l.widgets.map((w, wi) => widgetItem(li, w, wi)))
     : el("p", {}, "No widgets here yet."));
-  out.push(el("h2", {}, "Size of everything"),
-    sizeSlider(l),
-    el("p", {}, "Makes every widget on this monitor bigger or smaller. Each one's own size is "
-      + "with its options."),
-    fold("setup", "Advanced", false, setupFields(l, li)));
+  out.push(fold("setup", "Size of everything, and which monitors this is for", false,
+    el("div", { class: "row" }, el("label", {}, "Size"), sizeSlider(l)),
+    setupFields(l, li)));
   return out;
 }
 
@@ -1973,7 +2303,13 @@ function widgetItem(li, w, wi) {
     onfocus: point(true), onblur: point(false) },
     previewPic(imageName(w)),
     el("span", { class: "grow" }, kindLabel(w),
-      el("small", {}, [look, anchorWords(w.anchor)].filter(Boolean).join(" · "))));
+      look && el("small", {}, shortLabel(look)),
+      impactBadge(w, model.layouts[li])));
+}
+
+/** A look's name without what it's like, which is in brackets. */
+function shortLabel(label) {
+  return label.replace(/ \(.*/, "");
 }
 
 /** Redraws with the side panel at its top. */
@@ -2063,7 +2399,8 @@ function openAdder() {
       el("div", { class: "kinds" }, KINDS.filter((k) => k[3] === group).map(([kind, name, about]) =>
         el("button", { onclick: () => { dlg.close(); putWidget(li, newWidget(kind)); } },
           previewPic(imageName(newWidget(kind))),
-          el("span", { class: "about" }, name, el("small", {}, about)))))))));
+          el("span", { class: "about" }, name, el("small", {}, about),
+            impactBadge(newWidget(kind), model.layouts[li])))))))));
   dlg.showModal();
 }
 
@@ -2091,17 +2428,21 @@ function widgetEditor(li, wi) {
       el("button", { title: "Add another like this", onclick: () =>
         putWidget(li, { ...w, x: w.x + ADD_STEP, y: w.y + ADD_STEP }) }, "Duplicate"),
       el("button", { title: "Remove (Delete)", onclick: () => removeWidget(li, wi) }, "Remove")),
+    impactBadge(w, l, "button"),
+    // A TV's size is its video's width.
+    el("div", { class: "row" }, el("label", {}, "Size"), w.kind === "youtube"
+      ? slider({ min: YT_MIN, max: YT_MAX, step: 10 }, () => w.width,
+        (v) => { w.width = Math.round(v); })
+      : sizeSlider(w)),
     lookFields(w),
-    // The TV's size is its video's width, with its other options.
-    w.kind === "youtube" ? [] : [el("h2", {}, "Size"), sizeSlider(w)],
     extra ? extra(w) : [],
-    positionFields(li, wi),
-    l.widgets.length > 1 && fold("order", "Overlapping widgets", false,
-      el("p", {}, "Where widgets overlap, which one is in front."),
-      el("button", { disabled: wi === l.widgets.length - 1,
-        onclick: () => moveWidget(li, wi, 1) }, "Bring forward"), " ",
-      el("button", { disabled: wi === 0,
-        onclick: () => moveWidget(li, wi, -1) }, "Send back")),
+    fold("place", "Exact position, and what's in front", false, positionFields(li, wi),
+      l.widgets.length > 1 && el("div", { class: "row" },
+        el("span", { class: "grow" }, "Where widgets overlap"),
+        el("button", { disabled: wi === l.widgets.length - 1,
+          onclick: () => moveWidget(li, wi, 1) }, "Bring forward"),
+        el("button", { disabled: wi === 0,
+          onclick: () => moveWidget(li, wi, -1) }, "Send back"))),
   ];
 }
 
@@ -2129,11 +2470,10 @@ function positionFields(li, wi) {
     el("input", { type: "number", step: 1, value: w[axis], "data-field": `${li}-${wi}-${axis}`,
       onchange: (e) => { w[axis] = Number(e.target.value) || 0; changed(); } }));
   return [
-    el("h2", {}, "Position"),
     el("div", { class: "where" }, spots,
       el("div", { class: "grow" }, distance("x"), distance("y"))),
-    el("p", {}, "Drag it on the left, or pick the corner or edge it stays against. Arrow keys "
-      + "nudge it (Shift for bigger steps). 1000 is the monitor's height."),
+    el("p", {}, "Pick the corner or edge it stays against. Arrow keys nudge it on the "
+      + "monitor (Shift for bigger steps). 1000 is the monitor's height."),
   ];
 }
 
@@ -2210,22 +2550,102 @@ function countOf(kind) {
   return model.layouts.reduce((n, l) => n + l.widgets.filter((w) => w.kind === kind).length, 0);
 }
 
+/** How many looks show before "Show all", which is two rows. */
+const LOOKS_FEW = 8;
+/** With no more than this many, they all show. */
+const LOOKS_ALL = 12;
+
+/** A widget's looks to choose from. */
 function lookFields(w) {
   const list = lookList(w);
   if (!list) return [];
   const look = LOOKS[w.kind], now = lookOf(w);
   const shared = look.of(w) !== w && countOf(w.kind) > 1;
+  // The first few, and the chosen one in the last place if it's not one.
+  const few = list.slice(0, LOOKS_FEW);
+  const isNow = ([name]) => name === now;
+  if (!few.some(isNow)) few[few.length - 1] = list.find(isNow);
+  const all = folds.looks || list.length <= LOOKS_ALL;
   return [
-    el("h2", {}, "Look"),
-    el("div", { class: "looks" }, list.map(([name, label]) =>
+    el("h2", {}, shared ? `Look of every ${kindLabel(w)}` : "Look"),
+    el("div", { class: "looks" }, (all ? list : few).map(([name, label]) =>
       el("button", { class: name === now ? "on" : "", ariaPressed: String(name === now),
+        title: `${label}\nImpact: ${impactWords(w, model.layouts[selected.layout], name)}`,
         onclick: () => { look.of(w)[look.key] = name; changed(); } },
-        previewPic(imageName(w, name)), label))),
-    shared && el("p", {}, "Every one of these widgets has the same look."),
-    look.folder && el("p", { title: "The setup guide (SETUP.md) says how" },
-      `You can add your own in a ${look.folder} folder next to the settings file, or make a `
-        + "style for every widget on the Scenes tab."),
+        previewPic(imageName(w, name)), shortLabel(label)))),
+    list.length > LOOKS_ALL && el("button", { class: "link more",
+      onclick: () => { folds.looks = !all; renderPane(); } },
+      all ? "Show fewer" : `Show all ${list.length} looks`),
+    all && look.folder && el("p", { title: "The setup guide (SETUP.md) says how" },
+      `You can add your own in a ${look.folder} folder next to the settings file.`),
+    ...materialFields(w),
   ];
+}
+
+/** Colours to choose from, by material; woods come from `info`. */
+const TONES = {
+  plastic: [["Sea blue", "#17B4D4"], ["Blue", "#4A7DFF"], ["Grape", "#9A4FE0"],
+    ["Berry", "#FF3F7C"], ["Red", "#E8202E"], ["Tangerine", "#FF8A1E"], ["Lemon", "#FFD21E"],
+    ["Lime", "#8ACE00"], ["Mint", "#2FD07A"], ["Clear", "#DFF2FA"], ["Smoke", "#3A4048"]],
+  liquid: [["Coffee", "#3A2112"], ["Tea", "#A8521C"], ["Milk", "#F4ECDC"], ["Matcha", "#8DB04A"],
+    ["Cola", "#2A0E08"], ["Berry", "#FF3F7C"], ["Orange", "#FF9A2E"], ["Lemon", "#FFE04A"],
+    ["Lime", "#9BE02A"], ["Blue", "#4A7DFF"], ["Violet", "#9A4FE0"], ["Clear", "#E6F4FA"]],
+  light: [["Warm white", "#FFD98A"], ["Cool white", "#DCEBFF"], ["Amber", "#FF9A2E"],
+    ["Red", "#FF3B30"], ["Pink", "#FF4FA0"], ["Violet", "#B070FF"], ["Blue", "#4A8CFF"],
+    ["Cyan", "#5FF4FF"], ["Green", "#4DF08A"], ["Yellow", "#FFE020"]],
+};
+
+/** What a material is on this widget: its heading, and what to call it in a sentence. */
+function materialNames(w, name) {
+  const look = lookOf(w);
+  if (name === "plastic") return ["Plastic", "plastic"];
+  if (name === "wood") return look === "beach" ? ["Wood and bamboo", "wood"] : ["Wood", "wood"];
+  if (name === "liquid") return w.kind === "mug" ? ["Drink", "drink"] : ["Liquid", "liquid"];
+  return w.kind === "lamp" && look === "jelly" ? ["Lava", "lava"] : ["Light", "light"];
+}
+
+/** Everything on the desktop whose look has this material, as what holds its colours. */
+function madeOf(name) {
+  const all = model.layouts.flatMap((l) => l.widgets)
+    .filter((w) => (info.materials?.[w.kind]?.[lookOf(w)] || []).includes(name));
+  return [...new Set(all.map((w) => LOOKS[w.kind].of(w)))];
+}
+
+/** The colours of what a widget's look is made of. */
+function materialFields(w) {
+  const can = info.materials?.[w.kind]?.[lookOf(w)] || [];
+  const of = LOOKS[w.kind].of(w);
+  return can.flatMap((name) => {
+    const isWood = name === "wood";
+    const tones = isWood ? info.woods.map((wood) => [wood.label, wood.color, wood.name])
+      : TONES[name].map(([label, color]) => [label, color, color]);
+    const now = of[name] || "";
+    const swatch = ([label, color, value]) => el("button", {
+      class: (value === now ? "on" : "") + (isWood && value ? " wood" : "") + (value ? "" : " own"),
+      title: label, ariaLabel: label, ariaPressed: String(value === now),
+      style: color && `background-color: ${color}`,
+      onclick: () => { of[name] = value; changed(); } });
+    const [title, what] = materialNames(w, name);
+    const chosen = tones.find(([, , value]) => value === now);
+    const all = madeOf(name);
+    // Drinks and lights are each their own.
+    const spreads = ["plastic", "wood"].includes(name) && all.length > 1
+      && all.some((other) => (other[name] || "") !== now);
+    return [
+      el("h2", {}, title),
+      el("div", { class: "tones" }, [["As designed", "", ""], ...tones].map(swatch)),
+      el("p", {}, now ? chosen ? chosen[0] : isWood ? "Your own stain or paint" : "Your own colour"
+        : "As designed"),
+      fold(`color-${name}`, isWood ? "Another stain or paint" : "Another colour",
+        !!now && !chosen,
+        colorField(() => (chosen ? chosen[1] : now || tones[0][1]).toUpperCase(),
+          (v) => { of[name] = v; })),
+      spreads && el("button", { class: "link more",
+        title: `Everything whose look has ${what}, on every monitor`,
+        onclick: () => { for (const other of all) other[name] = now; changed(); } },
+        now ? `Use this ${what} on everything` : `Put everything's ${what} back as designed`),
+    ];
+  });
 }
 
 function gpuChoices(current) {
@@ -2319,7 +2739,19 @@ function partFields(parts) {
   const p = model.panel;
   const names = { cpu: "CPU", network: "Network graph", ram: "Memory", ssd: "SSD temperatures" };
   return [el("h2", {}, "What it shows"),
-    ...parts.map((k) => checkbox(names[k], null, () => p[k], (v) => { p[k] = v; }))];
+    ...parts.map((k) => checkbox(names[k], partImpact(k), () => p[k], (v) => { p[k] = v; }))];
+}
+
+/** What a part of the widget being edited costs. */
+function partImpact(part) {
+  const l = model.layouts[selected.layout], w = l?.widgets[selected.widget];
+  if (!w || model.performance === "light") return null;
+  const plain = COSTS[w.kind].none[0];
+  const look = (COSTS[w.kind][lookOf(w)] ?? COSTS[w.kind].jelly)[0];
+  const mon = info.monitors[selMon];
+  const scale = mon ? monitorScale(mon, l) * w.size : COSTS_SCALE;
+  const core = PART_COSTS[part] * look / plain * (scale / COSTS_SCALE) ** 2;
+  return `Impact: ${cpuShare(core)}`;
 }
 
 function gpuFields() {
@@ -2370,24 +2802,19 @@ function networkFields() {
 /** What the players' buttons do, where there's a choice, for all of them. */
 function buttonFields(w) {
   const player = (info.players || []).find((p) => p.name === w.style);
-  if (!player) return [];
+  if (!player?.stops && !player?.winds) return [];
   const choice = (key) => (value, label, help) =>
     radio(key, model[key] === value, () => { model[key] = value; }, label, help);
   const wind = choice("wind"), stop = choice("stop");
-  return [
-    player.stops && el("h2", {}, "Stop button"),
-    player.stops && el("div", { class: "field" },
-      el("label", {}, "What it does to the TV, on every player"),
-      stop("pause", "Pause", "Play carries on from the same place"),
-      stop("close", "Close the video", "Play starts it again; frees its memory")),
-    player.winds && el("h2", {}, "Rewind and fast forward"),
-    player.winds && el("div", { class: "field" },
-      el("label", {}, "What they do to the TV, on every player"),
+  return [fold("buttons", "What the buttons do, on every player", false,
+    player.stops && el("div", { class: "field" }, el("label", {}, "Stop"),
+      stop("pause", "Pauses the TV"),
+      stop("close", "Closes the video", "Play starts it again; frees its memory")),
+    player.winds && el("div", { class: "field" }, el("label", {}, "Rewind and fast forward"),
       wind("skip", "Skip 10 seconds"),
       wind("fast", "Wind like a real tape", "Click again, or Play, to stop"),
       wind("video", "Previous or next video",
-        "Where there isn't one, back to the start or on 10 seconds")),
-  ];
+        "Where there isn't one, back to the start or on 10 seconds")))];
 }
 
 /** The skin of the hand that holds the channel guide or the remote: as drawn, and the
@@ -2407,24 +2834,20 @@ function handFields() {
   const tv = (info.tvs || []).find((t) => t.name === model.youtube.tv);
   if (!tv?.hand) return [];
   const now = model.youtube.hand;
-  return [
-    el("h2", {}, tv.remote ? "Hand holding the remote" : "Hand holding the channel guide"),
+  return [fold("hand", tv.remote ? "Hand holding the remote" : "Hand holding the channel guide",
+    false,
     el("p", {}, tv.remote ? "Click the remote at the TV's base to see it."
       : "Click the middle of the TV's channel dial to see it."),
     el("div", { class: "tones" }, HAND_TONES.map(([name, color]) =>
       el("button", { class: color === now ? "on" : "", title: name, ariaLabel: name,
         ariaPressed: String(color === now), style: `background: ${color}`,
         onclick: () => { model.youtube.hand = color; changed(); } }))),
-    colorField(() => model.youtube.hand, (v) => { model.youtube.hand = v; }),
-  ];
+    colorField(() => model.youtube.hand, (v) => { model.youtube.hand = v; }))];
 }
 
-function tvFields(w) {
+function tvFields() {
   const n = model.channels.length;
   return [
-    el("h2", {}, "Size"),
-    slider({ min: YT_MIN, max: YT_MAX, step: 10 }, () => w.width,
-      (v) => { w.width = Math.round(v); }),
     el("h2", {}, "What it plays"),
     el("div", { class: "row" },
       el("span", { class: "grow" }, n ? `${n} channel${n === 1 ? "" : "s"}` : "No channels yet"),
@@ -2436,11 +2859,18 @@ function tvFields(w) {
   ].flat();
 }
 
+/** Goes to Discord's part of the General tab. */
+function showDiscord() {
+  tab = "general";
+  showTop();
+  $("discord").scrollIntoView();
+}
+
 function discordNote() {
   return [el("div", { class: "row" },
     el("span", { class: "grow" }, model.discordOn ? "Discord is set up."
       : "Discord isn't set up yet, so this stays empty."),
-    el("button", { onclick: () => { tab = "discord"; showTop(); } },
+    el("button", { onclick: showDiscord },
       model.discordOn ? "Change" : "Set up"))];
 }
 
@@ -2449,7 +2879,7 @@ function discordNote() {
 function paneBackground() {
   const everywhere = el("button", { class: bgAll ? "on" : "",
     onclick: () => { bgAll = true; selected.widget = -1; render(); } },
-    "All monitors", el("small", {}, "unless they have their own"));
+    "All monitors");
   const out = [monitorChips(everywhere)];
   if (bgAll) return [...out, ...backgroundForAll()];
   const l = model.layouts[selected.layout];
@@ -2661,7 +3091,7 @@ function paneChannels() {
   ];
 }
 
-// ---- Discord tab ----
+// ---- Discord, on the General tab ----
 
 /** A box for a secret. `check` says what's wrong with it, if anything. */
 function secretField(label, get, set, check = () => "") {
@@ -2683,7 +3113,7 @@ function secretProblem(secret) {
     : "";
 }
 
-function paneDiscord() {
+function discordFields() {
   const d = model.discord;
   const use = checkbox("Use Discord",
     "Shows your call, notifications, a server's channels and friends.",
@@ -2692,7 +3122,6 @@ function paneDiscord() {
   return [
     use,
     missingWidget("discord", "Discord widget"),
-    el("h2", {}, "Connect it"),
     el("ol", { class: "steps" },
       el("li", {}, "Open ", el("a", { href: "https://discord.com/developers/applications",
         target: "_blank", rel: "noreferrer" }, "Discord's developer page"),
@@ -2733,33 +3162,27 @@ function paneGeneral() {
     () => { model.performance = value; }, label, help);
   return [
     el("h2", {}, "Animation"),
-    perf("smooth", "Smooth", "Everything glides, up to 60 frames a second. It eases off by "
-      + "itself while the PC is very busy."),
-    perf("light", "Light", "No gliding, readings once a second and a slower visualizer, to use "
-      + "as little of the PC as possible."),
-    el("h2", {}, "Start again"),
-    el("p", {}, "Puts Wallflex's own settings here in place of yours. Nothing changes on the "
-      + "desktop until you save."),
-    el("button", { onclick: () => {
+    perf("smooth", "Smooth", "Up to 60 frames a second; eases off while the PC is busy"),
+    perf("light", "Light", "Little movement, to use as little of the PC as possible"),
+    el("h2", { id: "discord" }, "Discord"),
+    ...discordFields(),
+    el("h2", {}, "Settings file"),
+    el("p", {}, el("code", {}, filePath)),
+    el("p", {}, "Each save keeps the one before it as config.toml.bak."),
+    el("button", { title: "Nothing changes on the desktop until you save", onclick: () => {
       model = fromConfig(defaults);
       selected.widget = -1;
       changed();
-      toast("Settings reset, not saved yet.");
-    } }, "Reset to defaults"),
-    el("h2", {}, "Settings file"),
-    el("p", {}, el("code", {}, filePath)),
-    el("p", {}, "Saving shows on the desktop about a second later, and keeps the previous "
-      + "file as config.toml.bak."),
+      toast("Back to how Wallflex starts out. Save to put it on the desktop.");
+    } }, "Reset everything"),
   ];
 }
 
-// ---- Scenes tab ----
+// ---- Themes tab: scenes ----
 
 /** The saved scenes: { name, toml, config, model } each, the name of the
  *  one switched to last, their file's stamp, and why they can't be read. */
 let scenes = { list: [], current: null, stamp: "none", error: "" };
-/** The name typed for a new scene. */
-let sceneName = "";
 /** The scene picked while what's on now isn't saved: it asks first. */
 let waitingScene = null;
 /** Longest scene name. */
@@ -2770,7 +3193,7 @@ const SCENE_NAME_MAX = 60;
 function sceneToml(m) {
   return toToml({ ...m, performance: "smooth", channels: [], discordOn: false,
     wind: WIND_DEFAULT, stop: STOP_DEFAULT,
-    youtube: { link: "", tv: m.youtube.tv, hand: HAND_DEFAULT },
+    youtube: { ...m.youtube, link: "", hand: HAND_DEFAULT },
     weather: { place: "", latitude: null, longitude: null, units: "" },
     network: { seconds: m.network.seconds, max_mbps: null } });
 }
@@ -2781,7 +3204,7 @@ function withScene(m, scene) {
   return { ...look, performance: m.performance, channels: m.channels,
     discordOn: m.discordOn, discord: m.discord,
     wind: m.wind, stop: m.stop, weather: m.weather,
-    youtube: { link: m.youtube.link, tv: look.youtube.tv, hand: m.youtube.hand },
+    youtube: { ...look.youtube, link: m.youtube.link, hand: m.youtube.hand },
     network: { seconds: look.network.seconds, max_mbps: m.network.max_mbps } };
 }
 
@@ -2834,15 +3257,22 @@ async function keepScene(name) {
   return saveScenes(list, kept.name);
 }
 
+/** Keeps what's set up now as a scene with a name asked for; returns
+ *  whether it did. */
 async function addScene() {
-  const name = sceneName.trim();
-  if (!name) return;
-  if (sceneNamed(name)
-    && !(await ask(`Replace the scene ${sceneNamed(name).name}?`, "Replace"))) return;
-  if (!(await keepScene(name))) return;
-  sceneName = "";
+  const name = (await askFor("Name for this scene:", "") || "").trim().slice(0, SCENE_NAME_MAX);
+  if (!name) return false;
+  const old = sceneNamed(name);
+  if (!(await (old ? replaceScene(old) : keepScene(name)))) return false;
   waitingScene = null;
   renderPane();
+  return true;
+}
+
+/** Makes `scene` what's set up now, if the user is sure; returns whether. */
+async function replaceScene(scene) {
+  return await ask(`Replace the scene ${scene.name} with what's set up now? How it was is lost.`,
+    "Replace") && keepScene(scene.name);
 }
 
 /** Switches the desktop to a scene, and saves. Asks first, unless `sure`,
@@ -2906,7 +3336,7 @@ function drawnAs(m, draw) {
 }
 
 /** How big a scene's picture may be, in pixels. */
-const MINI_WIDTH = 362, MINI_HEIGHT = 230;
+const MINI_WIDTH = 170, MINI_HEIGHT = 110;
 
 /** A small picture of the monitors as `m` sets them up. */
 function miniDesk(m) {
@@ -2915,10 +3345,12 @@ function miniDesk(m) {
   const { drawn, minX, minY, maxX, maxY } = deskShape(mons);
   const scale = Math.min(MINI_WIDTH / (maxX - minX), MINI_HEIGHT / (maxY - minY));
   const padX = (MINI_WIDTH - (maxX - minX) * scale) / 2;
+  const padY = (MINI_HEIGHT - (maxY - minY) * scale) / 2;
   const at = (r) => `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`;
   return drawnAs(m, () => {
     const views = pictureViews();
-    return el("div", { class: "mini", style: `height:${(maxY - minY) * scale}px` },
+    return el("span", { class: "mini",
+      style: `width:${MINI_WIDTH}px;height:${MINI_HEIGHT}px` },
       mons.map((mon, mi) => {
         const ms = scale * drawn[mi].f;
         const small = (r) => at({ left: r.left * ms, top: r.top * ms,
@@ -2928,14 +3360,14 @@ function miniDesk(m) {
         const pic = pv && pictures[pv.image];
         const layout = m.layouts[li];
         return el("span", { style: at({
-          left: padX + (drawn[mi].left - minX) * scale, top: (drawn[mi].top - minY) * scale,
+          left: padX + (drawn[mi].left - minX) * scale, top: padY + (drawn[mi].top - minY) * scale,
           width: (mon.rect.right - mon.rect.left) * ms,
           height: (mon.rect.bottom - mon.rect.top) * ms,
         }) + `;background:${back.transparent ? "#333940" : back.color}` },
         pic?.url && el("img", { src: pic.url, alt: "",
           style: small(placePicture(pv, pic.w, pic.h, mon)) }),
         (layout ? layout.widgets : []).map((w) => {
-          const img = images[imageName(w)];
+          const img = imageOf(imageName(w));
           const r = placeWidget(mon, layout, w);
           return img && el("img", { src: img.url, alt: "", style: small({ ...r,
             left: r.left - mon.rect.left, top: r.top - mon.rect.top }) });
@@ -2946,40 +3378,37 @@ function miniDesk(m) {
 
 /** Asks what to do with a setup that switching would lose. */
 function sceneQuestion() {
-  const now = sceneNamed(scenes.current ?? "");
+  const now = sceneNamed(scenes.current ?? ""), to = waitingScene;
+  const back = now?.name === to;
   return el("div", { class: "callout" },
-    `What's set up now isn't saved in a scene, so switching to ${waitingScene} would lose it.`,
+    `What's set up now isn't saved in a scene, so ${back ? "going back" : "switching"} to ${to} `
+      + "would lose it.",
     el("div", {},
-      now && el("button", { class: "primary", onclick: async () => {
-        const to = waitingScene;
-        if (await keepScene(now.name)) switchScene(to, true);
-      } }, now.name === waitingScene
-        ? `Keep it as ${now.name}`
-        : `Update ${now.name}, then switch`),
-      el("button", { onclick: () => switchScene(waitingScene, true) },
-        now?.name === waitingScene ? `Go back to ${now.name} as saved` : "Switch anyway"),
-      el("button", { onclick: () => { waitingScene = null; renderPane(); } }, "Cancel")),
-    el("p", {}, "Or name it below to keep it as a scene of its own."));
+      el("button", { class: "primary", onclick: async () => {
+        if (await addScene()) switchScene(to, true);
+      } }, "Save it as a new scene…"),
+      now && !back && el("button", { onclick: async () => {
+        if (await replaceScene(now)) switchScene(to, true);
+      } }, `Replace ${now.name} with it…`),
+      el("button", { onclick: () => switchScene(to, true) }, "Don't keep it"),
+      el("button", { onclick: () => { waitingScene = null; renderPane(); } }, "Cancel")));
 }
 
 function sceneCard(scene, shown) {
   const on = scene === shown;
   const edited = !shown && scene.name === scenes.current;
+  const act = (text, title, onclick) => el("button", { class: "link", title, onclick }, text);
   return el("div", { class: "card scene" + (on ? " on" : "") },
-    miniDesk(scene.model),
-    el("div", { class: "title" }, el("h2", {}, scene.name),
-      on ? el("small", {}, isDirty() ? "Set up here, not saved" : "On now")
-        : edited && el("small", {}, "Changed since")),
-    el("div", { class: "wrap" },
-      el("button", { class: on ? "" : "primary", disabled: on,
-        onclick: () => switchScene(scene.name) }, edited ? "Go back to it" : "Switch to it"),
-      !on && el("button", { title: "Make this scene what's set up now", onclick: async () => {
-        if (edited || await ask(`Replace ${scene.name} with what's set up now?`, "Replace")) {
-          keepScene(scene.name);
-        }
-      } }, "Update"),
-      el("button", { onclick: () => renameScene(scene) }, "Rename"),
-      el("button", { onclick: () => deleteScene(scene) }, "Delete")));
+    el("button", { class: "use", disabled: on, onclick: () => switchScene(scene.name),
+      title: on ? "" : edited ? "Go back to it as it was saved" : "Put it on the desktop now" },
+      miniDesk(scene.model),
+      el("span", { class: "name" }, scene.name,
+        on ? el("small", {}, isDirty() ? "Not saved yet" : "On now")
+          : edited && el("small", {}, "Changed"))),
+    el("div", { class: "acts" },
+      !on && act("Update", "Make this scene what's set up now", () => replaceScene(scene)),
+      act("Rename", "", () => renameScene(scene)),
+      act("Delete", "", () => deleteScene(scene))));
 }
 
 /** Looks from the 2000s that fit both of its themes, which leave them as
@@ -2999,6 +3428,82 @@ const FIRST_THEMES = [
     looks: { clock: ["hologram", "orbit", "segments"], lamp: ["ring", "tube", "terrarium"],
       books: ["crystals"], phone: ["jelly"] } },
 ];
+/** Each theme's backgrounds, its own first: what the picture's name adds to
+ *  the theme's (server.rs, `THEMES`), and what it's called here. */
+const BACKGROUNDS = {
+  vintage: [["", "Office"], ["bookcase", "Bookcase"], ["desk", "Desk at dusk"], ["stripes", "Stripes"]],
+  futuristic: [["", "Office"], ["shelves", "Lit shelves"], ["bridge", "Desk on the bridge"], ["horizon", "Neon horizon"]],
+  jelly: [["", "Bubbles"], ["shelves", "Sweet shelves"], ["waves", "Waves"], ["rainbow", "Rainbow"]],
+  brat: [["", "Stars"], ["shelves", "Shelves"], ["checks", "Chequerboard"], ["club", "Dance floor"]],
+  deco: [["", "Skyline"], ["library", "Library"], ["desk", "Desk above the city"], ["fans", "Fans"]],
+  pirate: [["", "Moonlit sea"], ["hold", "Shelves below deck"], ["cabin", "Captain's desk"], ["map", "Treasure map"]],
+  west: [["", "Desert"], ["saloon", "Saloon shelves"], ["campfire", "Campfire"], ["blanket", "Saddle blanket"]],
+  beach: [["", "Palms"], ["shelves", "Painted shelves"], ["hut", "Counter by the sea"], ["sunset", "Sunset"]],
+};
+
+/** The backgrounds of the theme `name`, called `label` in the library. */
+function backgroundsOf(name, label) {
+  return (BACKGROUNDS[name] || []).map(([adds, title]) => ({ title,
+    image: THEME_PICTURE + name + (adds && "-" + adds),
+    file: (label + (adds && " " + adds)).toLowerCase() }));
+}
+
+/** Whether everything has this theme's look. */
+const isOn = (theme) => model.youtube.tv === (theme.tv || theme.name)
+  && model.panel.style === (theme.panel || theme.name);
+
+/** Which of the theme's backgrounds is the wallpaper now, if one is. */
+function usedBackground({ backgrounds }) {
+  const file = (model.image || "").split(/[\\/]/).pop().toLowerCase()
+    .replace(/( \(\d+\))?\.jpg$/, "");
+  return backgrounds.find((b) => b.file === file);
+}
+
+/** The theme in front of this background of its own. Only the first has a
+ *  picture for ultrawides; the others are drawn to be cut to fit. */
+const inFrontOf = (theme, back) => ({ ...theme, image: back.image,
+  wide: back === theme.backgrounds[0] ? theme.wide : null });
+
+/** Small copies of the backgrounds by path, as data addresses: a full one
+ *  takes some 30 MB while it's shown. */
+const backThumbs = {};
+/** The last small copy asked for: they're made one at a time. */
+let lastBackThumb = Promise.resolve();
+const BACK_THUMB_WIDTH = 176;
+
+/** Makes the small copy of a theme's picture, once, and shows it. */
+function loadBackThumb(path) {
+  if (path in backThumbs) return;
+  backThumbs[path] = "";
+  lastBackThumb = lastBackThumb.then(async () => {
+    const res = await api("/api/theme/picture", path.slice(THEME_PICTURE.length));
+    if (!res.ok) return;
+    const small = await createImageBitmap(await res.blob(),
+      { resizeWidth: BACK_THUMB_WIDTH, resizeQuality: "high" });
+    const canvas = el("canvas", { width: small.width, height: small.height });
+    canvas.getContext("2d").drawImage(small, 0, 0);
+    small.close();
+    backThumbs[path] = canvas.toDataURL("image/jpeg");
+    for (const img of document.querySelectorAll(".backs img")) {
+      if (img.dataset.of === path) img.src = backThumbs[path];
+    }
+  }).catch(() => { /* The button still has its name. */ });
+}
+
+/** A theme's backgrounds, to click. */
+function backgroundButtons(theme) {
+  const used = isOn(theme) && usedBackground(theme);
+  return el("div", { class: "backs" }, theme.backgrounds.map((back) => {
+    loadBackThumb(back.image);
+    const img = el("img", { alt: "", "data-of": back.image });
+    if (backThumbs[back.image]) img.src = backThumbs[back.image];
+    return el("button", { class: back === used ? "on" : "", title: back.title,
+      "aria-label": `${theme.label}: ${back.title}`,
+      "aria-pressed": String(back === used),
+      onclick: () => applyTheme(inFrontOf(theme, back), isOn(theme)) }, img);
+  }));
+}
+
 /** How many times as wide as it's tall an ultrawide monitor is, or more. */
 const ULTRAWIDE = 2;
 
@@ -3007,9 +3512,11 @@ const ULTRAWIDE = 2;
  *  style without one). */
 function themes() {
   const first = FIRST_THEMES.map((theme) => ({ ...theme, keeps: [],
+    backgrounds: backgroundsOf(theme.name, theme.label),
     image: THEME_PICTURE + theme.name, wide: `${THEME_PICTURE}${theme.name}-ultrawide` }));
-  return first.concat(info.styles.all.map((style) => ({ ...style,
-    label: style.own ? style.label : style.label.replace(/ \(.*/, ""),
+  const plain = (style) => (style.own ? style.label : style.label.replace(/ \(.*/, ""));
+  return first.concat(info.styles.all.map((style) => ({ ...style, label: plain(style),
+    backgrounds: style.own ? [] : backgroundsOf(style.name, plain(style)),
     keeps: ["jelly", "brat"].includes(style.name) ? Y2K : [],
     image: !style.own ? THEME_PICTURE + style.name
       : style.wallpaper && `Styles\\${style.name}\\${style.wallpaper.split(/[\\/]/).pop()}` })));
@@ -3028,6 +3535,7 @@ function dress(widgets, { name, keeps, looks = {}, other = name }) {
   for (const w of rest) {
     const times = (look) => used[w.kind + look] || 0;
     w.style = choices(w).reduce((best, look) => (times(look) < times(best) ? look : best));
+    Object.assign(w, readColors({}));
     use(w);
   }
 }
@@ -3039,26 +3547,35 @@ function isUltrawide(li) {
     (rect.right - rect.left) >= ULTRAWIDE * (rect.bottom - rect.top));
 }
 
-/** The settings `m` with every widget in this theme, in front of its
- *  wallpaper if it has one. Where the widgets are stays the same. */
-function withTheme(m, theme) {
-  const { name, image, wide } = theme;
+/** A copy of the settings `m`, in front of this wallpaper if there is one. */
+function withWallpaper(m, { image, wide }) {
   const all = JSON.parse(JSON.stringify(m));
-  all.youtube.tv = theme.tv || name;
-  all.panel.style = theme.panel || name;
-  if (image) Object.assign(all, { image, image_fit: "fill", transparent: false });
+  if (!image) return all;
+  Object.assign(all, { image, image_fit: "fill", transparent: false });
   all.layouts.forEach((l, li) => {
-    if (!image) return;
     Object.assign(l, { background: null, imageMode: "inherit", image: "",
       image_fit: null, image_zoom: null, image_offset: [0, 0] });
     if (wide && isUltrawide(li)) Object.assign(l, { imageMode: "file", image: wide });
   });
+  return all;
+}
+
+/** The settings `m` with every widget in this theme, in front of its
+ *  wallpaper if it has one. Where the widgets are stays the same. */
+function withTheme(m, theme) {
+  const { name } = theme;
+  const all = withWallpaper(m, theme);
+  for (const [of, key, look] of [[all.youtube, "tv", theme.tv], [all.panel, "style", theme.panel]]) {
+    if (of[key] === (look || name)) continue;
+    // Colours chosen for the old look don't come along.
+    Object.assign(of, { [key]: look || name }, readColors({}));
+  }
   dress(all.layouts.flatMap((l) => l.widgets), theme);
   return all;
 }
 
-/** Puts a theme on every monitor. */
-async function applyTheme(theme) {
+/** Puts a theme on every monitor, or only its wallpaper. */
+async function applyTheme(theme, onlyWallpaper = false) {
   try {
     const { image, wide } = theme;
     const imported = async (path) => {
@@ -3069,44 +3586,48 @@ async function applyTheme(theme) {
       return res.path;
     };
     const used = model.layouts.some((_, li) => isUltrawide(li)) && wide;
-    model = withTheme(model, { ...theme, image: await imported(image),
-      wide: used && await imported(wide) });
+    const put = { ...theme, image: await imported(image), wide: used && await imported(wide) };
+    model = onlyWallpaper ? withWallpaper(model, put) : withTheme(model, put);
     changed();
-    toast(`${theme.label} is on everything. Save to see it on the desktop.`);
+    toast(onlyWallpaper ? "New background. Save to see it on the desktop."
+      : `${theme.label} is on everything. Save to see it on the desktop.`);
   } catch (e) {
     banner(`Can't use ${theme.label}: ${e.message}`);
   }
 }
 
 function themeCard(theme) {
-  return el("div", { class: "card scene" },
-    miniDesk(withTheme(model, theme)),
-    el("div", { class: "title" }, el("h2", {}, theme.label)),
-    theme.about && el("p", {}, theme.about),
-    el("div", { class: "wrap" },
-      el("button", { onclick: () => applyTheme(theme) }, `Use ${theme.label}`),
-      theme.own && el("button", { onclick: () => editStyle(theme) }, "Edit"),
-      theme.own && el("button", { title: "To add pictures of your own, or share it",
+  const on = isOn(theme), back = on && usedBackground(theme);
+  if (back) theme = inFrontOf(theme, back);
+  return el("div", { class: "card scene" + (on ? " on" : "") },
+    el("button", { class: "use", title: theme.about || "", onclick: () => applyTheme(theme) },
+      miniDesk(withTheme(model, theme)),
+      el("span", { class: "name" }, theme.label, on && el("small", {}, "In use"))),
+    theme.backgrounds.length > 0 && backgroundButtons(theme),
+    theme.own && el("div", { class: "acts" },
+      el("button", { class: "link", onclick: () => editStyle(theme) }, "Edit"),
+      el("button", { class: "link", title: "To add pictures of your own, or share it",
         onclick: () => openStyle(theme.name) }, "Open folder")));
 }
 
 function themeSection() {
   const all = themes(), own = all.filter((t) => t.own);
   return [
-    el("h2", {}, "Your styles"),
-    el("p", {}, "Make a style from your own colours: every widget gets it as a look. To use "
-      + "someone else's, put its folder with the others."),
-    ...info.styles.broken.map(({ name, error }) => el("div", { class: "callout" },
-      `The style ${name} can't be used: ${error}`)),
-    ...own.map(themeCard),
-    styleDraft ? styleForm() : el("div", { class: "wrap" },
-      el("button", { class: "primary", onclick: () => editStyle(null) }, "Make a style"),
-      el("button", { onclick: () => openStyle("") }, "Open the styles folder")),
     el("h2", {}, "Themes"),
-    el("p", {}, "A theme changes every widget's look and the wallpaper. Your widgets stay "
-      + "where they are. Save what's set up now as a scene first to be able to go back to it."),
-    ...all.filter((t) => !t.own).map(themeCard),
-  ];
+    el("p", {}, "Click one to try it: it changes every widget's look and the wallpaper, not "
+      + "where they are. The small pictures are its backgrounds: some are a desk or shelves "
+      + "to stand your widgets on. Save puts it on the desktop."),
+    el("div", { class: "cards" }, [...all.filter((t) => !t.own), ...own].map(themeCard)),
+    el("h2", {}, "Make your own theme"),
+    ...info.styles.broken.map(({ name, error }) => el("div", { class: "callout" },
+      `The theme ${name} can't be used: ${error}`)),
+    styleDraft ? styleForm() : [
+      el("p", {}, "Pick a few colours and every widget gets them. To use someone else's, put "
+        + "its folder with yours."),
+      el("div", { class: "wrap" },
+        el("button", { onclick: () => editStyle(null) }, "Make a theme"),
+        el("button", { onclick: () => openStyle("") }, "Open the folder"))],
+  ].flat();
 }
 
 // ---- Making a style ----
@@ -3148,14 +3669,14 @@ function styleForm() {
   const text = (key, label, props) => el("div", { class: "field" }, el("label", {}, label),
     el("input", { type: "text", ariaLabel: label, value: draft[key], ...props,
       oninput: (e) => { draft[key] = e.target.value; ready(); } }));
-  const save = el("button", { class: "primary", onclick: saveStyle }, "Save style");
+  const save = el("button", { class: "primary", onclick: saveStyle }, "Save theme");
   const ready = () => { save.disabled = !(draft.name ?? folderName(draft.label)); };
   ready();
   const image = model.image.trim();
   return el("div", { class: "card" },
-    el("h2", {}, draft.name ? "Edit style" : "New style"),
+    el("h2", {}, draft.name ? "Edit theme" : "New theme"),
     text("label", "Name", { placeholder: "Such as Midnight cabin", maxLength: 60 }),
-    text("about", "What it's like, if you want to say", { maxLength: 120 }),
+    text("about", "What it's like (optional)", { maxLength: 120 }),
     el("h2", {}, "Starts from"),
     segments(bases().map((s) => [s.name, s.label.replace(/ \(.*/, "")]), draft.like,
       (v) => { draft.like = v; }),
@@ -3188,7 +3709,7 @@ async function saveStyle() {
     styleDraft = null;
     banner("");
   } catch (e) {
-    banner(`Style not saved as it should be: ${e.message}`);
+    banner(`Theme not saved as it should be: ${e.message}`);
   }
   await reloadStyles();
 }
@@ -3199,7 +3720,7 @@ async function reloadStyles() {
     const fresh = await (await api("/api/info")).json();
     if (!fresh.error) info = fresh;
   } catch (e) {
-    banner("Can't list the styles: " + e.message);
+    banner("Can't list the themes: " + e.message);
   }
   for (const path of Object.keys(pictures)) {
     if (path.startsWith("Styles\\")) delete pictures[path];
@@ -3214,27 +3735,22 @@ async function openStyle(name) {
   if (!res.ok) banner(res.error);
 }
 
-function paneScenes() {
+function paneThemes() {
   if (scenes.error) {
-    return [...themeSection(), el("h2", {}, "Scenes"), el("p", {}, "The scenes can't be read: " + scenes.error)];
+    return [...themeSection(), el("h2", {}, "Your scenes"),
+      el("p", {}, "The scenes can't be read: " + scenes.error)];
   }
   const shown = sceneShown();
   if (waitingScene && (shown || !sceneNamed(waitingScene))) waitingScene = null;
-  const add = el("button", { class: "primary", disabled: !sceneName.trim(), onclick: addScene },
-    "Save scene");
   return [
-    el("h2", {}, "Scenes"),
-    el("p", {}, "A scene keeps every monitor's widgets, looks and backgrounds. Switching shows "
-      + "on the desktop straight away. Channels, Discord and General settings stay the same."),
+    el("div", { class: "title" }, el("h2", {}, "Your scenes"),
+      !shown && el("button", { class: "primary", onclick: addScene }, "Save this setup…")),
+    el("p", {}, scenes.list.length
+      ? "Click one to put it on the desktop straight away."
+      : "Save how everything is set up now, widgets, looks and wallpaper, to come back to it "
+        + "with a click."),
     waitingScene && sceneQuestion(),
-    ...scenes.list.map((s) => sceneCard(s, shown)),
-    el("h2", {}, "Save what's set up now"),
-    el("div", { class: "row" },
-      el("input", { type: "text", class: "grow", placeholder: "Name, such as Vintage office",
-        ariaLabel: "Name for the new scene", maxLength: SCENE_NAME_MAX, value: sceneName,
-        oninput: (e) => { sceneName = e.target.value; add.disabled = !sceneName.trim(); },
-        onkeydown: (e) => { if (e.key === "Enter") addScene(); } }),
-      add),
+    el("div", { class: "cards" }, scenes.list.map((s) => sceneCard(s, shown))),
     ...themeSection(),
   ];
 }
@@ -3348,6 +3864,7 @@ function changed(full = true) {
     recordTimer = setTimeout(() => { record(); updateStatus(); }, UNDO_PAUSE_MS);
     renderDesk();
     updateStatus();
+    updateImpact();
   }
   clearTimeout(checkTimer);
   checkTimer = setTimeout(check, CHECK_DELAY_MS);
@@ -3363,11 +3880,12 @@ function updateStatus() {
   const dirty = isDirty();
   $("save").disabled = !dirty || saving;
   $("revert").disabled = !dirty || saving;
+  $("revert").hidden = !dirty;
   $("undo").disabled = !past.length && JSON.stringify(model) === present;
   $("redo").disabled = !future.length;
   s.className = "status" + (problem ? " bad" : dirty ? " dirty" : "");
   s.textContent = saving ? "Saving…" : problem ? "Something needs fixing"
-    : dirty ? "Unsaved changes" : "Saved";
+    : dirty ? "Changes not on the desktop yet" : "Saved";
 }
 
 /** Shows a message under the header, with buttons: [text, what it does]. */
@@ -3478,7 +3996,10 @@ function askFor(text, value) {
 function schedulePreview() {
   // Every look is drawn at once, so choosing another needs no new pictures.
   const { style, ...parts } = model.panel;
-  const key = JSON.stringify([parts, model.network.seconds, model.channels,
+  // Those in colours of their own are drawn too.
+  const inColor = model.layouts.flatMap((l) => l.widgets.map((w) => imageName(w)))
+    .filter((name) => name.match(COLOR_NAME)[0]);
+  const key = JSON.stringify([[...new Set(inColor)].sort(), parts, model.network.seconds, model.channels,
     model.youtube.link]);
   if (key === previewKey) return;
   clearTimeout(previewTimer);
@@ -3579,6 +4100,20 @@ for (const b of $("tabs").children) {
     render();
   });
 }
+// What a widget costs: on pointing at it, or moving the focus to it.
+const impactOf = (e) => e.target.closest?.(".impact");
+addEventListener("pointerover", (e) => {
+  const badge = impactOf(e);
+  if (badge) showImpact(badge);
+  else hideImpact();
+});
+addEventListener("focusin", (e) => {
+  const badge = impactOf(e);
+  if (badge?.matches(":focus-visible")) showImpact(badge);
+  else hideImpact();
+});
+document.documentElement.addEventListener("pointerleave", hideImpact);
+addEventListener("scroll", hideImpact, true);
 for (const dialog of [$("library"), $("adder"), $("asker")]) {
   dialog.addEventListener("click", (e) => {
     // Only the backdrop is the dialog itself; its content fills it.

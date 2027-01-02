@@ -347,10 +347,11 @@ pub(super) fn draw_pane(
         return;
     }
     if let Some(boards) = rustic::of(gel) {
-        rustic::draw_pane(pen, (width, height), boards);
+        let boards = pen.colors.on(boards);
+        rustic::draw_pane(pen, (width, height), &boards);
         return;
     }
-    let tint = gel.tint(own);
+    let tint = pen.colors.tint(gel, own);
     let (room, corner, rim, screen_corner) = PANE;
     let all = Area {
         x0: 0.0,
@@ -463,11 +464,12 @@ pub(super) fn draw_button(
         return;
     }
     if let Some(boards) = rustic::of(gel) {
-        rustic::draw_button(pen, boards, hovered, action, icon);
+        let boards = pen.colors.on(boards);
+        rustic::draw_button(pen, &boards, hovered, action, icon);
         return;
     }
     let (size, face, corner) = BUTTON;
-    let mut tint = gel.tint(own);
+    let mut tint = pen.colors.tint(gel, own);
     if hovered {
         tint.body = mix(INK, tint.body, LIT);
         tint.deep = mix(INK, tint.deep, LIT);

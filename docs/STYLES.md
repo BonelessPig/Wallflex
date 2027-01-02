@@ -6,12 +6,13 @@ folder. There's nothing to program or build.
 
 ## The quick way: the settings app
 
-1. Open the settings app's **Scenes** tab and click **Make a style**.
+1. Open the settings app's **Themes** tab and click **Make a theme**
+   (there, a style is a theme of your own).
 2. Give it a name, choose what it starts from (Pirate, Wild West or
    Beach), and pick your colours.
 3. Tick **Keep a copy of the wallpaper I have now with it** if it should
    come with that wallpaper.
-4. Click **Save style**, then **Use ...** to put it on everything, and
+4. Click **Save theme**, then the theme to put it on everything, and
    **Save** to see it on the desktop.
 
 Each widget's **Look** then offers it too, so you can use it on just one.
@@ -46,7 +47,7 @@ The folder's name is what the config calls it: letters, digits, `-` and
 
 Wallflex notices when you save the file, so you can try colours with the
 widgets in front of you. If something's wrong with it, the settings app's
-Scenes tab says what, and so does `wallflex.log`; the widgets stay as they
+Themes tab says what, and so does `wallflex.log`; the widgets stay as they
 were.
 
 ### What the colours do
@@ -101,7 +102,7 @@ A picture about twice as big as it's shown stays sharp on a 4K monitor:
 ## Sharing it
 
 Share the folder, zipped if you like. Whoever gets it puts it in their own
-`Styles` folder (**Open the styles folder** in the settings app takes them
+`Styles` folder (**Open the folder** in the settings app takes them
 there); it holds only settings and pictures, never a program. Only put
 in pictures you made or may pass on, and look at the wallpaper before you
 share it: it may be a photo of your own.

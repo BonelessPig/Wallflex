@@ -6,9 +6,10 @@
 use super::{Action, Knob, Pen, Turn, YoutubeUi};
 use crate::canvas::{Area, Canvas, Paint, mix};
 use crate::color::Rgb;
+use crate::dye::Dye;
 use crate::image::Image;
 use crate::widgets::gel::{self, Gel, Tint};
-use crate::widgets::{INK, Label};
+use crate::widgets::{Colors, INK, Label};
 
 /// The candy one.
 const JELLY: &[u8] = include_bytes!("../../../assets/guide/remote-jelly.png");
@@ -176,7 +177,7 @@ pub fn draw_lying(pen: &mut Pen<'_, '_>, area: Area, look: Gel, hovered: bool) {
     }
     let lamp = (area.x0 + tall * 0.17, area.y0 + tall * 0.64);
     pen.circle(lamp, tall * 0.16, LAMP, 1.0);
-    let mut tint = look.tint(gel::GRAPE);
+    let mut tint = pen.colors.tint(look, gel::GRAPE);
     if hovered {
         tint.body = mix(INK, tint.body, LIGHT);
         tint.deep = mix(INK, tint.deep, LIGHT);
@@ -227,6 +228,8 @@ pub enum Pressed {
 pub struct Remote {
     /// Which it is.
     look: Gel,
+    /// The colours it has instead.
+    colors: Colors,
     /// The button under the pointer.
     marked: Option<Key>,
     /// The one that's held down.
@@ -240,6 +243,7 @@ impl YoutubeUi {
         spec.remote(super::DEFAULT_WIDTH)?;
         Some(Remote {
             look: self.gel(),
+            colors: self.colors(),
             marked: None,
             held: None,
         })
@@ -300,6 +304,11 @@ impl Remote {
         }
     }
 
+    /// What recolours that, if anything does.
+    pub fn dye(&self) -> Option<Dye> {
+        self.colors.remote_dye(self.look)
+    }
+
     /// The button at this point, in units.
     pub fn key_at((x, y): (f64, f64)) -> Option<Key> {
         keys().find_map(|(key, area, _)| {
@@ -336,6 +345,8 @@ impl Remote {
             scale,
             background: Rgb::BLACK,
             origin: (0.0, 0.0),
+            colors: self.colors,
+            dye: None,
             labels: Vec::new(),
             hits: Vec::new(),
         };

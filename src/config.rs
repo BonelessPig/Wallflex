@@ -18,8 +18,8 @@ use crate::source::{Channel, Lineup, Source};
 use crate::tv;
 use crate::weather::{self, Units};
 use crate::widgets::{
-    BookLook, CameraLook, ClockLook, Content, Glass, Parts, Prop, WeatherLook,
-    Widget, YOUTUBE_DEFAULT_WIDTH, YOUTUBE_WIDTH_RANGE,
+    BookLook, CameraLook, ClockLook, Colors, Content, Glass, Parts, Prop,
+    WeatherLook, Widget, YOUTUBE_DEFAULT_WIDTH, YOUTUBE_WIDTH_RANGE,
 };
 
 /// The commented default config, written on first run.
@@ -134,6 +134,8 @@ pub enum ImageChoice {
 pub struct Placement {
     /// The widget.
     pub widget: Widget,
+    /// The colours it has instead of its look's own.
+    pub colors: Colors,
     /// The corner or edge it sits against.
     pub anchor: Anchor,
     /// How far in from that corner or edge, in design units.
@@ -432,6 +434,7 @@ impl Default for Settings {
                 size: 1.0,
                 widgets: vec![Placement {
                     widget: Widget::Panel(0),
+                    colors: Colors::default(),
                     anchor: Anchor::BottomRight,
                     offset: (DEFAULT_OFFSET, DEFAULT_OFFSET),
                     size: 1.0,
@@ -550,6 +553,10 @@ struct RawYoutube {
     tv: Option<String>,
     /// The skin colour of the hand with the channel guide.
     hand: Option<String>,
+    /// The colour of the TV's plastic.
+    plastic: Option<String>,
+    /// The TV's wood: a name or a colour.
+    wood: Option<String>,
 }
 
 /// `[panel]` as written: which parts show (all if left out).
@@ -558,6 +565,10 @@ struct RawYoutube {
 struct RawPanel {
     /// The computer monitor it's shown on, or `"none"`.
     style: Option<String>,
+    /// The colour of that monitor's plastic.
+    plastic: Option<String>,
+    /// That monitor's wood: a name or a colour.
+    wood: Option<String>,
     /// CPU columns.
     cpu: Option<bool>,
     /// Network graph.
@@ -641,6 +652,14 @@ struct RawWidget {
     /// The record or tape player `kind = "visualizer"` looks like, or how
     /// `kind = "guides"` does.
     style: Option<String>,
+    /// The colour of its plastic.
+    plastic: Option<String>,
+    /// Its wood: a name or a colour.
+    wood: Option<String>,
+    /// The colour of what's in it.
+    liquid: Option<String>,
+    /// The colour of its light.
+    light: Option<String>,
 }
 
 /// The visualizers' looks, collected while reading their widgets.
@@ -652,8 +671,12 @@ struct Looks {
 }
 
 impl Looks {
-    /// The number [`Widget::Visualizer`] has for `style`.
-    fn number(&mut self, style: Option<&str>) -> Result<u8, String> {
+    /// The number [`Widget::Visualizer`] has for `style` in these `colors`.
+    fn number(
+        &mut self,
+        style: Option<&str>,
+        colors: Colors,
+    ) -> Result<u8, String> {
         let look = match style {
             None => self.usual.clone(),
             Some(_) => parse_look(style).map_err(|e| format!("style: {e}"))?,
@@ -661,6 +684,7 @@ impl Looks {
         let Some(look) = look else {
             return Ok(0);
         };
+        let look = look.colored(colors);
         let known = self.players.iter().position(|player| *player == look);
         let index = known.unwrap_or(self.players.len());
         if known.is_none() {
@@ -725,9 +749,8 @@ pub fn parse(text: &str) -> Result<Settings, ConfigError> {
             )));
         }
     };
-    let style = raw.panel.as_ref().and_then(|p| p.style.as_deref());
-    let monitor = parse_look(style)
-        .map_err(|e| ConfigError(format!("panel: style: {e}")))?;
+    let monitor = parse_panel_look(raw.panel.as_ref())
+        .map_err(|e| ConfigError(format!("panel: {e}")))?;
     let parts = raw
         .panel
         .map(parse_panel)
@@ -808,6 +831,17 @@ fn parse_look(name: Option<&str>) -> Result<Option<skin::Choice>, String> {
     Ok(Some(choice))
 }
 
+/// `look` in the `plastic` and `wood` its section gives, if any.
+fn colored(
+    look: Option<skin::Choice>,
+    section: Option<[&Option<String>; 2]>,
+) -> Result<Option<skin::Choice>, String> {
+    let [plastic, wood] =
+        section.map_or([None; 2], |texts| texts.map(Option::as_deref));
+    let colors = Colors::read([plastic, wood, None, None])?;
+    Ok(look.map(|look| look.colored(colors)))
+}
+
 /// Parses `[visualizer] wind`, if given.
 fn parse_wind(wind: Option<&str>) -> Result<Wind, String> {
     match wind {
@@ -846,6 +880,15 @@ fn parse_net_seconds(seconds: Option<i64>) -> Result<u32, ConfigError> {
                 NET_SECONDS_RANGE.end()
             ))
         })
+}
+
+/// Validates what `[panel]` says of the monitor the panel's on.
+fn parse_panel_look(
+    raw: Option<&RawPanel>,
+) -> Result<Option<skin::Choice>, String> {
+    let style = raw.and_then(|p| p.style.as_deref());
+    let look = parse_look(style).map_err(|e| format!("style: {e}"))?;
+    colored(look, raw.map(|p| [&p.plastic, &p.wood]))
 }
 
 /// Validates `[panel]`.
@@ -914,6 +957,7 @@ fn parse_youtube(
             parse_look(Some(&name)).map_err(|e| format!("tv: {e}"))?
         }
     };
+    let tv = colored(tv, raw.map(|r| [&r.plastic, &r.wood]))?;
     Ok((link, tv))
 }
 
@@ -1091,6 +1135,12 @@ fn parse_widget(
     raw: &RawWidget,
     looks: &mut Looks,
 ) -> Result<Placement, String> {
+    let colors = Colors::read([
+        raw.plastic.as_deref(),
+        raw.wood.as_deref(),
+        raw.liquid.as_deref(),
+        raw.light.as_deref(),
+    ])?;
     let widget = match (raw.kind.as_str(), raw.gpu) {
         ("panel", None) => Widget::Panel(0),
         ("cpu", None) => Widget::Cpu,
@@ -1100,7 +1150,7 @@ fn parse_widget(
         ("discord", None) => Widget::Discord,
         ("clock", None) => Widget::Clock(clock_look(raw.style.as_deref())?),
         ("visualizer", None) => {
-            Widget::Visualizer(looks.number(raw.style.as_deref())?)
+            Widget::Visualizer(looks.number(raw.style.as_deref(), colors)?)
         }
         ("guides", None) => Widget::Guides(book_look(raw.style.as_deref())?),
         ("settings", None) => {
@@ -1160,6 +1210,18 @@ fn parse_widget(
             raw.kind
         ));
     }
+    if !colors.is_default()
+        && let Some(elsewhere) = match widget {
+            Widget::Panel(_) => Some("[panel]"),
+            Widget::Youtube(..) => Some("[youtube]"),
+            _ => None,
+        }
+    {
+        return Err(format!(
+            "the colours of kind = \"{}\" go in {elsewhere}",
+            raw.kind
+        ));
+    }
     let anchor = parse_anchor(raw.anchor.as_deref().unwrap_or("bottom-right"))?;
     let (default_x, default_y) = anchor.default_offset();
     let x = raw.x.unwrap_or(default_x);
@@ -1169,6 +1231,7 @@ fn parse_widget(
     }
     Ok(Placement {
         widget,
+        colors,
         anchor,
         offset: (x, y),
         size: parse_size(raw.size)?,
@@ -1265,8 +1328,8 @@ mod tests {
     use crate::color::Rgb;
     use crate::geometry::Rect;
     use crate::widgets::{
-        BookLook, CameraLook, ClockLook, Content, Gel, Glass, WeatherLook,
-        Widget,
+        BookLook, CameraLook, ClockLook, Colors, Content, Gel, Glass,
+        WeatherLook, Widget,
     };
 
     const MONITOR: Rect = Rect {
@@ -1335,6 +1398,7 @@ mod tests {
                 size: 1.5,
                 widgets: vec![Placement {
                     widget: Widget::Gpu(1),
+                    colors: Colors::default(),
                     anchor: Anchor::TopLeft,
                     offset: (10.0, 20.0),
                     size: 0.5,
@@ -1407,6 +1471,52 @@ mod tests {
         });
         assert_eq!(settings.backdrop_for(Some(rest)).image, inherited);
         assert_eq!(settings.backdrop_for(None).image, inherited);
+    }
+
+    #[test]
+    fn reads_colours() {
+        let text = r##"
+            [youtube]
+            tv = "jelly"
+            plastic = "#FF3F7C"
+            [panel]
+            style = "west"
+            wood = "ebony"
+            [[layout]]
+            [[layout.widget]]
+            kind = "lamp"
+            style = "jelly"
+            plastic = "#102030"
+            liquid = "#00FF00"
+            light = "#FFFF00"
+            [[layout.widget]]
+            kind = "visualizer"
+            style = "turntable"
+            wood = "oak"
+            [[layout.widget]]
+            kind = "visualizer"
+            style = "turntable"
+        "##;
+        let settings = parse(text).unwrap();
+        let name = |look: Option<&crate::skin::Choice>| {
+            look.map(|look| look.colors().name()).unwrap()
+        };
+        assert_eq!(name(settings.tv.as_ref()), "_pff3f7c");
+        assert_eq!(name(settings.monitor.as_ref()), "_webony");
+        let widgets = &settings.layouts[0].widgets;
+        assert_eq!(widgets[0].colors.name(), "_p102030_q00ff00_lffff00");
+        // One in oak and one as it comes are two players.
+        assert_eq!(widgets[1].widget, Widget::Visualizer(1));
+        assert_eq!(widgets[2].widget, Widget::Visualizer(2));
+        assert_eq!(name(settings.players.first()), "_woak");
+        let error = |widget: &str| {
+            let text = format!("[[layout]]\n[[layout.widget]]\n{widget}");
+            parse(&text).unwrap_err().0
+        };
+        let wrong = error("kind = \"cpu\"\nplastic = \"pink\"");
+        assert!(wrong.contains("widget 1: plastic"), "{wrong}");
+        let elsewhere = error("kind = \"panel\"\nwood = \"oak\"");
+        assert!(elsewhere.contains("[panel]"), "{elsewhere}");
     }
 
     #[test]

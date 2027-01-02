@@ -30,6 +30,7 @@ use windows::core::{PCWSTR, w};
 use super::paint::{Sheet, round_px};
 use super::{images, monitors, search, struct_size};
 use crate::color::Rgb;
+use crate::dye::Dye;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::log;
@@ -111,6 +112,14 @@ impl InHand {
             Self::Remote(remote) => {
                 Some((remote.picture(), widgets::REMOTE_SKIN))
             }
+        }
+    }
+
+    /// What recolours that picture, if anything does.
+    fn dye(&self) -> Option<Dye> {
+        match self {
+            Self::Guide(_) => None,
+            Self::Remote(remote) => remote.dye(),
         }
     }
 
@@ -206,7 +215,7 @@ pub fn open(
     let picture = if let Some(picture) = held.picture() {
         let size = |pixels: i32| u32::try_from(pixels).unwrap_or(1);
         let size = (size(place.width()), size(place.height()));
-        Some(images::load_held(picture, size, skin)?)
+        Some(images::load_held(picture, size, skin, held.dye().as_ref())?)
     } else {
         None
     };

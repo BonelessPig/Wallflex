@@ -279,6 +279,8 @@ fn info(options: &Options) -> serde_json::Value {
     serde_json::json!({
         "monitors": monitors, "gpus": gpus, "tvs": tvs, "players": players,
         "panels": panels, "looks": looks_info(), "styles": styles_info(),
+        "materials": materials_info(base_dir(options).as_deref()),
+        "woods": woods_info(),
     })
 }
 
@@ -297,9 +299,55 @@ fn looks_info() -> serde_json::Value {
     serde_json::json!(looks)
 }
 
+/// What of each look can have another colour, by kind and then look.
+fn materials_info(base: Option<&std::path::Path>) -> serde_json::Value {
+    let mut looks: Vec<(&str, String)> = Vec::new();
+    for kind in [
+        "cpu", "network", "gpus", "gpu", "info", "discord", "guides",
+        "settings", "camera", "weather",
+    ] {
+        let gels = widgets::Gel::all().into_iter();
+        looks.extend(gels.map(|gel| (kind, gel.names().0.to_owned())));
+    }
+    let clocks = widgets::ClockLook::all().into_iter();
+    looks.extend(clocks.map(|((name, _), _)| ("clock", name.to_owned())));
+    let props = widgets::Prop::all().into_iter();
+    looks.extend(props.map(|(_, kind, name, _)| (kind, name.to_owned())));
+    let tvs = tv::list(base).into_iter();
+    looks.extend(tvs.map(|(name, _)| ("youtube", name)));
+    let players = deck::list(base).into_iter();
+    looks.extend(players.map(|(name, _)| ("visualizer", name)));
+    let panels = crt::list(base).into_iter();
+    looks.extend(panels.map(|(name, _)| ("panel", name)));
+    let mut all = std::collections::BTreeMap::<_, serde_json::Map<_, _>>::new();
+    for (kind, name) in looks {
+        let parts = widgets::materials(kind, &name).iter();
+        let parts: Vec<_> = parts.map(|part| part.name()).collect();
+        if !parts.is_empty() {
+            let known = all.entry(kind).or_default();
+            known.insert(name, serde_json::json!(parts));
+        }
+    }
+    serde_json::json!(all)
+}
+
+/// The woods to choose from.
+fn woods_info() -> serde_json::Value {
+    let wood = |(name, label, tint): widgets::Wood| {
+        serde_json::json!({
+            "name": name, "label": label, "color": hex(tint.body),
+        })
+    };
+    serde_json::json!(widgets::WOODS.map(wood))
+}
+
+/// A colour as the settings app takes it.
+fn hex(c: color::Rgb) -> String {
+    format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
+}
+
 /// The styles every widget has, and those that don't work.
 fn styles_info() -> serde_json::Value {
-    let hex = |c: color::Rgb| format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b);
     let style = |gel: widgets::Gel| {
         let (name, label) = gel.names();
         // Only those made of boards can be started from.
@@ -369,10 +417,23 @@ fn preview_monitor(
     })
 }
 
-/// Loads the pictures of the things for the desk and shelf, likewise.
-fn preview_props(dashboard: &mut widgets::Dashboard, height: u32) {
+/// Loads the pictures of the things for the desk and shelf, likewise, and
+/// of the ones with other colours among the `placed` widgets.
+fn preview_props(
+    dashboard: &mut widgets::Dashboard,
+    placed: &[Shown],
+    height: u32,
+) {
     let height = i32::try_from(height).unwrap_or(i32::MAX);
-    let props = widgets::Prop::all().into_iter().map(|(prop, ..)| prop);
+    let props = widgets::Prop::all().into_iter();
+    let props = props.map(|(prop, ..)| (prop, widgets::Colors::default()));
+    let placed = placed.iter().filter_map(|(_, widget, colors)| {
+        let widgets::Widget::Prop(prop, _) = widget else {
+            return None;
+        };
+        Some((*prop, *colors))
+    });
+    let props = props.chain(placed);
     let art = win32::images::load_props(props, |_, wide| {
         vec![win32::paint::pixels(wide, height)]
     });
@@ -408,6 +469,20 @@ fn preview_looks(
         // It has said why if it couldn't; the panel shows without.
         let _ = preview_monitor(dashboard, monitor, height);
     }
+}
+
+/// The colour behind a preview: the one asked for, or the settings'. A
+/// transparent background previews on black, as it'd look over a dark
+/// wallpaper.
+fn preview_background(
+    options: &Options,
+    settings: Option<&config::Settings>,
+) -> color::Rgb {
+    let set = settings.and_then(|s| match s.background {
+        backdrop::Background::Color(color) => Some(color),
+        backdrop::Background::Transparent => None,
+    });
+    options.background.or(set).unwrap_or(color::Rgb::BLACK)
 }
 
 /// Renders the widgets with live readings, as they'd look on a monitor
@@ -453,15 +528,7 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
         std::thread::sleep(SENSOR_WARMUP);
     }
     dashboard.settle();
-    // A transparent background previews on black, as it'd look over a
-    // dark wallpaper.
-    let background = options
-        .background
-        .or(settings.as_ref().and_then(|s| match s.background {
-            backdrop::Background::Color(color) => Some(color),
-            backdrop::Background::Transparent => None,
-        }))
-        .unwrap_or(color::Rgb::BLACK);
+    let background = preview_background(options, settings.as_ref());
     let widget = match options.widget {
         PreviewWidget::Panel => Widget::Panel(0),
         PreviewWidget::Cpu => Widget::Cpu,
@@ -473,7 +540,7 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
         PreviewWidget::Camera => Widget::Camera(CameraLook::Wall),
         PreviewWidget::Clock => Widget::Clock(ClockLook::default()),
         PreviewWidget::Prop(prop) => {
-            preview_props(&mut dashboard, height);
+            preview_props(&mut dashboard, &[], height);
             Widget::Prop(prop, 0)
         }
         PreviewWidget::Weather => {
@@ -508,9 +575,16 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
         }
         PreviewWidget::All => {
             let base = base_dir(options);
-            return preview_all(&mut dashboard, base.as_deref(), height, path);
+            let settings = settings.as_ref();
+            return preview_all(
+                &mut dashboard,
+                (base.as_deref(), settings),
+                height,
+                path,
+            );
         }
     };
+    let widget = (widget, widgets::Colors::default());
     if save_preview(&dashboard, widget, height, Some(background), path) {
         ExitCode::SUCCESS
     } else {
@@ -520,6 +594,47 @@ fn preview(height: u32, path: &str, options: &Options) -> ExitCode {
 
 /// Most single GPUs `--widget all` saves (`gpu1.bmp` and up).
 const PREVIEW_MAX_GPUS: usize = 8;
+
+/// A widget to preview: its picture's name, and its colours.
+type Shown = (String, widgets::Widget, widgets::Colors);
+
+/// The widgets in the `settings` with colours of their own. Theirs are the
+/// names in `all` with [`widgets::Colors::name`] after them. The players
+/// among them join `players`.
+fn in_colors(
+    settings: &config::Settings,
+    all: &[(String, widgets::Widget)],
+    players: &mut Vec<skin::Choice>,
+) -> Vec<Shown> {
+    use widgets::Widget;
+    let mut shown: Vec<Shown> = Vec::new();
+    for place in settings.layouts.iter().flat_map(|l| &l.widgets) {
+        let colors = place.colors;
+        if colors.is_default() {
+            continue;
+        }
+        let found = if let Widget::Visualizer(number) = place.widget {
+            let at = usize::from(number).checked_sub(1);
+            let player = at.and_then(|at| settings.players.get(at));
+            player.and_then(|player| {
+                let name = format!("visualizer-{}", player.name());
+                players.push(player.clone());
+                let number = u8::try_from(players.len()).ok()?;
+                Some((name, Widget::Visualizer(number)))
+            })
+        } else {
+            all.iter().find(|(_, w)| *w == place.widget).cloned()
+        };
+        let Some((name, widget)) = found else {
+            continue;
+        };
+        let name = name + &colors.name();
+        if !shown.iter().any(|(known, ..)| *known == name) {
+            shown.push((name, widget, colors));
+        }
+    }
+    shown
+}
 
 /// The ones of `plain` that can be on a pane, on each, with their names.
 fn on_panes(
@@ -565,10 +680,11 @@ fn preview_gels() -> Vec<(String, widgets::Widget)> {
 /// data (no avatars, so it's quick). The plain names are the plain looks;
 /// the others are `visualizer-turntable.bmp`, `youtube-vintage.bmp`,
 /// `panel-crt.bmp` and so on, with the user's own from `base`. Widgets
-/// with nothing to show are left out.
+/// with nothing to show are left out. Those in the `settings` with colours
+/// of their own are saved as well: see [`in_colors`].
 fn preview_all(
     dashboard: &mut widgets::Dashboard,
-    base: Option<&std::path::Path>,
+    (base, settings): (Option<&std::path::Path>, Option<&config::Settings>),
     height: u32,
     dir: &str,
 ) -> ExitCode {
@@ -577,18 +693,10 @@ fn preview_all(
         eprintln!("wallflex: can't make {dir}: {error}");
         return ExitCode::FAILURE;
     }
-    let choice = |name: &str| {
-        let mut choice = skin::Choice::named(name);
-        if let Some(base) = base {
-            choice.set_base_dir(base);
-        }
-        choice
-    };
-    let players: Vec<skin::Choice> = deck::list(base)
+    let mut players: Vec<skin::Choice> = deck::list(base)
         .iter()
-        .map(|(name, _)| choice(name))
+        .map(|(name, _)| named_look(name, base))
         .collect();
-    preview_players(dashboard, &players, height);
     dashboard.show_visualizer_demo();
     dashboard.show_discord_demo(widgets::Demo::Names);
     dashboard.weather = weather::Weather::sample();
@@ -627,7 +735,6 @@ fn preview_all(
         all.push((opener.to_owned(), widget));
     }
     all.extend(preview_gels());
-    preview_props(dashboard, height);
     all.extend(widgets::Prop::all().into_iter().map(
         |(prop, kind, style, _)| {
             let name = match style {
@@ -641,30 +748,20 @@ fn preview_all(
     for ((name, _), look) in ClockLook::all() {
         all.push((format!("clock-{name}"), Widget::Clock(look)));
     }
-    let save = |dashboard: &widgets::Dashboard, name: &str, widget| {
-        let (width, height_units) = dashboard.size(widget);
-        if width <= 0.0 || height_units <= 0.0 {
-            return true;
-        }
-        let path = std::path::Path::new(dir).join(format!("{name}.bmp"));
-        let path = path.to_string_lossy();
-        save_preview(dashboard, widget, height, None, &path)
-    };
+    let coloured = settings
+        .map(|settings| in_colors(settings, &all, &mut players))
+        .unwrap_or_default();
+    preview_players(dashboard, &players, height);
+    preview_props(dashboard, &coloured, height);
+    let as_it_comes = widgets::Colors::default();
     let mut ok = true;
     for (name, widget) in all {
-        ok &= save(dashboard, &name, widget);
+        ok &= save_named(dashboard, &name, (widget, as_it_comes), height, dir);
     }
-    // A look that can't be read is left out; it has said why.
-    for (name, _) in tv::list(base) {
-        if preview_tv(dashboard, &choice(&name), height) {
-            ok &= save(dashboard, &format!("youtube-{name}"), youtube);
-        }
+    for (name, widget, colors) in coloured {
+        ok &= save_named(dashboard, &name, (widget, colors), height, dir);
     }
-    for (name, _) in crt::list(base) {
-        if preview_monitor(dashboard, &choice(&name), height) {
-            ok &= save(dashboard, &format!("panel-{name}"), Widget::Panel(0));
-        }
-    }
+    ok &= save_screens(dashboard, (base, settings), height, dir);
     if ok {
         ExitCode::SUCCESS
     } else {
@@ -672,12 +769,79 @@ fn preview_all(
     }
 }
 
+/// The look called `name`, with the user's own in `base`.
+fn named_look(name: &str, base: Option<&std::path::Path>) -> skin::Choice {
+    let mut choice = skin::Choice::named(name);
+    if let Some(base) = base {
+        choice.set_base_dir(base);
+    }
+    choice
+}
+
+/// Saves a widget see-through as `<name>.bmp` in `dir`, unless it has
+/// nothing to show. Returns whether it could.
+fn save_named(
+    dashboard: &widgets::Dashboard,
+    name: &str,
+    widget: (widgets::Widget, widgets::Colors),
+    height: u32,
+    dir: &str,
+) -> bool {
+    let (width, height_units) = dashboard.size(widget.0);
+    if width <= 0.0 || height_units <= 0.0 {
+        return true;
+    }
+    let path = std::path::Path::new(dir).join(format!("{name}.bmp"));
+    save_preview(dashboard, widget, height, None, &path.to_string_lossy())
+}
+
+/// The part of [`preview_all`] for the TVs and the panel's monitors, also
+/// as the `settings` colour them. One that can't be read is left out; it
+/// has said why.
+fn save_screens(
+    dashboard: &mut widgets::Dashboard,
+    (base, settings): (Option<&std::path::Path>, Option<&config::Settings>),
+    height: u32,
+    dir: &str,
+) -> bool {
+    use widgets::Widget;
+    let dyed = |look: Option<&skin::Choice>| {
+        look.filter(|look| !look.colors().is_default()).cloned()
+    };
+    let name = |kind: &str, look: &skin::Choice| {
+        format!("{kind}-{}{}", look.name(), look.colors().name())
+    };
+    let as_it_comes = widgets::Colors::default();
+    let mut ok = true;
+    let youtube = Widget::Youtube(widgets::YOUTUBE_DEFAULT_WIDTH, 0);
+    let tvs = tv::list(base)
+        .into_iter()
+        .map(|(n, _)| named_look(&n, base));
+    for look in tvs.chain(dyed(settings.and_then(|s| s.tv.as_ref()))) {
+        if preview_tv(dashboard, &look, height) {
+            let (name, widget) = (name("youtube", &look), youtube);
+            let widget = (widget, as_it_comes);
+            ok &= save_named(dashboard, &name, widget, height, dir);
+        }
+    }
+    let panels = crt::list(base).into_iter();
+    let panels = panels.map(|(name, _)| named_look(&name, base));
+    for look in panels.chain(dyed(settings.and_then(|s| s.monitor.as_ref()))) {
+        if preview_monitor(dashboard, &look, height) {
+            let widget = (Widget::Panel(0), as_it_comes);
+            let name = name("panel", &look);
+            ok &= save_named(dashboard, &name, widget, height, dir);
+        }
+    }
+    ok
+}
+
 /// Renders one widget and saves it as a BMP at `path`, see-through
 /// without a `background`. Says what went wrong on stderr and returns
 /// false if it couldn't.
 fn save_preview(
     dashboard: &widgets::Dashboard,
-    widget: widgets::Widget,
+    widget: (widgets::Widget, widgets::Colors),
     height: u32,
     background: Option<color::Rgb>,
     path: &str,

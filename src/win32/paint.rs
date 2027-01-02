@@ -36,7 +36,7 @@ use crate::color::Rgb;
 use crate::config::{Layout, Placement};
 use crate::geometry::{Point, Rect, join_slices};
 use crate::widgets::{
-    Action, Align, Dashboard, Face, Hit, Hold, Knob, Label, Prop,
+    Action, Align, Colors, Dashboard, Face, Hit, Hold, Knob, Label, Prop,
     UNITS_PER_HEIGHT, Widget,
 };
 
@@ -517,6 +517,7 @@ impl Painter {
                     };
                     let job = WidgetJob {
                         widget: slot.placement.widget,
+                        colors: slot.placement.colors,
                         scale: self.scale * slot.placement.size,
                         background: self.background_color,
                         layered: false,
@@ -587,6 +588,7 @@ impl Painter {
                 }
                 let job = WidgetJob {
                     widget: slot.placement.widget,
+                    colors: slot.placement.colors,
                     scale: self.scale * slot.placement.size,
                     background: Rgb::BLACK,
                     layered: true,
@@ -731,7 +733,7 @@ impl Drop for Painter {
 /// around its shapes, `0xAARRGGBB` with the colours premultiplied.
 pub fn preview(
     dashboard: &Dashboard,
-    widget: Widget,
+    (widget, colors): (Widget, Colors),
     monitor_height: u32,
     background: Option<Rgb>,
 ) -> Option<(u32, u32, Vec<u32>)> {
@@ -753,6 +755,7 @@ pub fn preview(
     }
     let job = WidgetJob {
         widget,
+        colors,
         scale,
         background: background.unwrap_or(Rgb::BLACK),
         layered: background.is_none(),
@@ -867,6 +870,8 @@ pub fn pixels(units: f64, height: i32) -> u32 {
 struct WidgetJob {
     /// The widget.
     widget: Widget,
+    /// The colours it has instead of its look's own.
+    colors: Colors,
     /// Pixels per unit.
     scale: f64,
     /// Background colour.
@@ -1042,7 +1047,12 @@ fn render(
             } else {
                 canvas.fill(job.background);
             }
-            dashboard.draw(job.widget, &mut canvas, job.scale, job.background)
+            dashboard.draw_in(
+                (job.widget, job.colors),
+                &mut canvas,
+                job.scale,
+                job.background,
+            )
         };
         if job.layered {
             draw_labels_layered(hdc, buffer, fonts, &drawing.labels, *part);
@@ -1665,6 +1675,7 @@ mod tests {
     use crate::config::{MonitorInfo, Settings};
     use crate::geometry::{Point, Rect, join_slices};
     use crate::pace::Level;
+    use crate::sensors::Snapshot;
     use crate::widgets::{Dashboard, Widget};
 
     /// `rects` as Windows hands them back for a repaint.
@@ -1709,6 +1720,7 @@ mod tests {
             count = count.saturating_add(parts.len());
             let job = WidgetJob {
                 widget: slot.placement.widget,
+                colors: slot.placement.colors,
                 scale: painter.scale * slot.placement.size,
                 background: Rgb::BLACK,
                 layered: true,
@@ -1884,5 +1896,198 @@ mod tests {
         println!("lava: {:?} a frame", spent / FRAMES);
         // SAFETY: pairs the GetDC above.
         let _ = unsafe { ReleaseDC(None, hdc) };
+    }
+
+    /// What one widget costs on the primary monitor, in percent of one
+    /// core: at the Smooth level and at Light, while its readings keep
+    /// changing, and what music (or lava) adds to that at Smooth. `base` is
+    /// a real reading.
+    fn costs(
+        widget: &str,
+        looks: &str,
+        base: &Snapshot,
+    ) -> Result<[f64; 3], String> {
+        const TIMES: u8 = 16;
+        let text = format!(
+            "{looks}\n[[layout]]\nmonitor = \"primary\"\n\
+             [[layout.widget]]\n{widget}\nanchor = \"center\"\n\
+             [[layout]]\nmonitor = \"*\"\n"
+        );
+        let settings =
+            crate::config::parse(&text).map_err(|e| format!("{e:?}"))?;
+        let (mut dashboard, mut painters) = real(&settings);
+        dashboard.set_parts(settings.parts.clone());
+        dashboard.show_visualizer_demo();
+        dashboard.show_discord_demo(crate::widgets::Demo::Names);
+        let props = (0..u8::MAX).map(|at| format!("prop {at}"));
+        dashboard.props.set_places(props.collect());
+        let painter = painters
+            .iter_mut()
+            .find(|painter| !painter.slots.is_empty())
+            .unwrap();
+        for slot in 0..painter.slots.len() {
+            let placement = painter.slots[slot].placement;
+            painter.slots[slot].last = painter.slot_rect(placement, &dashboard);
+        }
+        let frame = Duration::from_micros(31_250);
+        let samples: Vec<f32> = (0_u16..4096)
+            .map(|i| (f32::from(i) * 0.02).sin() * 0.4)
+            .collect();
+        // SAFETY: a DC for the whole screen, released below.
+        let hdc = unsafe { GetDC(None) };
+        // The first time makes the buffers and the text.
+        let whole = painter.dirty_rects(&dashboard);
+        let whole: Vec<Rect> = whole.into_iter().map(to_rect).collect();
+        draw(painter, hdc, &whole, &dashboard);
+        let mut spent = [Duration::ZERO; 6];
+        for step in 0..TIMES {
+            // A new reading, as four times a second, always moving.
+            if step.is_multiple_of(8) {
+                let percent = if step == 0 { 70.0 } else { 20.0 };
+                let mut reading = base.clone();
+                reading.cpu.per_core.fill(percent);
+                for gpu in &mut reading.gpus {
+                    gpu.usage = Some(percent);
+                    gpu.power_percent = Some(percent);
+                }
+                dashboard.update(reading);
+            }
+            for (phase, spent) in spent.iter_mut().enumerate() {
+                let start = Instant::now();
+                let rects = match phase {
+                    0 => painter.data_rects(&dashboard),
+                    1 => painter.quick_rects(&dashboard),
+                    2 => {
+                        let _ = dashboard.advance(frame);
+                        painter.moving_rects(&dashboard)
+                    }
+                    3 => {
+                        dashboard.feed_audio(&samples, 48_000, frame);
+                        painter.visualizer_rects(&dashboard)
+                    }
+                    4 => {
+                        dashboard.props.flow(frame);
+                        painter.flowing_rects(&dashboard)
+                    }
+                    _ => {
+                        let _ = dashboard.set_time(crate::widgets::Time {
+                            hour: 10,
+                            minute: 8,
+                            second: step,
+                            twelve: false,
+                        });
+                        painter.clock_rects(&dashboard)
+                    }
+                };
+                if rects.is_empty() {
+                    continue;
+                }
+                let rects: Vec<Rect> = rects.into_iter().map(to_rect).collect();
+                draw(painter, hdc, &join_slices(sliced(&rects)), &dashboard);
+                *spent = spent.saturating_add(start.elapsed());
+            }
+        }
+        // SAFETY: pairs the GetDC above.
+        let _ = unsafe { ReleaseDC(None, hdc) };
+        // A share of a second is 100 times that in percent.
+        let [reading, quick, glide, sound, lava, clock] =
+            spent.map(|all| all.as_secs_f64() * 100.0 / f64::from(TIMES));
+        let light = reading + clock;
+        let smooth = 3.0f64.mul_add(quick, 32.0f64.mul_add(glide, light));
+        let active = 32.0f64.mul_add(sound, 16.0 * lava);
+        Ok([smooth, light, active])
+    }
+
+    /// What each widget costs on its own in each look, for `COSTS` in the
+    /// settings app's page, and what the readings cost. It takes about a
+    /// minute. Run with `cargo test --release --bin wallflex bench_widgets
+    /// -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a benchmark, not a check"]
+    fn bench_widgets() {
+        const READINGS: u32 = 10;
+        const GELS: [&str; 7] =
+            ["none", "jelly", "brat", "deco", "pirate", "west", "beach"];
+        const PARTS: [&str; 4] = ["cpu", "network", "ram", "ssd"];
+        let mut sensors = Sensors::new();
+        let mut base = sensors.sample();
+        let (mut full, mut quick) = (Duration::ZERO, Duration::ZERO);
+        for _ in 0..READINGS {
+            std::thread::sleep(Duration::from_millis(100));
+            let start = Instant::now();
+            base = sensors.sample();
+            full += start.elapsed();
+            let start = Instant::now();
+            let _ = sensors.sample_quick();
+            quick += start.elapsed();
+        }
+        println!("a reading {:?}", full / READINGS);
+        println!("a quick one {:?}", quick / READINGS);
+        println!("percent of a core: smooth, light, active adds");
+        let mut all: Vec<(String, String, String)> = Vec::new();
+        for kind in ["cpu", "network", "gpus", "gpu", "info", "discord"] {
+            for look in GELS.iter().chain(&["hologram"]) {
+                let number = if kind == "gpu" { "\ngpu = 1" } else { "" };
+                let widget =
+                    format!("kind = \"{kind}\"{number}\nstyle = \"{look}\"");
+                all.push((format!("{kind} {look}"), widget, String::new()));
+            }
+        }
+        for (kind, looks) in [
+            (
+                "visualizer",
+                &[
+                    "hologram",
+                    "turntable",
+                    "portable",
+                    "cassette",
+                    "eight-track",
+                    "cd-player",
+                ][..],
+            ),
+            (
+                "clock",
+                &["sunburst", "flip", "hologram", "orbit", "segments", "dock"],
+            ),
+        ] {
+            for look in GELS.iter().chain(looks) {
+                let widget = format!("kind = \"{kind}\"\nstyle = \"{look}\"");
+                all.push((format!("{kind} {look}"), widget, String::new()));
+            }
+        }
+        let lava = "kind = \"lamp\"\nstyle = \"jelly\"";
+        all.push(("lamp jelly".into(), lava.into(), String::new()));
+        for look in GELS.iter().chain(&["hologram", "crt"]) {
+            let looks = format!("[panel]\nstyle = \"{look}\"");
+            all.push((
+                format!("panel {look}"),
+                "kind = \"panel\"".into(),
+                looks,
+            ));
+        }
+        for look in GELS.iter().chain(&["hologram", "vintage"]) {
+            let looks = format!("[youtube]\ntv = \"{look}\"");
+            let widget = "kind = \"youtube\"".into();
+            all.push((format!("youtube {look}"), widget, looks));
+        }
+        for part in PARTS {
+            let off: Vec<String> = PARTS
+                .iter()
+                .filter(|other| **other != part)
+                .map(|other| format!("{other} = false"))
+                .collect();
+            let off = off.join("\n");
+            let looks = format!("[panel]\ngpus = []\n{off}");
+            let widget = "kind = \"panel\"".into();
+            all.push((format!("part {part}"), widget, looks));
+        }
+        for (name, widget, looks) in all {
+            match costs(&widget, &looks, &base) {
+                Ok([smooth, light, active]) => {
+                    println!("{name}: {smooth:.2} {light:.2} {active:.2}");
+                }
+                Err(error) => println!("{name}: {error}"),
+            }
+        }
     }
 }

@@ -219,7 +219,9 @@ pub fn load(choice: &Choice) -> Result<Source, String> {
     choice.load(&KIND, |files| {
         let mut spec = parse(&files.text, &files.png)?;
         if let Some(dress) = &files.dress {
-            spec.label.clone_from(&dress.own.label);
+            if let Some(own) = dress.own {
+                spec.label.clone_from(&own.label);
+            }
             spec.text = spec.text.map(|color| dress.color(color));
             let color = &mut spec.meter.color;
             *color = color.map(|color| dress.color(color));

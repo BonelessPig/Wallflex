@@ -10,6 +10,19 @@ patch number (0.x.**y**) for fixes only.
 
 ### Added
 
+- The settings show each widget's **impact**: about how much CPU it takes in
+  its look and size, on its monitor. Point at it to read when it works, and
+  what happens behind other windows, during full-screen games and videos,
+  and with several monitors or graphics cards.
+- **Colours of your own** for what the looks are made of: the see-through
+  plastic of `jelly` and `brat`, the wood of the vintage, Art Deco, pirate,
+  Wild West and beach ones (ten kinds, from whitewashed to ebony, or any
+  stain), a lava lamp's wax, a mug's drink and a lamp's light. Pick them
+  under a widget's look in the settings, or set `plastic`, `wood`, `liquid`
+  and `light` in the config.
+- **Three more backgrounds for every theme**, as small pictures on its card
+  in the settings. Each theme has at least one with shelves or a desk to
+  stand your widgets on.
 - **Vintage** and **Futuristic** themes, the first two looks with their
   wallpapers. Clocks, players and lamps get different ones each, and an
   ultrawide monitor gets a wallpaper of its own shape.
@@ -24,6 +37,14 @@ patch number (0.x.**y**) for fixes only.
   screen and in the guides' theme (Auto, Light, Sepia, Dark or Black),
   which you can change from either. The two icons or books stay separate.
   Without the guides reader they open in a window of their own, as before.
+- The settings are easier to find your way around. Five tabs instead of
+  six: scenes and themes are small cards on the **Themes** tab, where a
+  click uses one, and Discord is on the **General** tab. A widget's page
+  starts with its size and two rows of looks; the exact position and what
+  counts for every player or TV fold away.
+- A scene is only replaced after you confirm it. Before switching away from
+  a setup you haven't saved, the settings offer to keep it as a new scene
+  first, not to overwrite the last one.
 - The click-wheel player (`jelly`) and the lime one (`brat`) show a button
   pressed only while the mouse is down on it, not while the TV plays.
 

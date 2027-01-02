@@ -10,7 +10,7 @@ use crate::canvas::Area;
 use crate::color::Rgb;
 use crate::dye::Dye;
 use crate::image::Image;
-use crate::widgets::Own;
+use crate::widgets::{Colors, Own};
 
 /// What the config calls having no look.
 pub const NONE: &str = "none";
@@ -77,8 +77,8 @@ pub struct Files {
 /// What a style someone made changes on a look.
 #[derive(Clone, Debug)]
 pub struct Dress {
-    /// The style.
-    pub own: &'static Own,
+    /// The style, unless it's just other colours.
+    pub own: Option<&'static Own>,
     /// What recolours the look, if anything does.
     pub dye: Option<Dye>,
 }
@@ -97,6 +97,8 @@ pub struct Choice {
     name: String,
     /// The config's folder, once it's known.
     dir: Option<PathBuf>,
+    /// The colours it has instead of its own.
+    colors: Colors,
 }
 
 impl Choice {
@@ -111,7 +113,18 @@ impl Choice {
         Self {
             name: name.to_owned(),
             dir: None,
+            colors: Colors::default(),
         }
+    }
+
+    /// This one in these `colors`.
+    pub fn colored(self, colors: Colors) -> Self {
+        Self { colors, ..self }
+    }
+
+    /// The colours it has instead of its own.
+    pub fn colors(&self) -> Colors {
+        self.colors
     }
 
     /// Its name.
@@ -142,7 +155,12 @@ impl Choice {
     /// Its files.
     fn files(&self, kind: &Kind) -> Result<Files, String> {
         let name = &self.name;
-        if let Some(files) = find(kind, name) {
+        if let Some(mut files) = find(kind, name) {
+            let dye = self.colors.picture_dye(kind.part, name);
+            files.dress = dye.map(|dye| Dress {
+                own: None,
+                dye: Some(dye),
+            });
             return Ok(files);
         }
         let dir = self.dir.as_ref();
@@ -155,7 +173,7 @@ impl Choice {
         if !text.as_ref().is_some_and(|text| text.is_file())
             && let Some(own) = crate::widgets::own_style(name)
         {
-            return own_files(kind, own);
+            return own_files(kind, own, self.colors);
         }
         let (Some(text), Some(png)) = (text, png) else {
             return Err(format!("there's no such {}", kind.what));
@@ -183,15 +201,24 @@ fn read_files(
 
 /// The files of this `kind` for a style someone made: its own, those of
 /// the look it asks for, or those of the look it starts from, recoloured.
-fn own_files(kind: &Kind, own: &'static Own) -> Result<Files, String> {
+fn own_files(
+    kind: &Kind,
+    own: &'static Own,
+    colors: Colors,
+) -> Result<Files, String> {
     let file = |ext: &str| own.file(&format!("{}.{ext}", kind.part));
-    let dress = |dye| Some(Dress { own, dye });
+    let dress = |dye| {
+        Some(Dress {
+            own: Some(own),
+            dye,
+        })
+    };
     if let (Some(text), Some(png)) = (file("toml"), file("png")) {
         return read_files(&text, &png, dress(None));
     }
     let (name, dye) = match own.look(kind.part) {
-        Some(name) => (name, None),
-        None => (own.like.names().0, own.dye()),
+        Some(name) => (name, colors.picture_dye(kind.part, name)),
+        None => (own.like.names().0, own.dye(colors)),
     };
     let mut files = find(kind, name)
         .ok_or_else(|| format!("there's no {} '{name}'", kind.what))?;
@@ -226,6 +253,7 @@ pub fn list(kind: &Kind, dir: Option<&Path>) -> Vec<Choice> {
         .map(|name| Choice {
             name,
             dir: dir.map(Path::to_owned),
+            colors: Colors::default(),
         })
         .collect()
 }

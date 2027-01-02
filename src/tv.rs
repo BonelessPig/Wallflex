@@ -15,7 +15,7 @@ use crate::player::Shape;
 use crate::skin::{
     self, Choice, Dress, Kind, Meter, Spot, area, built_in, color, scaled, spot,
 };
-use crate::widgets::{Gel, Glass};
+use crate::widgets::{Colors, Gel, Glass};
 
 /// The TV shown unless the config says otherwise.
 pub const DEFAULT: &str = "vintage";
@@ -146,6 +146,8 @@ pub struct Tv {
     pub spec: Spec,
     /// Its picture, at any size.
     pub image: Image,
+    /// The colours it has instead of its look's own.
+    pub colors: Colors,
 }
 
 impl Spec {
@@ -235,12 +237,14 @@ pub fn load(choice: &Choice) -> Result<Source, String> {
     choice.load(&KIND, |files| {
         let mut spec = parse(&files.text, &files.png)?;
         if let Some(dress) = &files.dress {
-            spec.label.clone_from(&dress.own.label);
-            spec.pointer = spec.pointer.map(|color| dress.color(color));
-            // Only the ones that go with the look it starts from.
-            if spec.buttons == Buttons::Gel(dress.own.like) {
-                spec.buttons = Buttons::Gel(Gel::Own(dress.own));
+            if let Some(own) = dress.own {
+                spec.label.clone_from(&own.label);
+                // Only the ones that go with the look it starts from.
+                if spec.buttons == Buttons::Gel(own.like) {
+                    spec.buttons = Buttons::Gel(Gel::Own(own));
+                }
             }
+            spec.pointer = spec.pointer.map(|color| dress.color(color));
             let color = &mut spec.meter.color;
             *color = color.map(|color| dress.color(color));
         }

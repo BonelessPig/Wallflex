@@ -26,7 +26,7 @@ use self::tuning::{CardTime, Drag};
 use super::meter::draw_bars;
 use super::visualizer::Running;
 use super::weather::board::draw_channel;
-use super::{Action, Align, HEAD_SIZE, INK, Pen, QUIET};
+use super::{Action, Align, Colors, HEAD_SIZE, INK, Pen, QUIET};
 use crate::canvas::{Area, Paint};
 use crate::color::Rgb;
 use crate::deck::{Button, Controls, Stop, Wind};
@@ -1051,6 +1051,7 @@ impl YoutubeUi {
         if let Some(remote) = frame.remote {
             if self.remote_at == remote::Place::Base {
                 let hovered = self.hover == Some(Action::YoutubeRemote);
+                pen.colors = self.colors();
                 remote::draw_lying(pen, remote, self.gel(), hovered);
             }
             // Also while the TV is off: the remote turns it on.
@@ -1366,6 +1367,13 @@ impl YoutubeUi {
         })
     }
 
+    /// The colours the TV has instead of its look's own.
+    fn colors(&self) -> Colors {
+        self.tv
+            .as_deref()
+            .map_or_else(Colors::default, |tv| tv.colors)
+    }
+
     /// One button in `area`, in the TV's style.
     fn button(
         &self,
@@ -1380,6 +1388,7 @@ impl YoutubeUi {
         let spec = self.tv.as_ref().map(|tv| &tv.spec);
         let buttons = spec.map_or(Buttons::Plain, |spec| spec.buttons);
         let style = (buttons, self.accent(), hovered);
+        pen.colors = self.colors();
         icons::draw(pen, area, icon, style);
         pen.hit(area, action);
     }
@@ -1552,6 +1561,7 @@ mod tests {
         };
         let spec = tv::load(&Choice::named("vintage")).unwrap().spec;
         tv.set_tv(Some(std::rc::Rc::new(Tv {
+            colors: crate::widgets::Colors::default(),
             spec,
             image: Image::from_pbgra(1, 1, &[0; 4]).unwrap(),
         })));
@@ -1994,6 +2004,7 @@ mod tests {
         for name in ["jelly", "brat"] {
             let mut dashboard = in_a_tv(0);
             let tv = Tv {
+                colors: crate::widgets::Colors::default(),
                 spec: tv::load(&Choice::named(name)).unwrap().spec,
                 image: Image {
                     width: 1,
@@ -2054,6 +2065,7 @@ mod tests {
     fn a_hologram_has_bars_and_only_its_base_when_off() {
         let mut dashboard = in_a_tv(0);
         dashboard.tvs.set_tv(Some(Tv {
+            colors: crate::widgets::Colors::default(),
             spec: tv::load(&Choice::named("hologram")).unwrap().spec,
             image: Image {
                 width: 1,
@@ -2119,6 +2131,7 @@ mod tests {
     fn in_a_tv(pixel: u32) -> Dashboard {
         let mut dashboard = Dashboard::default();
         dashboard.tvs.set_tv(Some(Tv {
+            colors: crate::widgets::Colors::default(),
             spec: tv::load(&tv::default_choice()).unwrap().spec,
             image: Image {
                 width: 1,

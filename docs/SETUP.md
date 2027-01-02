@@ -67,17 +67,22 @@ haven't saved, it asks first.
   previous file is kept as `config.toml.bak`. Saving rewrites the file
   without your own comments.
 
-To change the look of everything at once, open the **Scenes** tab and use
+To change the look of everything at once, open the **Themes** tab and click
 a theme: **Vintage** (a wood-panelled office), **Futuristic** (holograms
 over a neon city), **Jelly** (see-through electronics in candy colours), **Brat**
 (lime, black and pink), **Art Deco** (black lacquer, brass and emerald),
 **Pirate** (timber, rope and brass), **Wild West** (barn wood, leather
 and tin stars) or **Beach** (bamboo, straw and seashells). It changes
-every widget's look and the wallpaper, and leaves your widgets where they are.
+every widget's look and the wallpaper, and leaves your widgets where they are. **Save** puts it on the desktop.
 
-To go back and forth between setups, open the **Scenes** tab, name what's
-set up now and choose **Save scene**. **Switch to it** puts a scene on
-the desktop straight away and saves it. A scene keeps every monitor's
+Under each theme are its four backgrounds: some are scenes, and at least
+one is a bookcase, shelves or a desk to stand your widgets on. Click one to
+use the theme with it. If the theme is on already, only the background
+changes.
+
+To go back and forth between setups, choose **Save this setup…** on the
+same tab and name it: that's a scene. Clicking a scene puts it on the
+desktop straight away and saves it. A scene keeps every monitor's
 widgets, looks and backgrounds; channels, Discord and the General
 settings stay as they are. Changes you make later aren't in the scene
 until you choose **Update**. Scenes are kept in `scenes.json` in the
@@ -125,7 +130,9 @@ file). Save it and the change shows about a second later.
   drawn, and Wallflex sleeps while all of them are covered. While a game
   fills the screen it does as little as it can: no visualizer, and
   widgets on your other monitors update once a second and can't be
-  clicked.
+  clicked. A TV plays on, so turn it off first if the game needs
+  everything. In the settings app, point at a widget's **Impact** for what
+  it costs and when; the plain looks cost the least.
 - `[[layout]]`: which widgets go on which monitor. `monitor` can be
   `"*"` (every monitor), `"primary"`, a resolution such as
   `"2560x1440"`, or a name such as `"DISPLAY2"` (the log lists your
@@ -683,10 +690,37 @@ change from top to bottom, or the joins show. `power`, `page` and `lamp` must be
 below them. If something's wrong with
 a monitor, the panel shows without one and `wallflex.log` says why.
 
+### Colours
+
+What a look is made of can have another colour. In the settings app, click
+a widget: under its looks are swatches for what it has, and **As designed**
+goes back. In the config, add these to a `[[layout.widget]]`:
+
+| Option | What it colours |
+| --- | --- |
+| `plastic` | The plastic of `"jelly"` and `"brat"`, the CD player and the music player's dock. |
+| `wood` | The wood of the vintage, Art Deco, pirate, Wild West and beach looks. |
+| `liquid` | The wax in a lava lamp, or the drink in a mug. |
+| `light` | The light of a lamp. |
+
+Each is a colour such as `"#3FA9FF"`. `wood` can also be a kind of wood:
+`"whitewashed"`, `"maple"`, `"pine"`, `"driftwood"`, `"oak"`, `"teak"`,
+`"cherry"`, `"walnut"`, `"mahogany"` or `"ebony"`. What a look doesn't have
+is ignored. The TV's and the panel's `plastic` and `wood` go in `[youtube]`
+and `[panel]`.
+
+```toml
+[[layout.widget]]
+kind = "lamp"
+style = "jelly"
+plastic = "#3FA9FF"
+liquid = "#FF5FB8"
+```
+
 ### Styles of your own
 
 You can make a look for every widget from your own colours: click **Make a
-style** on the settings app's **Scenes** tab. Someone else's is a folder to
+style** on the settings app's **Themes** tab. Someone else's is a folder to
 put in `Styles`, next to `config.toml`. [STYLES.md](STYLES.md) has the
 details, and says how to add pictures and share one.
 

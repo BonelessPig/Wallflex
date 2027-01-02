@@ -348,7 +348,11 @@ fn draw_gel(
     gel: Gel,
     hovered: bool,
 ) {
-    let tint = gel.tint(icon.tint());
+    // The candy ones are each another colour, whatever the TV's is.
+    let tint = match gel {
+        Gel::Brat => pen.colors.tint(gel, icon.tint()),
+        _ => gel.tint(icon.tint()),
+    };
     let body = if hovered {
         mix(INK, tint.body, 0.3)
     } else {

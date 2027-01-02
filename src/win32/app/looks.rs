@@ -5,6 +5,7 @@ use super::{
     BTreeSet, Prop, STATE, Settings, Spec, Widget, fetch_thumbnail, guide, log,
     monitor_info, monitors, youtube_file,
 };
+use crate::widgets::Colors;
 use crate::win32::{images, paint};
 
 /// Takes the config's channels and link (or what the TV was set to
@@ -71,12 +72,12 @@ pub(super) fn apply_prop_settings() {
         };
         let settings = &state.settings;
         let layouts = settings.layouts.iter();
-        let mut props: Vec<Prop> = Vec::new();
+        let mut props: Vec<(Prop, Colors)> = Vec::new();
         for place in layouts.flat_map(|layout| &layout.widgets) {
             if let Widget::Prop(prop, _) = place.widget
-                && !props.contains(&prop)
+                && !props.contains(&(prop, place.colors))
             {
-                props.push(prop);
+                props.push((prop, place.colors));
             }
         }
         // Those on no monitor have no widths, so nothing's decoded.

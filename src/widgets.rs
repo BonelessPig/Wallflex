@@ -9,6 +9,7 @@
 mod book;
 mod camera;
 mod clock;
+mod colors;
 mod deco;
 mod discord;
 mod gel;
@@ -36,6 +37,7 @@ mod youtube;
 pub use book::Look as BookLook;
 pub use camera::CameraLook;
 pub use clock::{Look as ClockLook, Time};
+pub use colors::{Colors, WOODS, Wood, materials};
 pub use discord::{Action, Demo};
 pub use gel::Gel;
 pub use motion::{Ease, Glide};
@@ -46,7 +48,7 @@ pub use own::{
 };
 pub use pane::{Content, Glass};
 use pen::Pen;
-pub use props::{Books, Kept as KeptProps, Prop};
+pub use props::{Books, Kept as KeptProps, Prop, Shown};
 use readings::{draw_ring_chart, ring_reading};
 pub use screens::Kept as KeptScreens;
 pub use weather::Look as WeatherLook;
@@ -1351,9 +1353,25 @@ impl Dashboard {
     /// Draws `widget` into `canvas` (already sized to it and cleared to
     /// `background`) at `scale` pixels per unit. Returns the text to draw
     /// on top and the clickable areas.
+    #[cfg(test)]
     pub fn draw(
         &self,
         widget: Widget,
+        canvas: &mut Canvas<'_>,
+        scale: f64,
+        background: Rgb,
+    ) -> Drawing {
+        let as_it_comes = (widget, Colors::default());
+        self.draw_in(as_it_comes, canvas, scale, background)
+    }
+
+    /// Draws `widget`, with these `colors` instead of its look's own, into
+    /// `canvas` (already sized to it and cleared to `background`) at
+    /// `scale` pixels per unit. Returns the text to draw on top and the
+    /// clickable areas.
+    pub fn draw_in(
+        &self,
+        (widget, colors): (Widget, Colors),
         canvas: &mut Canvas<'_>,
         scale: f64,
         background: Rgb,
@@ -1363,6 +1381,8 @@ impl Dashboard {
             scale,
             background,
             origin: (0.0, 0.0),
+            colors,
+            dye: colors.shapes_dye(widget),
             labels: Vec::new(),
             hits: Vec::new(),
         };

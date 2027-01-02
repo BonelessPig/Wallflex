@@ -138,6 +138,7 @@ pub fn draw(
     let (smaller, deep) = INSIDE;
     let rim = (middle.0 + right, middle.1 + down);
     let (empty, drink) = colors(look);
+    let drink = pen.colors.liquid.unwrap_or(drink);
     let mut oval = |down: f64, share: f64, color: Rgb| {
         let points =
             ellipse((rim.0, rim.1 + down), (across * share, tall * share));

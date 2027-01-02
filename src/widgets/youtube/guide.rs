@@ -10,7 +10,7 @@ use crate::image::Image;
 use crate::logo::Logo;
 use crate::widgets::pane;
 pub use crate::widgets::pane::Glass as Pane;
-use crate::widgets::{Align, INK, Label, gel};
+use crate::widgets::{Align, Colors, INK, Label, gel};
 
 /// The paper and the hand holding it.
 pub const PAPER: &[u8] = include_bytes!("../../../assets/guide/paper.png");
@@ -104,6 +104,8 @@ pub struct Guide {
     page: usize,
     /// What's under the pointer, or chosen with the keys.
     marked: Option<Spot>,
+    /// The colours its TV has instead of its look's own.
+    colors: Colors,
 }
 
 impl YoutubeUi {
@@ -119,7 +121,11 @@ impl YoutubeUi {
             (channel.name.to_uppercase(), logo)
         });
         let look = glass.map_or(Look::Paper, Look::Glass);
-        Some(Guide::new(look, channels.collect(), self.tuned_channel()))
+        let guide = Guide::new(look, channels.collect(), self.tuned_channel());
+        Some(Guide {
+            colors: self.colors(),
+            ..guide
+        })
     }
 
     /// Changes to channel `at`, counting from 0, picked from the guide.
@@ -142,6 +148,7 @@ impl Guide {
             on,
             page: 0,
             marked: None,
+            colors: Colors::default(),
         };
         guide.show_channel(on.unwrap_or(0));
         guide
@@ -298,6 +305,8 @@ impl Guide {
             scale,
             background: Rgb::BLACK,
             origin: (0.0, 0.0),
+            colors: self.colors,
+            dye: None,
             labels: Vec::new(),
             hits: Vec::new(),
         };

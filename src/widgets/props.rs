@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use super::colors::Colors;
 use super::own::{self, Own};
 use super::{Action, Pen};
 use crate::canvas::{Area, area};
@@ -31,6 +32,10 @@ type Dress = Option<&'static Own>;
 /// A thing, with the config's kind and style for it, and what the settings
 /// app calls it.
 pub type Listed = (Prop, &'static str, &'static str, &'static str);
+
+/// One of the things in the colours it has, and its picture at each width
+/// it's shown.
+pub type Shown = ((Prop, Colors), Vec<Image>);
 
 /// One of the things.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -475,7 +480,7 @@ pub struct Props {
     /// How they are, on the desktop or not.
     kept: Kept,
     /// The pictures of those in use, at each width they're shown.
-    art: Vec<(Prop, Vec<Image>)>,
+    art: Vec<Shown>,
 }
 
 /// `value` moved towards `target` by at most `step`.
@@ -501,7 +506,7 @@ impl Props {
     }
 
     /// Takes the pictures.
-    pub fn set_art(&mut self, art: Vec<(Prop, Vec<Image>)>) {
+    pub fn set_art(&mut self, art: Vec<Shown>) {
         self.art = art;
     }
 
@@ -689,7 +694,10 @@ impl Props {
     fn image(&self, pen: &Pen<'_, '_>, prop: Prop) -> Option<&Image> {
         let area = prop.art()?.area;
         let width = (area.x1 - area.x0) * pen.scale;
-        let (_, images) = self.art.iter().find(|(of, _)| *of == prop)?;
+        let (_, images) = self
+            .art
+            .iter()
+            .find(|((of, colors), _)| *of == prop && *colors == pen.colors)?;
         let gap = |image: &Image| {
             let wide = u32::try_from(image.width).unwrap_or(u32::MAX);
             (f64::from(wide) - width).abs()
