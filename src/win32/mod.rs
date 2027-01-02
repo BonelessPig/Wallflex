@@ -12,6 +12,7 @@ mod cover;
 mod desktop;
 mod discord;
 mod guide;
+mod hash;
 mod http;
 pub mod images;
 mod layer;

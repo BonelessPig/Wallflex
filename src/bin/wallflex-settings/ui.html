@@ -3173,45 +3173,70 @@ function discordFields() {
 
 // ---- General tab ----
 
-/** What "Check for updates" found last: a message, and the newer version's
- *  page if there is one. */
-let updateFound = { text: "", page: null };
-let updateBusy = false;
+/** What "Check for updates" found last: a message, and if there's a newer
+ *  version its page, and whether it can be installed from here. */
+let updateFound = { text: "", page: null, installs: false };
+/** What's being done about it, if anything. */
+let updateBusy = "";
 
 /** This version, and a button that asks GitHub for a newer one. */
 function updateRow() {
   const said = el("div", { class: "note", role: "status" });
+  const now = el("button", { onclick: () => installUpdate(show) }, "Update now");
   const button = el("button", { onclick: () => checkUpdate(show) }, "Check for updates");
   function show() {
-    button.disabled = updateBusy;
-    said.replaceChildren(updateBusy ? "Asking GitHub…" : updateFound.text);
-    if (!updateBusy && updateFound.page) {
-      said.append(" ", el("a", { href: updateFound.page, target: "_blank",
-        rel: "noreferrer" }, "See what's new and download it"));
-    }
+    button.disabled = !!updateBusy;
+    now.hidden = !!updateBusy || !updateFound.installs;
+    said.replaceChildren(updateBusy || updateFound.text);
+    if (updateBusy || !updateFound.page) return;
+    const { page, installs } = updateFound;
+    said.append(" ", el("a", { href: page, target: "_blank", rel: "noreferrer" },
+      installs ? "See what's new" : "See what's new and download it"));
   }
   show();
   return el("div", { class: "field" },
     el("p", {}, info.version ? `You have Wallflex ${info.version}.` : "Wallflex"),
-    button, said);
+    button, said, now);
 }
 
 /** Asks whether there's a newer version; `show` is called as that changes. */
 async function checkUpdate(show) {
   if (updateBusy) return;
-  updateBusy = true;
+  updateBusy = "Asking GitHub…";
   show();
   try {
     const res = await (await api("/api/update", "")).json();
     if (!res.ok) throw new Error(res.error);
-    const { version, page } = res.newest;
-    updateFound = version ? { text: `Wallflex ${version} is out.`, page }
+    const { version, page, installs } = res.newest;
+    updateFound = version ? { text: `Wallflex ${version} is out.`, page, installs }
       : { text: "That's the newest version.", page: null };
   } catch (e) {
     updateFound = { text: `Couldn't check: ${e.message}`, page: null };
   }
-  updateBusy = false;
+  updateBusy = "";
   // The tab may have been drawn again meanwhile.
+  if (tab === "general") renderPane();
+}
+
+/** Installs the newer version. Its setup closes this app, so not while there's
+ *  something to save. */
+async function installUpdate(show) {
+  if (updateBusy) return;
+  if (toToml(model) !== savedToml) {
+    toast("Save or undo your changes first: updating closes the settings.");
+    return;
+  }
+  updateBusy = "Downloading it…";
+  show();
+  try {
+    const res = await (await api("/api/update/install", "")).json();
+    if (!res.ok) throw new Error(res.error);
+    updateFound = { text: "Installing it. Wallflex starts again by itself; "
+      + "you can close the settings.", page: null };
+  } catch (e) {
+    updateFound = { ...updateFound, text: `Couldn't update: ${e.message}.` };
+  }
+  updateBusy = "";
   if (tab === "general") renderPane();
 }
 
@@ -3226,8 +3251,8 @@ function paneGeneral() {
     ...discordFields(),
     el("h2", {}, "Updates"),
     updateRow(),
-    checkbox("Check every day", "Asks GitHub once a day. If there's one, the tray "
-      + "menu has an item that opens its page; nothing installs by itself.",
+    checkbox("Check every day", "Asks GitHub once a day. If there's a newer "
+      + "version, the tray menu can install it; nothing installs by itself.",
       () => model.updates, (v) => { model.updates = v; }),
     el("h2", {}, "Settings file"),
     el("p", {}, el("code", {}, filePath)),

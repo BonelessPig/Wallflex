@@ -31,6 +31,8 @@ Options:
   --check-update    ask GitHub for a newer version, print it as JSON, exit
   --open-site <LINK>
                     open a channel's website in a window, to sign in
+  --update          download and install the newer version, if there is
+                    one and this copy is from the setup, then exit
   --diagnose        print how the desktop windows are laid out, then exit
   --quit            stop the running copy of Wallflex
   -h, --help        show this help";
@@ -60,6 +62,8 @@ pub enum Command {
     Info,
     /// Print as JSON whether there's a newer version, for the settings app.
     CheckUpdate,
+    /// Install the newer version, for the settings app.
+    Update,
     /// Open a channel's website in a window, to sign in.
     OpenSite(String),
     /// Print the help text.
@@ -255,6 +259,7 @@ where
             "--quit" => options.command = Command::Quit,
             "--check" => options.command = Command::Check,
             "--info" => options.command = Command::Info,
+            "--update" => options.command = Command::Update,
             "--check-update" => options.command = Command::CheckUpdate,
             "-h" | "--help" => options.command = Command::Help,
             _ => return Err(ArgError::Unknown(arg)),
@@ -299,6 +304,7 @@ mod tests {
         assert_eq!(command(&["--sensors"]), Ok(Command::Sensors));
         assert_eq!(command(&["--check"]), Ok(Command::Check));
         assert_eq!(command(&["--info"]), Ok(Command::Info));
+        assert_eq!(command(&["--update"]), Ok(Command::Update));
         assert_eq!(command(&["--check-update"]), Ok(Command::CheckUpdate));
         assert_eq!(
             command(&["--open-site", "x"]),

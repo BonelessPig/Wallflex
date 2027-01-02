@@ -89,6 +89,13 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Command::CheckUpdate => check_update(),
+        Command::Update => match win32::update::install() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        },
         Command::Diagnose => {
             println!("{}", win32::app::diagnose());
             ExitCode::SUCCESS
@@ -208,13 +215,17 @@ fn check(options: &Options) -> ExitCode {
 }
 
 /// `--check-update`: prints the newer version and its page as JSON, both
-/// null if this is the newest.
+/// null if this is the newest, and whether `--update` can install it.
 fn check_update() -> ExitCode {
     match win32::update::fetch() {
         Ok(newest) => {
+            let installs = win32::update::can_install()
+                && newest.as_ref().is_some_and(|n| n.digest.is_some());
+            let version = newest.map(|newer| newer.version);
             let answer = serde_json::json!({
-                "version": newest.map(|version| version.to_string()),
-                "page": newest.map(update::Version::page),
+                "version": version.map(|version| version.to_string()),
+                "page": version.map(update::Version::page),
+                "installs": installs,
             });
             println!("{answer}");
             ExitCode::SUCCESS

@@ -29,7 +29,7 @@ background = "#000000"
 performance = "smooth"
 
 # Ask GitHub once a day whether there's a newer Wallflex. If there is, the
-# tray menu has an item that opens its page; nothing is downloaded or
+# tray menu has an item that installs it; nothing is downloaded or
 # installed by itself. false never asks.
 check_for_updates = true
 

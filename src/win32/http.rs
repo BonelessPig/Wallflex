@@ -24,6 +24,8 @@ use windows::core::{HSTRING, PCWSTR, w};
 const TIMEOUT_MS: i32 = 15_000;
 /// Read buffer size.
 const CHUNK: usize = 16 * 1024;
+/// The answer to a good request.
+const HTTP_OK: u32 = 200;
 /// Largest response accepted, so a bad server can't exhaust memory.
 const MAX_BODY: usize = 8 * 1024 * 1024;
 
@@ -69,6 +71,58 @@ pub fn request(
     headers: &str,
     body: &[u8],
 ) -> Result<Response, String> {
+    let sent = send(method, host, path, headers, body)?;
+    let status = status_code(&sent.request)?;
+    let mut body = Vec::new();
+    read_body(&sent.request, |chunk| {
+        body.extend_from_slice(chunk);
+        if body.len() > MAX_BODY {
+            return Err("response too large".into());
+        }
+        Ok(())
+    })?;
+    Ok(Response { status, body })
+}
+
+/// Downloads `path` from `host`, giving `take` a piece at a time, so a big
+/// file is never held in memory. An error from `take` ends it. Redirects
+/// are followed, to other HTTPS addresses only (`WinHTTP`'s default).
+///
+/// # Errors
+///
+/// A message when the connection or request fails, the answer isn't 200,
+/// or `take` failed.
+pub fn download(
+    host: &str,
+    path: &str,
+    take: impl FnMut(&[u8]) -> Result<(), String>,
+) -> Result<(), String> {
+    let sent = send("GET", host, path, "", &[])?;
+    match status_code(&sent.request)? {
+        HTTP_OK => read_body(&sent.request, take),
+        status => Err(format!("{host} answered {status}")),
+    }
+}
+
+/// A request that's been answered, with what it needs kept open. Closed in
+/// this order.
+struct Sent {
+    /// The request, to read the answer from.
+    request: Handle,
+    /// Its connection.
+    _connection: Handle,
+    /// The connection's session.
+    _session: Handle,
+}
+
+/// Sends a request and waits for the start of the answer.
+fn send(
+    method: &str,
+    host: &str,
+    path: &str,
+    headers: &str,
+    body: &[u8],
+) -> Result<Sent, String> {
     let body_len = u32::try_from(body.len()).map_err(|e| e.to_string())?;
     // SAFETY: plain values and constant strings.
     let session = Handle::new(
@@ -128,9 +182,11 @@ pub fn request(
     // SAFETY: the request was sent; the reserved argument must be null.
     unsafe { WinHttpReceiveResponse(request.0, std::ptr::null_mut()) }
         .map_err(|e| format!("no response: {e}"))?;
-    let status = status_code(&request)?;
-    let body = read_body(&request)?;
-    Ok(Response { status, body })
+    Ok(Sent {
+        request,
+        _connection: connection,
+        _session: session,
+    })
 }
 
 /// The response's status code.
@@ -154,9 +210,11 @@ fn status_code(request: &Handle) -> Result<u32, String> {
     Ok(status)
 }
 
-/// Reads the whole body.
-fn read_body(request: &Handle) -> Result<Vec<u8>, String> {
-    let mut body = Vec::new();
+/// Reads the whole body, giving `take` each piece.
+fn read_body(
+    request: &Handle,
+    mut take: impl FnMut(&[u8]) -> Result<(), String>,
+) -> Result<(), String> {
     let mut chunk = vec![0_u8; CHUNK];
     let chunk_len = u32::try_from(chunk.len()).map_err(|e| e.to_string())?;
     loop {
@@ -174,12 +232,9 @@ fn read_body(request: &Handle) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("reading the response failed: {e}"))?;
         let read = usize::try_from(read).map_err(|e| e.to_string())?;
         if read == 0 {
-            return Ok(body);
+            return Ok(());
         }
-        body.extend_from_slice(chunk.get(..read).unwrap_or_default());
-        if body.len() > MAX_BODY {
-            return Err("response too large".into());
-        }
+        take(chunk.get(..read).unwrap_or_default())?;
     }
 }
 

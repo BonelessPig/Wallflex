@@ -114,8 +114,18 @@
 - `update.rs` (+ safe `src/update.rs`): asks GitHub for the latest release
   a minute after starting, then daily (hourly after a failure), on a
   thread that ends with the answer. Driven by the full sensor tick, so it
-  rests during games and while asleep. The tray item's link is built from
-  the version numbers, never taken from the answer. Ask for real with
+  rests during games and while asleep. Links are built from
+  the version numbers, never taken from the answer. `install` (the tray
+  item, or `--update` for the settings app) downloads the setup to
+  `%TEMP%\wallflex-update` in pieces (never whole in memory), compares its
+  SHA-256 (`hash.rs`, BCrypt) with GitHub's `digest` and runs it with
+  `/SILENT /RELAUNCH=1`; `DeinitializeSetup` in `wallflex.iss` starts
+  Wallflex again even if it failed. `/MERGETASKS=!startup`, or the setup's
+  remembered choice would turn "Start with Windows" back on. Only where
+  `unins000.exe` is next to the exe: a zip copy would get a second one.
+  Run the setup through the shell: a child would inherit the settings
+  app's pipe, which it waits on. And with `SEE_MASK_NOASYNC`: without it
+  `--update` exited before the setup had started, and nothing happened. Ask for real with
   `cargo test asks_github -- --ignored`.
 - `mouse.rs`: the WH_MOUSE_LL hook runs on its own thread that only
   pumps messages. Windows waits for low-level hooks before moving the

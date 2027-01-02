@@ -12,8 +12,8 @@ Run `wallflex-<version>-setup.exe`. It installs for your account only
 (no admin) into `%LOCALAPPDATA%\Wallflex`, adds Wallflex to the Start
 menu, and can start it when you sign in. Windows SmartScreen may warn
 that it's from an unknown publisher, because it isn't signed: choose
-**More info > Run anyway**. To update, run a newer setup (the
-tray menu says when there's one): it closes
+**More info > Run anyway**. To update, use the tray
+menu, which says when there's a newer version, or run its setup: it closes
 Wallflex, replaces it and keeps your settings.
 
 The setup also offers the **settings app** (ticked by default; choose
@@ -37,12 +37,15 @@ button at first; drag it onto the taskbar to keep it in sight.
 
 Click or right-click the Wallflex icon:
 
-- **Get Wallflex X.Y.Z** is there when a newer version is out. It opens
-  that version's page on GitHub, where you can read what's new and
-  download the setup. Wallflex asks GitHub about this once a day; to stop
-  that, untick **Check every day** on the settings' **General** tab, or set
+- **Update to Wallflex X.Y.Z** is there when a newer version is out. It
+  downloads the setup from GitHub, checks it, installs it and starts
+  Wallflex again, with your settings as they were. Save anything you're
+  changing in the settings first: they close too. A copy from the zip has
+  **Get Wallflex X.Y.Z** instead, which opens that version's page.
+  Wallflex asks GitHub about this once a day; to stop that, untick
+  **Check every day** on the settings' **General** tab, or set
   `check_for_updates = false`. The same tab shows which version you have,
-  and **Check for updates** there asks right away.
+  and **Check for updates** there asks right away and can install it too.
 - **Open settings** opens the settings app, if you installed it.
   Otherwise it opens `config.toml` (in Notepad if nothing else is set
   up for `.toml` files).

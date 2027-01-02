@@ -134,6 +134,11 @@ const
   { Lets the process finish exiting after its window has gone. }
   QuitSettleMs = 500;
 
+var
+  { What to start at the end: set once a copy that updates itself
+    (/RELAUNCH=1) has been asked to quit. }
+  RelaunchExe: String;
+
 { Asks a running Wallflex to quit and waits until it has. `--quit`
   exits with 0 while it finds a running copy, so it is repeated until
   it reports none. Returns False if the copy is still there. }
@@ -168,13 +173,16 @@ end;
 { Closes the guides reader. Its `--quit` is tried first; a reader from
   before `--quit` existed rejects the option, so it is ended by name as
   a fallback (it keeps nothing unsaved: its settings are written as they
-  change). }
+  change). The settings app goes with it, as it does when the reader
+  shows it; in a window of its own it would keep its exe in use. }
 procedure QuitReader();
 var
   Code: Integer;
 begin
   QuitRunningCopy(ExpandConstant('{app}\{#ReaderExe}'));
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#ReaderExe}', '',
+    SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#SettingsExe}', '',
     SW_HIDE, ewWaitUntilTerminated, Code);
   Sleep(QuitSettleMs);
 end;
@@ -183,11 +191,27 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
+  if ExpandConstant('{param:RELAUNCH|0}') = '1' then
+  begin
+    RelaunchExe := ExpandConstant('{app}\{#AppExe}');
+  end;
   QuitReader();
   if not QuitRunningCopy(ExpandConstant('{app}\{#AppExe}')) then
   begin
     Result := 'Wallflex is still running. Quit it from its tray icon, ' +
       'then try again.';
+  end;
+end;
+
+{ The last thing setup does, whether it worked or not: a copy that
+  updated itself starts again, the old one if the new one didn't go in. }
+procedure DeinitializeSetup();
+var
+  Code: Integer;
+begin
+  if (RelaunchExe <> '') and FileExists(RelaunchExe) then
+  begin
+    Exec(RelaunchExe, '', '', SW_SHOWNORMAL, ewNoWait, Code);
   end;
 end;
 

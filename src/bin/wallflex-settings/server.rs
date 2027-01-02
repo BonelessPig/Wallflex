@@ -332,6 +332,9 @@ fn route(shared: &Shared, request: &Request) -> Response {
             Response::json(200, &shared.open_site(body.trim()))
         }
         ("POST", "/api/update") => Response::json(200, &shared.update()),
+        ("POST", "/api/update/install") => {
+            Response::json(200, &shared.install())
+        }
         ("GET", "/api/library") => Response::json(200, &shared.library()),
         ("GET", LIBRARY_FILE_PATH) => {
             let name = request.param("n").and_then(percent_decode);
@@ -726,7 +729,7 @@ impl Shared {
     }
 
     /// Has Wallflex ask GitHub for a newer version: its `version` and
-    /// `page`, null if there's none.
+    /// `page`, null if there's none, and whether it `installs`.
     fn update(&self) -> Value {
         let found = self
             .run(&[OsStr::new("--check-update")])
@@ -737,6 +740,16 @@ impl Shared {
             });
         match found {
             Ok(newest) => json!({ "ok": true, "newest": newest }),
+            Err(error) => json!({ "ok": false, "error": error }),
+        }
+    }
+
+    /// Has Wallflex download the newer version and run its setup, which
+    /// then closes Wallflex and this app.
+    fn install(&self) -> Value {
+        match self.run(&[OsStr::new("--update")]) {
+            Ok(ran) if ran.ok => json!({ "ok": true }),
+            Ok(ran) => json!({ "ok": false, "error": ran.stderr }),
             Err(error) => json!({ "ok": false, "error": error }),
         }
     }

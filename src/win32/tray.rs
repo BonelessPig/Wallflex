@@ -5,13 +5,13 @@
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
-    Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE,
+    NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos,
     GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW,
-    MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, PostMessageW,
+    MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, PostMessageW,
     SM_CXSMICON, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD,
     TPM_RIGHTBUTTON, TrackPopupMenu, WM_NULL,
 };
@@ -41,8 +41,32 @@ pub enum Choice {
     Startup,
     /// Quit Wallflex.
     Quit,
-    /// Open the newer version's page.
+    /// Install the newer version, or open its page.
     Update,
+}
+
+/// What the menu says about a newer version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Offer {
+    /// It can be installed by a click.
+    Install(Version),
+    /// It can only be fetched from its page.
+    Page(Version),
+    /// It's being downloaded.
+    Busy(Version),
+}
+
+impl Offer {
+    /// The menu item's text.
+    fn label(self) -> String {
+        match self {
+            Self::Install(version) => format!("Update to Wallflex {version}"),
+            Self::Page(version) => {
+                format!("Get Wallflex {version} (opens GitHub)")
+            }
+            Self::Busy(version) => format!("Downloading Wallflex {version}…"),
+        }
+    }
 }
 
 impl Choice {
@@ -101,6 +125,20 @@ impl Tray {
         }
     }
 
+    /// Shows a notification.
+    pub fn say(&self, title: &str, text: &str) {
+        let mut data = self.data();
+        data.uFlags |= NIF_INFO;
+        data.dwInfoFlags = NIIF_INFO;
+        fill(&mut data.szInfoTitle, title);
+        fill(&mut data.szInfo, text);
+        // SAFETY: `data` is a filled NOTIFYICONDATAW with its size set.
+        if !unsafe { Shell_NotifyIconW(NIM_MODIFY, &raw const data) }.as_bool()
+        {
+            log!("can't show a notification");
+        }
+    }
+
     /// The icon's description for `Shell_NotifyIconW`.
     fn data(&self) -> NOTIFYICONDATAW {
         let mut data = NOTIFYICONDATAW {
@@ -112,10 +150,17 @@ impl Tray {
             hIcon: self.icon,
             ..Default::default()
         };
-        for (slot, unit) in data.szTip.iter_mut().zip(TIP.encode_utf16()) {
-            *slot = unit;
-        }
+        fill(&mut data.szTip, TIP);
         data
+    }
+}
+
+/// Writes `text` into a zeroed `buffer`, cut short if need be so that a zero
+/// still ends it.
+fn fill(buffer: &mut [u16], text: &str) {
+    let room = buffer.len().saturating_sub(1);
+    for (slot, unit) in buffer.iter_mut().take(room).zip(text.encode_utf16()) {
+        *slot = unit;
     }
 }
 
@@ -133,18 +178,16 @@ impl Drop for Tray {
 
 /// Shows the tray menu at the pointer and returns the choice, if any.
 /// `startup` says whether "Start with Windows" is ticked, and `update` is
-/// the newer version to offer, if there is one.
+/// what to say about a newer version, if there is one.
 pub fn show_menu(
     hwnd: HWND,
     startup: bool,
-    update: Option<Version>,
+    update: Option<Offer>,
 ) -> Option<Choice> {
     // SAFETY: a new, empty menu, destroyed below.
     let menu = unsafe { CreatePopupMenu() }.ok()?;
     let tick = if startup { MF_CHECKED } else { MF_UNCHECKED };
-    let get = update.map(|version| {
-        HSTRING::from(format!("Get Wallflex {version} (opens GitHub)"))
-    });
+    let get = update.map(|offer| HSTRING::from(offer.label()));
     let offer = get.iter().flat_map(|label| {
         [
             (Some(Choice::Update), PCWSTR(label.as_ptr())),
@@ -161,6 +204,9 @@ pub fn show_menu(
     for (choice, label) in offer.chain(items) {
         let flags = match choice {
             Some(Choice::Startup) => MF_STRING | tick,
+            Some(Choice::Update) if matches!(update, Some(Offer::Busy(_))) => {
+                MF_STRING | MF_GRAYED
+            }
             Some(_) => MF_STRING,
             None => MF_SEPARATOR,
         };

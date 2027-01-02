@@ -8,6 +8,14 @@ patch number (0.x.**y**) for fixes only.
 
 ## [Unreleased]
 
+### Added
+
+- **Update in one click**: when a newer version is out, **Update to
+  Wallflex X.Y.Z** in the tray menu, or **Update now** on the settings'
+  General tab, downloads its setup, checks it against GitHub's checksum,
+  installs it and starts Wallflex again. Your settings stay as they are.
+  A copy from the zip still gets a link to the release's page.
+
 ## [0.11.0] - 2027-01-02
 
 ### Added

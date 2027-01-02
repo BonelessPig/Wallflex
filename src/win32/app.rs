@@ -49,8 +49,8 @@ use super::search;
 use super::sensors::Sensors;
 use super::startup;
 use super::surface::{self, Surface};
-use super::tray::{self, Choice, Tray};
-use super::update::Checker;
+use super::tray::{self, Choice, Offer, Tray};
+use super::update::{self, Checker, Installer};
 use super::usage::{self, CpuMeter};
 use super::weather::Fetcher;
 use super::{class_name, clipboard, monitors, struct_size};
@@ -67,6 +67,7 @@ use crate::pace::{GLIDE_MS, Governor, Level};
 use crate::player::{self, Command, Report, Role};
 use crate::source::{self, Follow, Lineup, Place, Source};
 use crate::tv::Spec;
+use crate::update::Version;
 use crate::weather::{self, Weather};
 use crate::widgets::{
     Action, Books, Dashboard, Hold, KeptProps, KeptScreens, Knob, Press,
@@ -184,6 +185,8 @@ const WM_REMOTE: u32 = WM_APP + 17;
 const WM_WEATHER: u32 = WM_APP + 15;
 /// Posted when a note has been written.
 const WM_NOTE: u32 = WM_APP + 16;
+/// Posted when the newer version's setup runs, or why it doesn't.
+const WM_INSTALL: u32 = WM_APP + 20;
 /// How long every widget is covered before Wallflex sleeps.
 const SLEEP_AFTER: Duration = Duration::from_secs(10);
 /// How long a program fills the screen before it counts as a game.
@@ -278,6 +281,8 @@ struct State {
     weather: Fetcher,
     /// Knows whether a newer Wallflex is out.
     updates: Checker,
+    /// Installs it when asked to.
+    installer: Installer,
     /// When the last visualizer frame was (for a scrolling title).
     visualizer_frame: Option<Instant>,
     /// Reused buffer for the latest samples.
@@ -768,6 +773,9 @@ fn on_own_message(
         }
         WM_WEATHER => {
             on_weather();
+        }
+        WM_INSTALL => {
+            on_install();
         }
         WM_NOTE => {
             on_note();
@@ -2159,8 +2167,7 @@ fn on_tray(hwnd: HWND, lparam: LPARAM) {
         return;
     }
     // Not borrowed while the menu is up: the timers go on meanwhile.
-    let update = STATE
-        .with(|state| state.try_borrow().ok().and_then(|s| s.updates.newest()));
+    let update = offer();
     let Some(choice) = tray::show_menu(hwnd, startup::is_enabled(), update)
     else {
         return;
@@ -2195,12 +2202,62 @@ fn on_tray(hwnd: HWND, lparam: LPARAM) {
             }
         }
         Choice::Quit => post_to_controller(WM_CLOSE),
-        Choice::Update => {
-            if let Some(version) = update {
+        Choice::Update => match update {
+            Some(Offer::Install(version)) => start_install(hwnd, version),
+            Some(Offer::Page(version)) => {
                 tvs::open_in_browser(&version.page());
             }
-        }
+            Some(Offer::Busy(_)) | None => {}
+        },
     }
+}
+
+/// What the tray menu says about a newer version, if there is one.
+fn offer() -> Option<Offer> {
+    STATE.with(|state| {
+        let state = state.try_borrow().ok()?;
+        let version = state.updates.newest()?;
+        Some(if state.installer.busy() {
+            Offer::Busy(version)
+        } else if update::can_install() {
+            Offer::Install(version)
+        } else {
+            Offer::Page(version)
+        })
+    })
+}
+
+/// Downloads and installs the newer `version`, which closes this copy.
+fn start_install(hwnd: HWND, version: Version) {
+    STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        if state.installer.start((hwnd, WM_INSTALL))
+            && let Some(tray) = &state.tray
+        {
+            log!("updating to {version}");
+            tray.say(
+                &format!("Downloading Wallflex {version}"),
+                "It installs by itself, then Wallflex starts again.",
+            );
+        }
+    });
+}
+
+/// The setup runs, and closes this copy in a moment, or it couldn't be had.
+fn on_install() {
+    STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        if let Some(Err(error)) = state.installer.take() {
+            log!("can't update: {error}");
+            if let Some(tray) = &state.tray {
+                tray.say("Wallflex couldn't update", &error);
+            }
+        }
+    });
 }
 
 /// Opens the settings: in the guides reader's window if it and the
