@@ -38,9 +38,11 @@ wallpaper shows through), with widgets placed by a layout per monitor:
   whatever your speakers play, with the song's art, title and artist.
   Plain, or as a record player, pocket cassette player, cassette deck,
   8-track player, portable CD player or pocket music player, whose buttons
-  work the TV.
-- **TV** (optional): YouTube, Twitch, Kick and other sites, playing
-  behind your icons on a vintage TV (or your own, or none) whose dials
+  work what's playing: **Spotify, Apple Music, SoundCloud** in a browser
+  and other music apps, or the TV. There's nothing to sign in to.
+- **TV** (optional): YouTube, Twitch, Kick, Spotify, Apple Music,
+  SoundCloud and other sites, playing behind your icons on a vintage TV
+  (or your own, or none) whose dials
   change the channel and the volume. The player is a separate program that uses
   Windows' own WebView2 (about 300 MB), only while a video is open.
 - **Weather:** your area or a place you pick, as a newspaper, on a
@@ -55,9 +57,10 @@ wallpaper shows through), with widgets placed by a layout per monitor:
 Most have a vintage and a futuristic look, two from the 2000s (see-through
 candy plastic, and lime and black), an Art Deco one, a pirate one, a Wild
 West one and one for the beach. A **theme** puts one of those on
-everything, wallpaper included, and **scenes** switch between whole
-setups in a click. You can also **make a style of your own** from a few
-colours, and share it as a folder.
+everything, with a choice of wallpapers, and **scenes** switch between
+whole setups in a click. You can pick the colour of the plastic or the
+kind of wood they're made of, or **make a style of your own** from a few
+colours and share it as a folder.
 
 Everything glides smoothly while your PC has room and eases off when
 it's busy (or set `performance = "light"`). Sizes follow the monitor's
