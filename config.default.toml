@@ -215,7 +215,9 @@ y = 64
 # Channels for the "youtube" widget: its channel dial goes through them
 # in this order. A link can be YouTube's front page, a YouTube video or
 # playlist, a Twitch or Kick channel, or any other site's page
-# (https://...). name can be left out.
+# (https://...), such as https://open.spotify.com/,
+# https://music.apple.com/ or https://soundcloud.com/. name can be left
+# out.
 #
 # [[channel]]
 # link = "https://www.youtube.com/"

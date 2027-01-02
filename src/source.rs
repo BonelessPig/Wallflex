@@ -43,6 +43,13 @@ const KICK_PAGES: [&str; 8] = [
     "settings",
 ];
 
+/// The music services' websites: host, logo and name.
+const MUSIC: [(&str, Logo, &str); 3] = [
+    ("spotify.com", Logo::Spotify, "Spotify"),
+    ("music.apple.com", Logo::AppleMusic, "Apple Music"),
+    ("soundcloud.com", Logo::Soundcloud, "SoundCloud"),
+];
+
 /// Where `YouTube` sends links to other websites through.
 const REDIRECT: &str = "https://www.youtube.com/redirect?";
 
@@ -188,6 +195,12 @@ impl Source {
         matches!(self, Self::Site(url) if url == YOUTUBE)
     }
 
+    /// Whether it's a music service's website, which plays nothing until
+    /// something is picked there.
+    pub fn is_music(&self) -> bool {
+        matches!(self, Self::Site(url) if music_site(url).is_some())
+    }
+
     /// Whose logo stands for it, on a channel called `name`.
     pub fn logo(&self, name: &str) -> Logo {
         match self {
@@ -198,12 +211,10 @@ impl Source {
             Self::Camera => Logo::Camera,
             Self::Weather => Logo::Weather,
             Self::Site(url) => {
-                let host = host(url);
-                let is = |site: &str| {
-                    host.strip_suffix(site)
-                        .is_some_and(|sub| sub.is_empty() || sub.ends_with('.'))
-                };
-                if is("youtube.com") {
+                let is = |site| is_on(url, site);
+                if let Some((_, logo, _)) = music_site(url) {
+                    *logo
+                } else if is("youtube.com") {
                     Logo::Youtube
                 } else if is("twitch.tv") {
                     Logo::Twitch
@@ -294,6 +305,9 @@ impl Source {
             Self::Weather => "Weather".to_owned(),
             Self::Site(_) if self.is_youtube() => "YouTube".to_owned(),
             Self::Site(url) => {
+                if let Some((.., name)) = music_site(url) {
+                    return (*name).to_owned();
+                }
                 let host = host(url);
                 host.strip_prefix("www.").unwrap_or(host).to_owned()
             }
@@ -330,6 +344,20 @@ fn initial(name: &str) -> char {
 fn host(url: &str) -> &str {
     let rest = url.strip_prefix("https://").unwrap_or(url);
     rest.split(['/', '?', '#']).next().unwrap_or_default()
+}
+
+/// Whether the address `url` is on `site` or a part of it.
+fn is_on(url: &str, site: &str) -> bool {
+    host(url)
+        .strip_suffix(site)
+        .is_some_and(|sub| sub.is_empty() || sub.ends_with('.'))
+}
+
+/// The music service whose website `url` is on.
+fn music_site(
+    url: &str,
+) -> Option<&'static (&'static str, Logo, &'static str)> {
+    MUSIC.iter().find(|(site, ..)| is_on(url, site))
 }
 
 /// Whether an address without its scheme is `YouTube`'s front page.
@@ -703,6 +731,15 @@ mod tests {
         assert_eq!(logo("https://www.twitch.tv/directory"), Logo::Twitch);
         assert_eq!(logo("kick.com/a"), Logo::Kick);
         assert_eq!(logo("https://notkick.com/a"), Logo::Letter('S'));
+        assert_eq!(logo("https://music.apple.com/us/new"), Logo::AppleMusic);
+        assert_eq!(logo("https://soundcloud.com/a/b"), Logo::Soundcloud);
+        assert_eq!(logo("https://notspotify.com/"), Logo::Letter('S'));
+        assert_eq!(logo("https://www.apple.com/"), Logo::Letter('S'));
+        let spotify = read("https://open.spotify.com/playlist/a");
+        assert_eq!(spotify.logo(""), Logo::Spotify);
+        assert_eq!(spotify.label(), "Spotify");
+        assert!(spotify.is_music());
+        assert!(!read("https://vimeo.com/1").is_music());
         assert_eq!(super::initial("--"), '?');
     }
 

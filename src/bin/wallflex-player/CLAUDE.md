@@ -65,4 +65,13 @@ settings app) is an ordinary window sharing the same profile, for
 signing in, since nothing can be typed behind the icons; both must
 start WebView2 with the same options. WebView2 data is in
 `%LOCALAPPDATA%\Wallflex\WebView2Player`.
+Music services (`source::MUSIC`, `isMusic` in `media.js`) are sites
+that play nothing until it's picked (`YoutubeUi::is_idle`), and play it
+through `Audio` objects that are never put in the page: `media.js` wraps
+`play` to find them, and listens on each, since their events never reach
+the document. It also keeps the handlers the site gives
+`navigator.mediaSession`, which is how next, previous, play and pause work
+there without knowing any site's buttons. Their videos don't fill the
+screen. Both are done only on those hosts. Spotify's and Apple Music's DRM
+(Widevine, PlayReady) loads in WebView2 (2 Jan 2027).
 About 320 MB private and 1.2-1.4% CPU while playing (30 Dec 2026).

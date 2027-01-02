@@ -15,6 +15,9 @@ patch number (0.x.**y**) for fixes only.
   Play, stop, rewind, fast forward and scratching go to whatever is
   playing, and the tonearm follows the song. `works` in `[visualizer]`, or
   the settings, keeps them to the TV or to apps.
+- **Spotify, Apple Music and SoundCloud** as TV channels, with their logos
+  and a button for each on the Channels tab. The volume dial and the record
+  and tape players work what you pick on them.
 - The settings show each widget's **impact**: about how much CPU it takes in
   its look and size, on its monitor. Point at it to read when it works, and
   what happens behind other windows, during full-screen games and videos,

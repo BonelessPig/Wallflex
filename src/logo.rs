@@ -19,6 +19,19 @@ const BADGE: Color = (0x3a, 0x4a, 0x66);
 const CAMERA_GREEN: Color = (0x4a, 0xde, 0x80);
 /// The sun on the weather channel.
 const SUN_YELLOW: Color = (0xff, 0xcb, 0x2e);
+/// Spotify's green, and the black of its arcs.
+const SPOTIFY: (Color, Color) = ((0x1e, 0xd7, 0x60), (0x12, 0x12, 0x12));
+/// Its arcs: how far down each one's middle is, half its width, how high
+/// it bends and half its thickness.
+const ARCS: [(f64, f64, f64, f64); 3] = [
+    (-0.24, 0.6, 0.2, 0.085),
+    (0.08, 0.5, 0.17, 0.07),
+    (0.36, 0.41, 0.14, 0.055),
+];
+/// Apple Music's red.
+const APPLE_RED: Color = (0xfa, 0x2d, 0x48);
+/// `SoundCloud`'s orange.
+const SOUNDCLOUD_ORANGE: Color = (0xff, 0x55, 0x00);
 /// Plain white.
 const WHITE: Color = (0xff, 0xff, 0xff);
 /// Half the size of `YouTube`'s box, and how round its corners are.
@@ -59,6 +72,12 @@ pub enum Logo {
     Twitch,
     /// Kick.
     Kick,
+    /// Spotify.
+    Spotify,
+    /// Apple Music.
+    AppleMusic,
+    /// `SoundCloud`.
+    Soundcloud,
     /// The security camera.
     Camera,
     /// The mirror channel: two screens.
@@ -143,6 +162,9 @@ impl Logo {
                     5.0,
                 ),
             )],
+            Self::Spotify => spotify(),
+            Self::AppleMusic => apple_music(),
+            Self::Soundcloud => soundcloud(),
             Self::Camera => vec![
                 // The wall and its arm, the body, its hood and the lens.
                 part(BADGE, square(-0.95, -0.1, -0.75, 0.75)),
@@ -179,6 +201,46 @@ impl Logo {
     }
 }
 
+/// Spotify's logo: three arcs on a disc.
+fn spotify() -> Vec<Part> {
+    let part = |color, points| Part { color, points };
+    let arcs = ARCS.map(|shape| part(SPOTIFY.1, arc(shape)));
+    let disc = part(SPOTIFY.0, round((0.0, 0.0), 1.0));
+    std::iter::once(disc).chain(arcs).collect()
+}
+
+/// Apple Music's: two joined notes.
+fn apple_music() -> Vec<Part> {
+    let part = |color, points| Part { color, points };
+    vec![
+        // Two joined notes: their stems, the beam and the heads.
+        part(APPLE_RED, rounded(BADGE_BOX)),
+        part(WHITE, square(-0.27, -0.42, -0.16, 0.36)),
+        part(WHITE, square(0.33, -0.54, 0.44, 0.24)),
+        part(
+            WHITE,
+            vec![(-0.27, -0.42), (0.44, -0.56), (0.44, -0.32), (-0.27, -0.18)],
+        ),
+        part(WHITE, round((-0.32, 0.37), 0.16)),
+        part(WHITE, round((0.28, 0.25), 0.16)),
+    ]
+}
+
+/// `SoundCloud`'s: a cloud that starts as bars.
+fn soundcloud() -> Vec<Part> {
+    let part = |color, points| Part { color, points };
+    let color = SOUNDCLOUD_ORANGE;
+    let bars = [(-1.0, 0.14), (-0.82, -0.04), (-0.64, -0.14)];
+    let bars = bars.map(|(x, top)| part(color, square(x, top, x + 0.1, 0.45)));
+    let cloud = [
+        part(color, square(-0.46, -0.3, -0.36, 0.45)),
+        part(color, square(-0.28, -0.1, 0.7, 0.45)),
+        part(color, round((0.06, -0.05), 0.42)),
+        part(color, round((0.68, 0.15), 0.3)),
+    ];
+    bars.into_iter().chain(cloud).collect()
+}
+
 /// A disc round `middle`.
 fn round(middle: (f64, f64), radius: f64) -> Points {
     let steps = CORNER_STEPS.saturating_mul(4);
@@ -189,6 +251,18 @@ fn round(middle: (f64, f64), radius: f64) -> Points {
             (middle.0 + sin * radius, middle.1 - cos * radius)
         })
         .collect()
+}
+
+/// A band bent upward, its ends down, as [`ARCS`] has them.
+fn arc((y, half_w, bend, half_h): (f64, f64, f64, f64)) -> Points {
+    let steps = CORNER_STEPS.saturating_mul(2);
+    let edge = |down: f64| {
+        (0..=steps).map(move |step| {
+            let across = 2.0 * f64::from(step) / f64::from(steps) - 1.0;
+            (across * half_w, y + bend * across * across + down)
+        })
+    };
+    edge(-half_h).chain(edge(half_h).rev()).collect()
 }
 
 /// A box between these sides: left, top, right and bottom.
@@ -237,6 +311,9 @@ impl fmt::Display for Logo {
             Self::Youtube => f.write_str("youtube"),
             Self::Twitch => f.write_str("twitch"),
             Self::Kick => f.write_str("kick"),
+            Self::Spotify => f.write_str("spotify"),
+            Self::AppleMusic => f.write_str("apple-music"),
+            Self::Soundcloud => f.write_str("soundcloud"),
             Self::Camera => f.write_str("camera"),
             Self::Mirror => f.write_str("mirror"),
             Self::Weather => f.write_str("weather"),
@@ -254,6 +331,9 @@ impl FromStr for Logo {
             "youtube" => Ok(Self::Youtube),
             "twitch" => Ok(Self::Twitch),
             "kick" => Ok(Self::Kick),
+            "spotify" => Ok(Self::Spotify),
+            "apple-music" => Ok(Self::AppleMusic),
+            "soundcloud" => Ok(Self::Soundcloud),
             "camera" => Ok(Self::Camera),
             "mirror" => Ok(Self::Mirror),
             "weather" => Ok(Self::Weather),
@@ -304,8 +384,16 @@ mod tests {
 
     #[test]
     fn logos_stay_in_their_square() {
-        for logo in [Logo::Youtube, Logo::Twitch, Logo::Kick, Logo::Letter('V')]
-        {
+        for logo in [
+            Logo::Youtube,
+            Logo::Twitch,
+            Logo::Kick,
+            Logo::Spotify,
+            Logo::AppleMusic,
+            Logo::Soundcloud,
+            Logo::Letter('V'),
+        ] {
+            assert_eq!(logo.to_string().parse(), Ok(logo));
             let parts = logo.parts();
             assert_ne!(parts.len(), 0, "{logo}");
             for (x, y) in parts.into_iter().flat_map(|part| part.points) {

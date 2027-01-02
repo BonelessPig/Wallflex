@@ -351,6 +351,16 @@ or the page of any other site that plays video. YouTube's front page
 whatever you pick, search for or paste from YouTube is on that channel
 too.
 
+**Spotify, Apple Music and SoundCloud** can be channels as well: add one
+with its button on the Channels tab, or with its address as the link
+(`https://open.spotify.com/`, `https://music.apple.com/` or
+`https://soundcloud.com/`, or the page of one playlist). The TV shows the
+website; click the music you want on it. The dials and the record and tape
+players then work it. Spotify and Apple Music need you to sign in (see
+below), and play what your subscription allows. The TV takes about 320 MB
+of memory while it's on, so if you have the service's own app, playing it
+there and working it with a record or tape player is lighter.
+
 The TV's top dial goes through the channels and the bottom one is the
 volume. What you can do with them:
 
@@ -366,8 +376,9 @@ volume. What you can do with them:
 - **Click the middle** of the volume dial to mute the TV, and again to
   unmute it.
 
-A new channel shows its logo for a moment: YouTube's, Twitch's or
-Kick's, or the first letter of the channel's name for other sites. The
+A new channel shows its logo for a moment: YouTube's, Twitch's,
+Kick's, Spotify's, Apple Music's or SoundCloud's, or the first letter of
+the channel's name for other sites. The
 TV stays off until you click play; while it's on, turning the dial
 switches straight over. The channel and volume are remembered. The
 volume is the TV's own: it doesn't change Windows' or anything else's.
@@ -387,7 +398,7 @@ link for a channel. A few things to know:
 
 - Google sometimes refuses sign-ins outside a normal browser ("This
   browser or app may not be secure"). If it does, YouTube TV won't work
-  on the TV.
+  on the TV. For Spotify, sign in with your email address instead.
 - A site may refuse to play, or show a lower quality, outside its own
   app. There's nothing Wallflex can do about that.
 - With `https://tv.youtube.com/` as the link, YouTube TV opens on its page

@@ -53,7 +53,55 @@
    *  "follow", else "alone". */
   let role = "alone";
 
-  const media = () => [...document.querySelectorAll("video, audio")];
+  /** Whether this is a music service's website. They play through parts
+   *  that are never put in the page, and nothing until it's picked. */
+  const isMusic = /^((.+\.)?(spotify|soundcloud)\.com|music\.apple\.com)$/
+    .test(location.hostname);
+  /** The last few players like that, latest first, and how many to keep. */
+  let loose = [];
+  const LOOSE_MAX = 4;
+  /** What the site does for the PC's media keys, by name. */
+  const keys = new Map();
+  /** Has the site do that, if it can. */
+  function key(action, details = {}) {
+    const does = keys.get(action);
+    if (!does) return false;
+    try { does({ action, ...details }); } catch { return false; }
+    return true;
+  }
+
+  const media = () => [...document.querySelectorAll("video, audio"),
+    ...loose.filter((player) => !player.isConnected)];
+  /** The one that matters when none is a video to look at. */
+  const sound = () => isMusic && media().find((player) => !player.paused) || media()[0];
+  /** What listens to them: an event of a player that isn't in the page
+   *  never reaches the page. */
+  const listeners = [];
+  function listen(event, does) {
+    listeners.push([event, does]);
+    document.addEventListener(event, does, true);
+  }
+  if (isMusic) {
+    const { play } = HTMLMediaElement.prototype;
+    HTMLMediaElement.prototype.play = function (...rest) {
+      if (!this.isConnected && loose[0] !== this) {
+        if (!loose.includes(this)) {
+          for (const [event, does] of listeners) this.addEventListener(event, does);
+        }
+        loose = [this, ...loose.filter((player) => player !== this)].slice(0, LOOSE_MAX);
+      }
+      return play.apply(this, rest);
+    };
+    const session = window.MediaSession?.prototype;
+    const set = session?.setActionHandler;
+    if (set) {
+      session.setActionHandler = function (action, does) {
+        if (does) keys.set(action, does);
+        else keys.delete(action);
+        return set.call(this, action, does);
+      };
+    }
+  }
 
   function apply(player) {
     if (volume === null) return;
@@ -116,9 +164,9 @@
   }
   // It ran out, or the site went on to something else.
   for (const over of ["ended", "emptied"]) {
-    document.addEventListener(over, (e) => {
+    listen(over, (e) => {
       if (e.target === winding?.v) stopWinding();
-    }, true);
+    });
   }
 
   /** Clicks YouTube's own button, if there's anything for it to go to: it
@@ -133,7 +181,8 @@
   /** Moves `v` on by so many seconds. */
   function skip(v, by) {
     const end = Number.isFinite(v.duration) ? v.duration : Infinity;
-    v.currentTime = Math.min(end, Math.max(0, v.currentTime + by));
+    const to = Math.min(end, Math.max(0, v.currentTime + by));
+    if (!key("seekto", { seekTime: to })) v.currentTime = to;
   }
 
   /** Whether a held record was playing. */
@@ -143,15 +192,17 @@
   const CONTROLS = {
     resume(v) {
       stopWinding();
-      if (v.paused) v.play().catch(() => {});
+      if (v && !v.paused || key("play")) return;
+      v?.play().catch(() => {});
     },
     pause(v) {
       stopWinding();
-      v.pause();
+      if (!key("pause")) v?.pause();
     },
     skip,
     step(v, by) {
       stopWinding();
+      if (key(by > 0 ? "nexttrack" : "previoustrack") || !v) return;
       if (by > 0) {
         if (!press(".ytp-next-button")) skip(v, SKIP_S);
       } else if (v.currentTime > RESTART_S || !press(".ytp-prev-button")) v.currentTime = 0;
@@ -169,17 +220,21 @@
     },
   };
 
+  /** What a music site can do before it has made its player. */
+  const WITHOUT = ["resume", "pause", "step"];
+
   /** Does what a player's button asks to whatever is on, wherever it is. */
   function control({ name, by }) {
-    const v = isShelf() || isCamera ? null : mainVideo(false) || media()[0];
-    if (v && Object.hasOwn(CONTROLS, name)) CONTROLS[name](v, Number(by) || 0);
+    const v = isShelf() || isCamera ? null : mainVideo(false) || sound();
+    const works = v || isMusic && WITHOUT.includes(name);
+    if (works && Object.hasOwn(CONTROLS, name)) CONTROLS[name](v, Number(by) || 0);
     for (let i = 0; i < window.frames.length; i++) {
       window.frames[i].postMessage({ wallflexControl: { name, by } }, "*");
     }
   }
 
   /** What's on here, playing or not. */
-  const main = () => isShelf() || isCamera ? null : mainVideo() || mainVideo(false) || media()[0];
+  const main = () => isShelf() || isCamera ? null : mainVideo() || mainVideo(false) || sound();
   const inAdvert = () => !!document.querySelector(".html5-video-player.ad-showing");
 
   /** Tells the players that follow this one where it is; during an advert,
@@ -203,7 +258,7 @@
     else parent.postMessage({ [kind]: what }, "*");
   }
   for (const change of ["play", "pause", "seeked", "ratechange"]) {
-    document.addEventListener(change, () => { if (role === "lead") beat(); }, true);
+    listen(change, () => { if (role === "lead") beat(); });
   }
 
   /** The speed of the player this one follows. */
@@ -254,12 +309,12 @@
 
   // Media events don't bubble, but they can be captured.
   for (const early of ["loadedmetadata", "play"]) {
-    document.addEventListener(early, (e) => apply(e.target), true);
+    listen(early, (e) => apply(e.target));
   }
-  document.addEventListener("playing", (e) => apply(e.target), true);
+  listen("playing", (e) => apply(e.target));
   // Sites set their own volume again with each video or advert, not just
   // the first.
-  document.addEventListener("volumechange", ({ target }) => {
+  listen("volumechange", ({ target }) => {
     if (role !== "follow" && performance.now() - clicked < CLICK_MS) {
       if (target.muted) take(0);
       else if (!muting) take(target.volume);
@@ -268,7 +323,7 @@
         apply(target);
       }
     } else if (undone++ < UNDO_MAX) apply(target);
-  }, true);
+  });
 
   window.addEventListener("message", (e) => {
     const data = e.data;
@@ -510,7 +565,8 @@
 
   setInterval(() => {
     if (page !== location.href) left = null;
-    if (isShelf() || returnToStreams()) return;
+    // A music site's clips aren't what it's for: they'd cover its page.
+    if (isMusic || isShelf() || returnToStreams()) return;
     begin();
     if (retries < RETRIES && isSmall()) {
       retries++;

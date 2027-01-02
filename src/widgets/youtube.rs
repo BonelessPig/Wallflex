@@ -559,9 +559,16 @@ impl YoutubeUi {
         self.held = false;
     }
 
+    /// Whether it shows a music service's website with nothing playing.
+    fn is_idle(&self) -> bool {
+        let music = self.source.as_ref().is_some_and(Source::is_music);
+        music && self.is_playing() && !self.track.playing
+    }
+
     /// What it's doing, as the players' buttons show it.
     pub fn running(&self) -> Running {
-        let plays = self.is_playing() && !self.is_choosing() && !self.paused;
+        let waits = self.is_choosing() || self.paused || self.is_idle();
+        let plays = self.is_playing() && !waits;
         Running {
             plays: plays || (self.is_waiting() && !self.is_off()),
             winding: self.winding,
@@ -606,7 +613,7 @@ impl YoutubeUi {
             // One that's still turning on is on its way to playing.
             Button::PlayStop => {
                 let plays = self.is_playing() || !self.is_ready();
-                plays && !self.paused && !self.is_off()
+                plays && !self.paused && !self.is_idle() && !self.is_off()
             }
         };
         if self.is_off() {
@@ -622,7 +629,7 @@ impl YoutubeUi {
             Press::Nothing
         } else if !self.is_playing() || self.is_choosing() {
             Press::Play
-        } else if self.paused || self.winding != 0 {
+        } else if self.paused || self.winding != 0 || self.is_idle() {
             self.winding = 0;
             // The player will say so in a moment.
             self.paused = false;
@@ -2038,6 +2045,33 @@ mod tests {
         dashboard.tvs.at_mut(0).switch_power();
         let time = std::time::Duration::from_secs(5);
         assert!(!dashboard.tvs.at_mut(0).advance_power(time));
+    }
+
+    #[test]
+    fn a_music_site_waits_for_a_pick() {
+        use super::{Command, Press, YoutubeUi};
+        use crate::deck::{Button, Controls};
+        let mut tv = YoutubeUi::default();
+        tv.set_source(Source::parse("https://open.spotify.com/"));
+        tv.set_playing(true);
+        assert!(!tv.running().plays, "nothing picked yet");
+        let usual = Controls::default();
+        let resume = Press::Tell(Command::Resume);
+        assert_eq!(tv.press(Button::PlayStop, usual), resume);
+        let track = |playing| Track {
+            playing,
+            part: Some(1),
+        };
+        tv.set_track(track(true));
+        assert!(tv.running().plays);
+        let pause = Press::Tell(Command::Pause);
+        assert_eq!(tv.press(Button::PlayStop, usual), pause);
+        tv.set_track(track(false));
+        assert!(!tv.running().plays);
+
+        tv.set_source(Source::parse("https://vimeo.com/1"));
+        tv.set_playing(true);
+        assert!(tv.running().plays, "a video starts by itself");
     }
 
     #[test]
